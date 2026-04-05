@@ -1,0 +1,164 @@
+# PDF Signer Core
+
+A powerful and flexible Node.js library for digitally signing and verifying PDF documents. It supports standard P7/CMS detached signatures and integrates with multiple hardware and cloud key management services (KMS).
+
+## Features
+
+- **Standard Compliance**: Implements P7/CMS detached signatures (AdES compliant).
+- **Multiple Signature Providers**:
+  - **P12**: Sign using local `.p12` or `.pfx` certificates.
+  - **SoftHSM/PKCS#11**: Sign using hardware or software HSMs.
+  - **AWS KMS**: Use AWS Key Management Service for secure signing.
+  - **Google Cloud KMS**: Use GCP Cloud KMS for signing.
+  - **Azure Key Vault**: Use Azure Key Vault Keys for signing.
+- **RFC 3161 Timestamping**: Supports including trusted timestamps in signatures for long-term validation.
+- **PDF Signature Verification**: Easily verify signed PDFs and extract signer information.
+- **Customizable Appearance**: Configure signing reason, location, and visual position in the PDF.
+
+## Installation
+
+```bash
+npm install @pdf-signer/core
+```
+
+## Quick Start
+
+### Sign with a P12 Certificate
+
+```javascript
+import { readFile, writeFile } from "fs/promises";
+import { PdfSigner, P12Provider } from "@pdf-signer/core";
+
+async function main() {
+    // 1. Initialize the provider
+    const provider = new P12Provider({
+        p12Path: "./path/to/certificate.p12",
+        password: "your-password",
+    });
+    await provider.initialize();
+
+    // 2. Configure the signer
+    const signer = new PdfSigner({
+        algorithm: "SHA256withRSA",
+        includeTimestamp: false,
+    });
+
+    // 3. Read PDF
+    const pdfBuffer = await readFile("./document.pdf");
+
+    // 4. Sign PDF
+    const signedPdf = await signer.sign(pdfBuffer, provider, {
+        reason: "Contract Approval",
+        location: "Singapore",
+        pageIndex: 0,
+        rect: [50, 50, 250, 150], // [x1, y1, x2, y2]
+    });
+
+    // 5. Save results
+    await writeFile("./document-signed.pdf", signedPdf);
+    console.log("PDF signed successfully!");
+
+    // Cleanup
+    await provider.destroy();
+}
+
+main().catch(console.error);
+```
+
+### Sign with AWS KMS
+
+```javascript
+import { PdfSigner, createProvider } from "@pdf-signer/core";
+
+const provider = await createProvider("aws-kms", {
+    keyId: "your-kms-key-id",
+    region: "us-east-1",
+    credentials: {
+        accessKeyId: "...",
+        secretAccessKey: "...",
+    },
+});
+
+await provider.initialize();
+// ... rest of the signing logic remains the same ...
+```
+
+## API Reference
+
+### `PdfSigner(options)`
+
+Creates a new signer instance.
+
+- **`options`**:
+  - `algorithm` (string): The signature algorithm (e.g., `"SHA256withRSA"`, `"SHA512withRSA"`, `"SHA256withECDSA"`). Default: `"SHA256withRSA"`.
+  - `includeTimestamp` (boolean): Whether to include an RFC 3161 timestamp. Default: `false`.
+  - `tsaUrl` (string): The URL of the Time Stamping Authority.
+  - `tsaUsername` / `tsaPassword` (string): Optional credentials for the TSA.
+  - `signaturePlaceholderSize` (number): The size in bytes reserved for the signature. Default: `32768`.
+
+### `signer.sign(pdfBuffer, provider, metadata)`
+
+Digitally signs the provided PDF buffer.
+
+- **`pdfBuffer`**: The original PDF as a Buffer.
+- **`provider`**: An initialized instance of a signature provider.
+- **`metadata`**:
+  - `reason` (string): Reason for signing.
+  - `location` (string): Location of signing.
+  - `contactInfo` (string): Contact information of the signer.
+  - `pageIndex` (number): The page where the signature field will be placed (0-indexed).
+  - `rect` (number[]): Visual coordinates `[x1, y1, x2, y2]` for the signature field.
+  - `signingTime` (Date): Optional custom signing time.
+
+### `signer.verify(pdfBuffer)`
+
+Verifies the digital signatures in the PDF.
+
+- **Returns**: An object containing `valid` (boolean), `signerInfo`, and more.
+
+### Generate private key + self-signed certificate (end-entity)
+openssl req -x509 -newkey rsa:2048 -keyout certs/key.pem -out certs/cert.pem -days 365 -nodes -subj "/CN=Test Signer/O=My Company/C=US" -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=digitalSignature,nonRepudiation"
+
+### Bundle into PKCS#12
+openssl pkcs12 -export -out certs/test.p12 -inkey certs/key.pem -in certs/cert.pem -passout pass:test123
+
+### DigiCert (most reliable)
+TSA_URL=http://timestamp.digicert.com
+
+### GlobalSign
+TSA_URL=http://timestamp.globalsign.com/tsa/r6advanced1
+
+### Sectigo / Comodo
+TSA_URL=http://timestamp.sectigo.com
+
+### FreeTSA (free, no auth needed)
+TSA_URL=https://freetsa.org/tsr
+
+### Test run with FreeTSA
+
+#### Without timestamp first (safer for local dev)
+P12_PASSWORD=test123 bun examples/sign-with-p12.js
+
+#### With timestamp
+P12_PASSWORD=test123 TSA_URL=http://timestamp.digicert.com bun examples/sign-with-p12.js
+
+## Supported Providers
+
+| Provider | Type | Description |
+| :--- | :--- | :--- |
+| `P12Provider` | File | Signs using a `.p12`/`.pfx` certificate file. |
+| `SoftHSMProvider` | PKCS#11 | Integrates with Hardware/Software HSMs via PKCS#11. |
+| `AWSKMSProvider` | Cloud KMS | Signs using AWS KMS asymmetric keys. |
+| `CloudKMSProvider` | Cloud KMS | Signs using Google Cloud KMS HSM or software keys. |
+| `AzureKeyVaultProvider`| Cloud KMS | Signs using Azure Key Vault Keys. |
+
+## Dependencies
+
+- **pdf-lib**: For PDF document manipulation.
+- **node-forge**: For CMS/PKCS#7 building and cryptographic operations.
+- **pkijs/asn1js**: For advanced ASN.1 processing and timestamping.
+- **pkcs11js**: For HSM integration.
+
+## License
+
+ISC

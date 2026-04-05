@@ -1,0 +1,138 @@
+// src/providers/AzureKeyVaultProvider.js
+import { CryptographyClient } from "@azure/keyvault-keys";
+import {
+    DefaultAzureCredential,
+    ClientSecretCredential,
+} from "@azure/identity";
+import { BaseProvider } from "./BaseProvider.js";
+import forge from "node-forge";
+import crypto from "crypto";
+
+export class AzureKeyVaultProvider extends BaseProvider {
+    constructor(config) {
+        super(config);
+        /**
+         * config = {
+         *   vaultUrl: string,         // e.g., 'https://my-vault.vault.azure.net'
+         *   keyName: string,
+         *   keyVersion: string,       // Optional, uses latest if not specified
+         *   certificatePem: string,   // Signing certificate
+         *   certificateChainPems: string[],
+         *   credentials: {            // Optional, uses DefaultAzureCredential
+         *     tenantId: string,
+         *     clientId: string,
+         *     clientSecret: string,
+         *   }
+         * }
+         */
+        this.cryptoClient = null;
+        this.certificate = null;
+        this.certificateChain = [];
+    }
+
+    async initialize() {
+        try {
+            let credential;
+
+            if (this.config.credentials) {
+                credential = new ClientSecretCredential(
+                    this.config.credentials.tenantId,
+                    this.config.credentials.clientId,
+                    this.config.credentials.clientSecret,
+                );
+            } else {
+                credential = new DefaultAzureCredential();
+            }
+
+            const keyUrl = this.config.keyVersion
+                ? `${this.config.vaultUrl}/keys/${this.config.keyName}/${this.config.keyVersion}`
+                : `${this.config.vaultUrl}/keys/${this.config.keyName}`;
+
+            this.cryptoClient = new CryptographyClient(keyUrl, credential);
+
+            // Test connectivity
+            await this.cryptoClient.getKeyProperties();
+
+            // Load certificate
+            if (!this.config.certificatePem) {
+                throw new Error(
+                    "AzureKeyVaultProvider requires certificatePem",
+                );
+            }
+
+            this.certificate = forge.pki.certificateFromPem(
+                this.config.certificatePem,
+            );
+
+            if (this.config.certificateChainPems) {
+                this.certificateChain = this.config.certificateChainPems.map(
+                    (pem) => forge.pki.certificateFromPem(pem),
+                );
+            } else {
+                this.certificateChain = [this.certificate];
+            }
+
+            this.initialized = true;
+            console.log("AzureKeyVaultProvider initialized successfully");
+        } catch (error) {
+            throw new Error(
+                `AzureKeyVaultProvider initialization failed: ${error.message}`,
+            );
+        }
+    }
+
+    async sign(dataToSign, algorithm = "SHA256withRSA") {
+        this.ensureInitialized();
+
+        try {
+            const azureAlgorithm = this._getAzureAlgorithm(algorithm);
+            const hashAlgorithm = this._getHashAlgorithm(algorithm);
+
+            // Azure signs the digest
+            const digest = crypto
+                .createHash(hashAlgorithm)
+                .update(dataToSign)
+                .digest();
+
+            const result = await this.cryptoClient.sign(azureAlgorithm, digest);
+            return Buffer.from(result.result);
+        } catch (error) {
+            throw new Error(`Azure Key Vault signing failed: ${error.message}`);
+        }
+    }
+
+    async getCertificate() {
+        this.ensureInitialized();
+        return forge.pki.certificateToPem(this.certificate);
+    }
+
+    async getCertificateChain() {
+        this.ensureInitialized();
+        return this.certificateChain.map((cert) =>
+            forge.pki.certificateToPem(cert),
+        );
+    }
+
+    _getAzureAlgorithm(algorithm) {
+        const map = {
+            SHA256withRSA: "RS256",
+            SHA384withRSA: "RS384",
+            SHA512withRSA: "RS512",
+            SHA256withRSAPSS: "PS256",
+            SHA256withECDSA: "ES256",
+            SHA384withECDSA: "ES384",
+            SHA512withECDSA: "ES512",
+        };
+        return map[algorithm] || "RS256";
+    }
+
+    _getHashAlgorithm(algorithm) {
+        const map = {
+            SHA256withRSA: "sha256",
+            SHA384withRSA: "sha384",
+            SHA512withRSA: "sha512",
+            SHA256withECDSA: "sha256",
+        };
+        return map[algorithm] || "sha256";
+    }
+}
