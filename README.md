@@ -83,6 +83,22 @@ await provider.initialize();
 // ... rest of the signing logic remains the same ...
 ```
 
+### Sign with SoftHSM (PKCS#11)
+
+```javascript
+import { PdfSigner, SoftHSMProvider } from "@pdf-signer/core";
+
+const provider = new SoftHSMProvider({
+    libraryPath: "/usr/lib/softhsm/libsofthsm2.so",
+    slot: 0,
+    pin: "1234",
+    keyLabel: "my-signing-key",
+});
+
+await provider.initialize();
+// ... rest of the signing logic remains the same ...
+```
+
 ## API Reference
 
 ### `PdfSigner(options)`
@@ -116,31 +132,64 @@ Verifies the digital signatures in the PDF.
 
 - **Returns**: An object containing `valid` (boolean), `signerInfo`, and more.
 
-### Generate private key + self-signed certificate (end-entity)
+
+## Examples
+
+### 1. Generate P12 Certificate
+To test P12 signing, you can generate a self-signed certificate:
+
+```bash
+# 1. Generate private key and certificate
 openssl req -x509 -newkey rsa:2048 -keyout certs/key.pem -out certs/cert.pem -days 365 -nodes -subj "/CN=Test Signer/O=My Company/C=US" -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=digitalSignature,nonRepudiation"
 
-### Bundle into PKCS#12
+# 2. Bundle into PKCS#12
 openssl pkcs12 -export -out certs/test.p12 -inkey certs/key.pem -in certs/cert.pem -passout pass:test123
+```
 
-### DigiCert (most reliable)
-TSA_URL=http://timestamp.digicert.com
+#### Test run with P12
+You can use various Time Stamping Authorities (TSA):
+- **DigiCert**: `http://timestamp.digicert.com`
+- **GlobalSign**: `http://timestamp.globalsign.com/tsa/r6advanced1`
+- **FreeTSA**: `https://freetsa.org/tsr`
 
-### GlobalSign
-TSA_URL=http://timestamp.globalsign.com/tsa/r6advanced1
-
-### Sectigo / Comodo
-TSA_URL=http://timestamp.sectigo.com
-
-### FreeTSA (free, no auth needed)
-TSA_URL=https://freetsa.org/tsr
-
-### Test run with FreeTSA
-
-#### Without timestamp first (safer for local dev)
+```bash
+# Without timestamp
 P12_PASSWORD=test123 bun examples/sign-with-p12.js
 
-#### With timestamp
+# With timestamp
 P12_PASSWORD=test123 TSA_URL=http://timestamp.digicert.com bun examples/sign-with-p12.js
+```
+
+### 2. Sign with SoftHSM (PKCS#11)
+
+To test with SoftHSM, you need to have `softhsm2` installed and initialized.
+
+#### Setup SoftHSM (Ubuntu/Debian)
+```bash
+sudo apt-get install softhsm2 opensc
+
+# Create a directory for SoftHSM tokens if not exists
+mkdir -p $HOME/.softhsm/tokens
+echo "directories.tokendir = $HOME/.softhsm/tokens" > $HOME/.softhsm/softhsm.conf
+export SOFTHSM2_CONF=$HOME/.softhsm/softhsm.conf
+
+# Initialize a new token
+softhsm2-util --init-token --slot 0 --label "MyToken" --pin 1234 --so-pin 1234
+
+# Import an existing key and certificate (from the P12 example above)
+# 1. Extract the key to a DER file
+openssl rsa -in certs/key.pem -outform DER -out certs/key.der
+# 2. Import the key into SoftHSM
+softhsm2-util --import certs/key.der --slot 0 --label "my-signing-key" --id "01" --pin 1234
+# 3. Import the certificate into SoftHSM
+pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin 1234 --write-object certs/cert.pem --type cert --label "my-signing-cert" --id "01"
+```
+
+#### Run the SoftHSM example
+```bash
+export SOFTHSM2_CONF=$HOME/.softhsm/softhsm.conf
+HSM_PIN=1234 bun examples/sign-with-softhsm.js
+```
 
 ## Supported Providers
 
