@@ -1,5 +1,5 @@
 // examples/sign-with-softhsm.js
-import { PdfSigner, SoftHSMProvider } from "@pdf-signer/core";
+import { PdfSigner, SoftHSMProvider } from "pdf-signer";
 import { readFile, writeFile } from "fs/promises";
 
 async function signWithSoftHSM() {
@@ -15,8 +15,8 @@ async function signWithSoftHSM() {
     await provider.initialize();
 
     // PdfSigner automatically uses TSA_URL and enables timestamping if present
-    const signer = new PdfSigner({ 
-        algorithm: "SHA256withRSA" 
+    const signer = new PdfSigner({
+        algorithm: "SHA256withRSA",
     });
 
     const pdf = await readFile("./output/test.pdf");

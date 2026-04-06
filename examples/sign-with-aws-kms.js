@@ -1,5 +1,5 @@
 // examples/sign-with-aws-kms.js
-import { PdfSigner, AWSKMSProvider } from "@pdf-signer/core";
+import { PdfSigner, AWSKMSProvider } from "pdf-signer";
 import { readFile, writeFile } from "fs/promises";
 
 async function signWithAWSKMS() {

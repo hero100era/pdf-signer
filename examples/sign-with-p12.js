@@ -1,6 +1,6 @@
 // examples/sign-with-p12.js
 import { readFile, writeFile } from "fs/promises";
-import { PdfSigner, P12Provider } from "@pdf-signer/core";
+import { PdfSigner, P12Provider } from "pdf-signer";
 
 async function signWithP12() {
     const provider = new P12Provider({
