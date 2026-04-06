@@ -26,6 +26,42 @@ export class SignatureHandler {
     }
 
     /**
+     * Add Document Security Store (DSS) for LTV
+     * @param {PDFDocument} pdfDoc
+     * @param {object} ltvData - { certs: Buffer[], ocsps: Buffer[] }
+     */
+    addDSS(pdfDoc, ltvData) {
+        const { certs = [], ocsps = [] } = ltvData;
+
+        if (certs.length === 0 && ocsps.length === 0) return;
+
+        const catalog = pdfDoc.catalog;
+        const dssDict = pdfDoc.context.obj({
+            Type: PDFName.of("DSS"),
+        });
+
+        if (certs.length > 0) {
+            const certArray = pdfDoc.context.obj([]);
+            for (const certBuffer of certs) {
+                const stream = pdfDoc.context.flateStream(certBuffer);
+                certArray.push(pdfDoc.context.register(stream));
+            }
+            dssDict.set(PDFName.of("Certs"), certArray);
+        }
+
+        if (ocsps.length > 0) {
+            const ocspArray = pdfDoc.context.obj([]);
+            for (const ocspBuffer of ocsps) {
+                const stream = pdfDoc.context.flateStream(ocspBuffer);
+                ocspArray.push(pdfDoc.context.register(stream));
+            }
+            dssDict.set(PDFName.of("OCSPs"), ocspArray);
+        }
+
+        catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
+    }
+
+    /**
      * Prepare PDF for signing by adding signature placeholder
      * @param {Buffer} pdfBuffer - Original PDF
      * @param {object} signatureOptions - Visual and metadata options
@@ -35,6 +71,11 @@ export class SignatureHandler {
         const pdfDoc = await PDFDocument.load(pdfBuffer, {
             ignoreEncryption: true,
         });
+
+        // Add DSS if provided
+        if (signatureOptions.ltvData) {
+            this.addDSS(pdfDoc, signatureOptions.ltvData);
+        }
 
         // Get or create AcroForm
         const acroForm = this._getOrCreateAcroForm(pdfDoc);

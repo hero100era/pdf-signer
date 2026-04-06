@@ -4,7 +4,9 @@ import crypto from "crypto";
 import { SignatureHandler } from "./SignatureHandler.js";
 import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
 import { TimestampProvider } from "../utils/TimestampProvider.js";
+import { OCSPChecker } from "../utils/OCSPChecker.js";
 import { Logger, defaultLogger } from "../utils/Logger.js";
+import { ValidationError, SignatureError } from "../utils/Errors.js";
 import {
     assertSupportedSignatureAlgorithm,
     getHashAlgorithm,
@@ -25,6 +27,7 @@ export class PdfSigner {
             tsaUsername: options.tsaUsername || process.env.TSA_USERNAME || null,
             tsaPassword: options.tsaPassword || process.env.TSA_PASSWORD || null,
             signaturePlaceholderSize: options.signaturePlaceholderSize || (includeTimestamp ? 65536 : 32768),
+            includeLTV: options.includeLTV || false,
             ...options,
         };
         assertSupportedSignatureAlgorithm(this.options.algorithm);
@@ -44,16 +47,29 @@ export class PdfSigner {
                 logger: this.logger,
             });
         }
+
+        if (this.options.includeLTV) {
+            this.ocspChecker = new OCSPChecker({ logger: this.logger });
+        }
     }
 
     async sign(pdfBuffer, provider, signatureMetadata = {}) {
         if (!provider.isReady()) {
-            throw new Error(
+            throw new ValidationError(
                 "Provider not initialized. Call provider.initialize() first.",
             );
         }
 
+        const certChainPems = await provider.getCertificateChain();
+        const forgeChain = certChainPems.map(pem => forge.pki.certificateFromPem(pem));
         const signingTime = signatureMetadata.signingTime || new Date();
+
+        let ltvData = null;
+        if (this.options.includeLTV) {
+            this.logger.info("[PdfSigner] Fetching LTV data (OCSP)...");
+            ltvData = await this._fetchLTVData(forgeChain);
+        }
+
         this.logger.info("[PdfSigner] Preparing PDF...");
         const { pdfBytes, byteRange, signatureOffset, signatureLength } =
             await this.signatureHandler.preparePDF(pdfBuffer, {
@@ -61,6 +77,7 @@ export class PdfSigner {
                 includeTimestamp: this.options.includeTimestamp,
                 signingTime,
                 signerName: await this._getSignerName(provider),
+                ltvData,
             });
 
         this.logger.trace(`[PdfSigner] ByteRange: [${byteRange.join(", ")}]`);
@@ -71,8 +88,7 @@ export class PdfSigner {
         );
         this.logger.trace(`[PdfSigner] Bytes to sign: ${bytesToSign.length}`);
 
-        const certChainPems = await provider.getCertificateChain();
-        const signerCert = forge.pki.certificateFromPem(certChainPems[0]);
+        const signerCert = forgeChain[0];
         const hashAlgorithm = getHashAlgorithm(this.options.algorithm);
         const authenticatedAttributesBytes =
             this.cmsBuilder.buildAuthenticatedAttributesBytes({
@@ -116,7 +132,7 @@ export class PdfSigner {
         this.logger.trace(`[PdfSigner] CMS size: ${cmsSignature.length} bytes`);
 
         if (cmsSignature.length * 2 > signatureLength) {
-            throw new Error(
+            throw new SignatureError(
                 `CMS signature (${cmsSignature.length * 2} hex chars) exceeds ` +
                 `placeholder (${signatureLength} hex chars). ` +
                 `Increase signaturePlaceholderSize to at least ${cmsSignature.length * 2 + 1024}.`,
@@ -132,6 +148,37 @@ export class PdfSigner {
 
         this.logger.info("[PdfSigner] Done!");
         return signedPdf;
+    }
+
+    async _fetchLTVData(chain) {
+        const ocsps = [];
+        const certs = [];
+
+        // For each cert in the chain (except the root if self-signed)
+        for (let i = 0; i < chain.length - 1; i++) {
+            const cert = chain[i];
+            const issuer = chain[i + 1];
+
+            try {
+                const ocspRes = await this.ocspChecker.check(cert, issuer);
+                if (ocspRes && ocspRes.responseBytes) {
+                    ocsps.push(ocspRes.responseBytes);
+                }
+            } catch (e) {
+                this.logger.warn(`Failed to fetch OCSP for cert ${i}: ${e.message}`);
+            }
+
+            // Also include cert DER in DSS Certs
+            const certDer = Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), "binary");
+            certs.push(certDer);
+        }
+
+        // Include last cert (root)
+        const rootCert = chain[chain.length - 1];
+        const rootDer = Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(rootCert)).getBytes(), "binary");
+        certs.push(rootDer);
+
+        return { certs, ocsps };
     }
 
     async verify(pdfBuffer) {
@@ -236,12 +283,12 @@ export class PdfSigner {
     _verifyDetachedSignature(p7, contentBuffer) {
         const signerCert = p7.certificates?.[0];
         if (!signerCert) {
-            throw new Error("No signer certificate found in CMS");
+            throw new SignatureError("No signer certificate found in CMS");
         }
 
         const authenticatedAttributes = p7.rawCapture?.authenticatedAttributes;
         if (!Array.isArray(authenticatedAttributes) || !authenticatedAttributes.length) {
-            throw new Error("CMS signed attributes are missing");
+            throw new SignatureError("CMS signed attributes are missing");
         }
 
         const digestOid = p7.rawCapture?.digestAlgorithm
@@ -249,7 +296,7 @@ export class PdfSigner {
             : null;
         const hashAlgorithm = this._getForgeDigestNameFromOid(digestOid);
         if (!hashAlgorithm) {
-            throw new Error(`Unsupported digest algorithm OID: ${digestOid}`);
+            throw new SignatureError(`Unsupported digest algorithm OID: ${digestOid}`);
         }
 
         const expectedDigest = crypto
@@ -279,7 +326,7 @@ export class PdfSigner {
         const signatureAlgorithmOid = p7.rawCapture?.signatureAlgorithm;
         const scheme = this._getSignatureSchemeFromOid(signatureAlgorithmOid);
         if (!scheme) {
-            throw new Error(
+            throw new SignatureError(
                 `Unsupported signature algorithm OID: ${signatureAlgorithmOid}`,
             );
         }

@@ -2,6 +2,7 @@
 import forge from "node-forge";
 import { readFile } from "fs/promises";
 import { BaseProvider } from "./BaseProvider.js";
+import { ProviderError, ValidationError } from "../utils/Errors.js";
 import {
     assertSupportedSignatureAlgorithm,
     getNodeHashName,
@@ -31,7 +32,7 @@ export class P12Provider extends BaseProvider {
             } else if (this.config.p12Path) {
                 p12Buffer = await readFile(this.config.p12Path);
             } else {
-                throw new Error(
+                throw new ValidationError(
                     "P12Provider requires either p12Path or p12Buffer",
                 );
             }
@@ -52,7 +53,7 @@ export class P12Provider extends BaseProvider {
             const keyBag = keyBags[forge.pki.oids.pkcs8ShroudedKeyBag]?.[0];
 
             if (!keyBag) {
-                throw new Error("No private key found in P12 file");
+                throw new ProviderError("No private key found in P12 file", "P12Provider");
             }
             this.privateKey = keyBag.key;
 
@@ -61,7 +62,7 @@ export class P12Provider extends BaseProvider {
             const certs = certBags[forge.pki.oids.certBag] || [];
 
             if (certs.length === 0) {
-                throw new Error("No certificates found in P12 file");
+                throw new ProviderError("No certificates found in P12 file", "P12Provider");
             }
 
             // Sort: leaf certificate first, then intermediates, then root
@@ -76,8 +77,13 @@ export class P12Provider extends BaseProvider {
                 `P12Provider initialized with cert: ${this.certificate.subject.getField("CN")?.value}`,
             );
         } catch (error) {
-            throw new Error(
+            if (error instanceof ValidationError || error instanceof ProviderError) {
+                throw error;
+            }
+            throw new ProviderError(
                 `P12Provider initialization failed: ${error.message}`,
+                "P12Provider",
+                error,
             );
         }
     }
@@ -86,12 +92,16 @@ export class P12Provider extends BaseProvider {
         this.ensureInitialized();
         assertSupportedSignatureAlgorithm(algorithm);
 
-        const hashAlgorithm = getNodeHashName(algorithm);
-        const md = forge.md[hashAlgorithm].create();
-        md.update(dataToSign.toString("binary"));
+        try {
+            const hashAlgorithm = getNodeHashName(algorithm);
+            const md = forge.md[hashAlgorithm].create();
+            md.update(dataToSign.toString("binary"));
 
-        const signature = this.privateKey.sign(md);
-        return Buffer.from(signature, "binary");
+            const signature = this.privateKey.sign(md);
+            return Buffer.from(signature, "binary");
+        } catch (error) {
+            throw new ProviderError(`P12 signing failed: ${error.message}`, "P12Provider", error);
+        }
     }
 
     async getCertificate() {

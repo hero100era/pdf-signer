@@ -7,6 +7,7 @@ import {
 import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
 import crypto from "crypto";
+import { ProviderError, ValidationError } from "../utils/Errors.js";
 import {
     assertSupportedSignatureAlgorithm,
     getNodeHashName,
@@ -45,16 +46,13 @@ export class AWSKMSProvider extends BaseProvider {
                 new GetPublicKeyCommand({ KeyId: this.config.keyId }),
             );
 
-            console.log(`AWS KMS key usage: ${publicKeyResponse.KeyUsage}`);
-            console.log(`AWS KMS key spec: ${publicKeyResponse.KeySpec}`);
-
             if (!publicKeyResponse.KeyUsage?.includes("SIGN")) {
-                throw new Error("KMS key is not configured for signing");
+                throw new ProviderError("KMS key is not configured for signing", "AWSKMSProvider");
             }
 
             // Load certificate
             if (!this.config.certificatePem) {
-                throw new Error("AWSKMSProvider requires certificatePem");
+                throw new ValidationError("AWSKMSProvider requires certificatePem");
             }
 
             this.certificate = forge.pki.certificateFromPem(
@@ -70,10 +68,14 @@ export class AWSKMSProvider extends BaseProvider {
             }
 
             this.initialized = true;
-            console.log("AWSKMSProvider initialized successfully");
         } catch (error) {
-            throw new Error(
+            if (error instanceof ValidationError || error instanceof ProviderError) {
+                throw error;
+            }
+            throw new ProviderError(
                 `AWSKMSProvider initialization failed: ${error.message}`,
+                "AWSKMSProvider",
+                error,
             );
         }
     }
@@ -100,7 +102,7 @@ export class AWSKMSProvider extends BaseProvider {
 
             return Buffer.from(response.Signature);
         } catch (error) {
-            throw new Error(`AWS KMS signing failed: ${error.message}`);
+            throw new ProviderError(`AWS KMS signing failed: ${error.message}`, "AWSKMSProvider", error);
         }
     }
 

@@ -31,8 +31,12 @@ export class OCSPChecker {
 
             this.logger.info(`Checking OCSP at ${ocspUrl}`);
             const request = this._buildOCSPRequest(cert, issuerCert);
-            const response = await this._sendOCSPRequest(ocspUrl, request);
-            return this._parseOCSPResponse(response);
+            const responseBuffer = await this._sendOCSPRequest(ocspUrl, request);
+            const result = this._parseOCSPResponse(responseBuffer);
+            return {
+                ...result,
+                responseBytes: responseBuffer,
+            };
         } catch (error) {
             this.logger.error(`OCSP check failed: ${error.message}`);
             return {

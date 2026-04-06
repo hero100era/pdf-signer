@@ -1,5 +1,7 @@
 // src/providers/BaseProvider.js
 
+import { PdfSignerError, ValidationError } from "../utils/Errors.js";
+
 /**
  * Abstract base class for all signing providers
  * All providers must implement these methods
@@ -7,8 +9,9 @@
 export class BaseProvider {
     constructor(config) {
         if (new.target === BaseProvider) {
-            throw new Error(
+            throw new PdfSignerError(
                 "BaseProvider is abstract and cannot be instantiated directly",
+                "ABSTRACT_CLASS_ERROR",
             );
         }
         this.config = config;
@@ -20,7 +23,7 @@ export class BaseProvider {
      * @returns {Promise<void>}
      */
     async initialize() {
-        throw new Error("initialize() must be implemented by subclass");
+        throw new PdfSignerError("initialize() must be implemented by subclass", "NOT_IMPLEMENTED");
     }
 
     /**
@@ -30,7 +33,7 @@ export class BaseProvider {
      * @returns {Promise<Buffer>} - The signature bytes
      */
     async sign(dataToSign, algorithm) {
-        throw new Error("sign() must be implemented by subclass");
+        throw new PdfSignerError("sign() must be implemented by subclass", "NOT_IMPLEMENTED");
     }
 
     /**
@@ -38,8 +41,9 @@ export class BaseProvider {
      * @returns {Promise<string[]>} - Array of PEM certificates (leaf first)
      */
     async getCertificateChain() {
-        throw new Error(
+        throw new PdfSignerError(
             "getCertificateChain() must be implemented by subclass",
+            "NOT_IMPLEMENTED",
         );
     }
 
@@ -48,7 +52,7 @@ export class BaseProvider {
      * @returns {Promise<string>} - PEM certificate
      */
     async getCertificate() {
-        throw new Error("getCertificate() must be implemented by subclass");
+        throw new PdfSignerError("getCertificate() must be implemented by subclass", "NOT_IMPLEMENTED");
     }
 
     /**
@@ -73,7 +77,7 @@ export class BaseProvider {
      */
     ensureInitialized() {
         if (!this.initialized) {
-            throw new Error(
+            throw new ValidationError(
                 `Provider ${this.constructor.name} is not initialized. Call initialize() first.`,
             );
         }
