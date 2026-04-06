@@ -4,18 +4,27 @@ import crypto from "crypto";
 import { SignatureHandler } from "./SignatureHandler.js";
 import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
 import { TimestampProvider } from "../utils/TimestampProvider.js";
+import {
+    assertSupportedSignatureAlgorithm,
+    getHashAlgorithm,
+    getSignatureScheme,
+} from "./algorithms.js";
 
 export class PdfSigner {
     constructor(options = {}) {
+        const includeTimestamp = options.includeTimestamp ?? !!(options.tsaUrl || process.env.TSA_URL);
+        const tsaUrl = options.tsaUrl || process.env.TSA_URL || null;
+
         this.options = {
             algorithm: "SHA256withRSA",
-            includeTimestamp: false,
-            signaturePlaceholderSize: 32768,
-            tsaUrl: null,
-            tsaUsername: null,
-            tsaPassword: null,
+            includeTimestamp,
+            tsaUrl,
+            tsaUsername: options.tsaUsername || process.env.TSA_USERNAME || null,
+            tsaPassword: options.tsaPassword || process.env.TSA_PASSWORD || null,
+            signaturePlaceholderSize: options.signaturePlaceholderSize || (includeTimestamp ? 65536 : 32768),
             ...options,
         };
+        assertSupportedSignatureAlgorithm(this.options.algorithm);
 
         this.signatureHandler = new SignatureHandler({
             signaturePlaceholderSize: this.options.signaturePlaceholderSize,
@@ -58,7 +67,7 @@ export class PdfSigner {
         console.log(`[PdfSigner] Bytes to sign: ${bytesToSign.length}`);
 
         const certChainPems = await provider.getCertificateChain();
-        const hashAlgorithm = this._getHashAlgorithm(this.options.algorithm);
+        const hashAlgorithm = getHashAlgorithm(this.options.algorithm);
         const authenticatedAttributesBytes =
             this.cmsBuilder.buildAuthenticatedAttributesBytes({
                 contentBuffer: bytesToSign,
@@ -84,6 +93,7 @@ export class PdfSigner {
             contentBuffer: bytesToSign,
             signature: rawSignature,
             certChainPems,
+            signatureAlgorithm: this.options.algorithm,
             hashAlgorithm,
             signingTime,
             authenticatedAttributes:
@@ -157,77 +167,6 @@ export class PdfSigner {
         }
     }
 
-    _buildSortedAuthenticatedAttributes(contentBuffer, hashAlgorithm, signingTime, includeTimestamp) {
-        const md = forge.md[hashAlgorithm].create();
-        md.update(contentBuffer.toString("binary"));
-        const contentDigest = Buffer.from(md.digest().getBytes(), "binary");
-
-        const attributes = [
-            // 1. Content Type
-            forge.asn1.create(
-                forge.asn1.Class.UNIVERSAL,
-                forge.asn1.Type.SEQUENCE,
-                true,
-                [
-                    forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OID, false, forge.asn1.oidToDer("1.2.840.113549.1.9.3").getBytes()),
-                    forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SET, true, [
-                        forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OID, false, forge.asn1.oidToDer("1.2.840.113549.1.7.1").getBytes()),
-                    ]),
-                ],
-            ),
-            // 2. Message Digest
-            forge.asn1.create(
-                forge.asn1.Class.UNIVERSAL,
-                forge.asn1.Type.SEQUENCE,
-                true,
-                [
-                    forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OID, false, forge.asn1.oidToDer("1.2.840.113549.1.9.4").getBytes()),
-                    forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SET, true, [
-                        forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OCTETSTRING, false, contentDigest.toString("binary")),
-                    ]),
-                ],
-            ),
-            // 3. Signing Time
-            forge.asn1.create(
-                forge.asn1.Class.UNIVERSAL,
-                forge.asn1.Type.SEQUENCE,
-                true,
-                [
-                    forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OID, false, forge.asn1.oidToDer("1.2.840.113549.1.9.5").getBytes()),
-                    forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SET, true, [
-                        forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.UTCTIME, false, this._formatUTCTime(signingTime)),
-                    ]),
-                ],
-            ),
-        ];
-
-        if (includeTimestamp) {
-            attributes.push(
-                forge.asn1.create(
-                    forge.asn1.Class.UNIVERSAL,
-                    forge.asn1.Type.SEQUENCE,
-                    true,
-                    [
-                        forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OID, false, forge.asn1.oidToDer("1.2.840.113549.1.9.16.2.47").getBytes()),
-                        forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SET, true, [
-                            forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OID, false, forge.asn1.oidToDer("0.4.0.1733.2.1").getBytes()),
-                        ]),
-                    ],
-                ),
-            );
-        }
-
-        return attributes.sort((a, b) => {
-            const oidA = forge.asn1.derToOid(a.value[0].value);
-            const oidB = forge.asn1.derToOid(b.value[0].value);
-            return oidA.localeCompare(oidB);
-        });
-    }
-
-    _formatUTCTime(date) {
-        return date.toISOString().replace(/[-T:Z]/g, "").substring(2, 12) + "Z";
-    }
-
     async _getSignerName(provider) {
         try {
             const pem = await provider.getCertificate();
@@ -236,18 +175,6 @@ export class PdfSigner {
         } catch {
             return "Unknown";
         }
-    }
-
-    _getHashAlgorithm(algorithm) {
-        return (
-            {
-                SHA256withRSA: "SHA-256",
-                SHA384withRSA: "SHA-384",
-                SHA512withRSA: "SHA-512",
-                SHA256withECDSA: "SHA-256",
-                SHA384withECDSA: "SHA-384",
-            }[algorithm] || "SHA-256"
-        );
     }
 
     _extractSignatureInfo(pdfBuffer) {
@@ -286,6 +213,11 @@ export class PdfSigner {
     }
 
     _trimSignaturePadding(signatureBuffer) {
+        const derLength = this._getDerObjectLength(signatureBuffer);
+        if (derLength !== null) {
+            return signatureBuffer.subarray(0, derLength);
+        }
+
         let end = signatureBuffer.length;
         while (end > 0 && signatureBuffer[end - 1] === 0x00) {
             end -= 1;
@@ -334,11 +266,24 @@ export class PdfSigner {
 
         const md = forge.md[hashAlgorithm].create();
         md.update(signedAttributesDer.getBytes());
+        const digestBytes = md.digest().getBytes();
 
-        return signerCert.publicKey.verify(
-            md.digest().getBytes(),
-            p7.rawCapture.signature,
-        );
+        const signatureAlgorithmOid = p7.rawCapture?.signatureAlgorithm;
+        const scheme = this._getSignatureSchemeFromOid(signatureAlgorithmOid);
+        if (!scheme) {
+            throw new Error(
+                `Unsupported signature algorithm OID: ${signatureAlgorithmOid}`,
+            );
+        }
+
+        if (scheme === "ecdsa") {
+            return signerCert.publicKey.verify(
+                digestBytes,
+                p7.rawCapture.signature,
+            );
+        }
+
+        return signerCert.publicKey.verify(digestBytes, p7.rawCapture.signature);
     }
 
     _extractMessageDigestAttribute(authenticatedAttributes) {
@@ -365,5 +310,62 @@ export class PdfSigner {
             "2.16.840.1.101.3.4.2.3": "sha512",
             "1.3.14.3.2.26": "sha1",
         }[oid];
+    }
+
+    _getSignatureSchemeFromOid(oid) {
+        if (!oid) return null;
+        if (Array.isArray(oid)) {
+            oid = oid[0]?.value ? forge.asn1.derToOid(oid[0].value) : null;
+        } else if (typeof oid === "object" && oid.value) {
+            oid = forge.asn1.derToOid(oid.value);
+        }
+        if (!oid) return null;
+
+        const ecdsaOids = new Set([
+            "1.2.840.10045.4.3.2",
+            "1.2.840.10045.4.3.3",
+            "1.2.840.10045.4.3.4",
+        ]);
+
+        if (ecdsaOids.has(oid)) {
+            return "ecdsa";
+        }
+
+        const algorithm = {
+            "1.2.840.113549.1.1.11": "SHA256withRSA",
+            "1.2.840.113549.1.1.12": "SHA384withRSA",
+            "1.2.840.113549.1.1.13": "SHA512withRSA",
+        }[oid];
+
+        return algorithm ? getSignatureScheme(algorithm) : null;
+    }
+
+    _getDerObjectLength(buffer) {
+        if (buffer.length < 2 || buffer[0] !== 0x30) {
+            return null;
+        }
+
+        const lengthByte = buffer[1];
+        if ((lengthByte & 0x80) === 0) {
+            const totalLength = 2 + lengthByte;
+            return totalLength <= buffer.length ? totalLength : null;
+        }
+
+        const lengthBytes = lengthByte & 0x7f;
+        if (
+            lengthBytes === 0 ||
+            lengthBytes > 4 ||
+            buffer.length < 2 + lengthBytes
+        ) {
+            return null;
+        }
+
+        let contentLength = 0;
+        for (let i = 0; i < lengthBytes; i += 1) {
+            contentLength = (contentLength << 8) | buffer[2 + i];
+        }
+
+        const totalLength = 2 + lengthBytes + contentLength;
+        return totalLength <= buffer.length ? totalLength : null;
     }
 }

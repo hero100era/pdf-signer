@@ -6,7 +6,6 @@ import {
     PDFArray,
     PDFHexString,
     PDFString,
-    PDFInvalidObject,
     PDFNumber,
     PDFBool,
     StandardFonts,
@@ -148,7 +147,7 @@ export class SignatureHandler {
     }
 
     async _createSignatureField(pdfDoc, options, appearanceRef) {
-        const page = pdfDoc.getPages()[options.pageIndex || 0];
+        const page = this._getPage(pdfDoc, options);
 
         // Signature field rectangle
         const rect = this._resolveRect(page, options);
@@ -186,7 +185,7 @@ export class SignatureHandler {
     }
 
     async _createSignatureAppearance(pdfDoc, options) {
-        const page = pdfDoc.getPages()[options.pageIndex || 0];
+        const page = this._getPage(pdfDoc, options);
         const rect = this._resolveRect(page, options);
         const width = Math.max(1, rect[2] - rect[0]);
         const height = Math.max(1, rect[3] - rect[1]);
@@ -423,5 +422,21 @@ export class SignatureHandler {
         const min = pad(date.getMinutes());
         const sec = pad(date.getSeconds());
         return `D:${year}${month}${day}${hour}${min}${sec}+00'00'`;
+    }
+
+    _getPage(pdfDoc, options) {
+        const pages = pdfDoc.getPages();
+        if (pages.length === 0) {
+            throw new Error("PDF has no pages");
+        }
+
+        const pageIndex = options.pageIndex || 0;
+        if (pageIndex < 0 || pageIndex >= pages.length) {
+            throw new Error(
+                `pageIndex ${pageIndex} is out of bounds for PDF with ${pages.length} pages`,
+            );
+        }
+
+        return pages[pageIndex];
     }
 }

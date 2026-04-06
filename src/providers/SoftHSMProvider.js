@@ -2,6 +2,10 @@
 import { createRequire } from "module";
 import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
+import {
+    assertSupportedSignatureAlgorithm,
+    getSignatureScheme,
+} from "../core/algorithms.js";
 
 const require = createRequire(import.meta.url);
 
@@ -33,7 +37,9 @@ export class SoftHSMProvider extends BaseProvider {
 
             // Load PKCS#11 library
             const libraryPath =
-                this.config.libraryPath || "/usr/lib/softhsm/libsofthsm2.so";
+                this.config.libraryPath ||
+                process.env.HSM_LIB ||
+                "/usr/lib/softhsm/libsofthsm2.so";
             this.pkcs11.load(libraryPath);
             this.pkcs11.C_Initialize();
 
@@ -43,7 +49,7 @@ export class SoftHSMProvider extends BaseProvider {
                 throw new Error("No HSM slots found. Is SoftHSM initialized?");
             }
 
-            const slotIndex = this.config.slot ?? 0;
+            const slotIndex = this.config.slot ?? parseInt(process.env.HSM_SLOT || "0");
             if (slotIndex >= slots.length) {
                 throw new Error(
                     `Slot ${slotIndex} not found. Available slots: ${slots.length}`,
@@ -61,10 +67,15 @@ export class SoftHSMProvider extends BaseProvider {
             );
 
             // Login with PIN
+            const pin = this.config.pin || process.env.HSM_PIN;
+            if (!pin) {
+                throw new Error("HSM_PIN is not provided in config or environment");
+            }
+
             this.pkcs11.C_Login(
                 this.session,
                 Pkcs11js.CKU_USER,
-                this.config.pin,
+                pin,
             );
 
             // Find private key by label
@@ -85,6 +96,7 @@ export class SoftHSMProvider extends BaseProvider {
 
     async sign(dataToSign, algorithm = "SHA256withRSA") {
         this.ensureInitialized();
+        assertSupportedSignatureAlgorithm(algorithm);
 
         try {
             const Pkcs11js = require("pkcs11js");
@@ -98,7 +110,7 @@ export class SoftHSMProvider extends BaseProvider {
             const signature = this.pkcs11.C_Sign(
                 this.session,
                 dataToSign,
-                Buffer.alloc(512),
+                Buffer.alloc(this._getMaxSignatureSize(algorithm)),
             );
 
             return Buffer.from(signature);
@@ -200,12 +212,23 @@ export class SoftHSMProvider extends BaseProvider {
             SHA384withRSA: { mechanism: Pkcs11js.CKM_SHA384_RSA_PKCS },
             SHA512withRSA: { mechanism: Pkcs11js.CKM_SHA512_RSA_PKCS },
             SHA256withECDSA: { mechanism: Pkcs11js.CKM_ECDSA_SHA256 },
+            SHA384withECDSA: { mechanism: Pkcs11js.CKM_ECDSA_SHA384 },
+            SHA512withECDSA: { mechanism: Pkcs11js.CKM_ECDSA_SHA512 },
         };
-        return (
-            mechanismMap[algorithm] || {
-                mechanism: Pkcs11js.CKM_SHA256_RSA_PKCS,
-            }
-        );
+        return mechanismMap[algorithm];
+    }
+
+    _getMaxSignatureSize(algorithm) {
+        const scheme = getSignatureScheme(algorithm);
+        if (scheme === "rsa" && this.certificate?.publicKey?.n) {
+            return Math.ceil(this.certificate.publicKey.n.bitLength() / 8);
+        }
+
+        if (scheme === "ecdsa" && this.certificate?.publicKey?.q) {
+            return this.certificate.publicKey.q.byteLength() * 2 + 16;
+        }
+
+        return 1024;
     }
 
     async _cleanup() {

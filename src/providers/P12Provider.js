@@ -2,6 +2,10 @@
 import forge from "node-forge";
 import { readFile } from "fs/promises";
 import { BaseProvider } from "./BaseProvider.js";
+import {
+    assertSupportedSignatureAlgorithm,
+    getNodeHashName,
+} from "../core/algorithms.js";
 
 export class P12Provider extends BaseProvider {
     constructor(config) {
@@ -80,9 +84,10 @@ export class P12Provider extends BaseProvider {
 
     async sign(dataToSign, algorithm = "SHA256withRSA") {
         this.ensureInitialized();
+        assertSupportedSignatureAlgorithm(algorithm);
 
-        const hashAlgorithm = this._extractHashAlgorithm(algorithm);
-        const md = forge.md[hashAlgorithm.toLowerCase()].create();
+        const hashAlgorithm = getNodeHashName(algorithm);
+        const md = forge.md[hashAlgorithm].create();
         md.update(dataToSign.toString("binary"));
 
         const signature = this.privateKey.sign(md);
@@ -108,18 +113,6 @@ export class P12Provider extends BaseProvider {
         this.certificateChain = [];
         await super.destroy();
     }
-
-    _extractHashAlgorithm(algorithm) {
-        const algorithmMap = {
-            SHA256withRSA: "sha256",
-            SHA384withRSA: "sha384",
-            SHA512withRSA: "sha512",
-            SHA256withECDSA: "sha256",
-            SHA384withECDSA: "sha384",
-        };
-        return algorithmMap[algorithm] || "sha256";
-    }
-
     _sortCertificateChain(certs) {
         if (certs.length <= 1) return certs;
 

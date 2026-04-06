@@ -9,10 +9,10 @@
     "./utils": "./src/utils/index.js"
   },
   "scripts": {
+    "test": "vitest run",
     "postinstall": "npm rebuild pkcs11js"
   },
   "dependencies": {
-    "24": "^0.0.0",
     "@aws-sdk/client-kms": "^3.1024.0",
     "@azure/identity": "^3.4.2",
     "@azure/keyvault-keys": "^4.10.0",

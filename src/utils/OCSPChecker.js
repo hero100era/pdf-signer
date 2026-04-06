@@ -180,14 +180,85 @@ export class OCSPChecker {
                 };
             }
 
-            // Parse responseBytes if present
-            // This is simplified - full parsing requires more ASN.1 traversal
-            return { status: "good" };
+            const responseBytesWrapper = asn1.value[1];
+            if (!responseBytesWrapper || responseBytesWrapper.type !== 0) {
+                return {
+                    status: "unknown",
+                    reason: "OCSP response did not include responseBytes",
+                };
+            }
+
+            const responseBytes = responseBytesWrapper.value?.[0];
+            const responseTypeOid = forge.asn1.derToOid(
+                responseBytes.value?.[0]?.value,
+            );
+            if (responseTypeOid !== "1.3.6.1.5.5.7.48.1.1") {
+                return {
+                    status: "unknown",
+                    reason: `Unsupported OCSP response type: ${responseTypeOid}`,
+                };
+            }
+
+            const basicResponseOctets = responseBytes.value?.[1]?.value;
+            const basicOcspResponse = forge.asn1.fromDer(
+                forge.util.createBuffer(basicResponseOctets),
+            );
+            const responses = this._getSingleResponses(basicOcspResponse);
+
+            if (!responses.length) {
+                return {
+                    status: "unknown",
+                    reason: "OCSP response contained no SingleResponse entries",
+                };
+            }
+
+            const certStatus = responses[0].value?.[1];
+            if (!certStatus || certStatus.tagClass !== forge.asn1.Class.CONTEXT_SPECIFIC) {
+                return {
+                    status: "unknown",
+                    reason: "OCSP response contained an invalid certStatus",
+                };
+            }
+
+            if (certStatus.type === 0) {
+                return { status: "good" };
+            }
+
+            if (certStatus.type === 1) {
+                return { status: "revoked" };
+            }
+
+            if (certStatus.type === 2) {
+                return { status: "unknown", reason: "Certificate status is unknown" };
+            }
+
+            return {
+                status: "unknown",
+                reason: `Unsupported certStatus tag: ${certStatus.type}`,
+            };
         } catch (error) {
             return {
                 status: "unknown",
                 reason: `Failed to parse OCSP response: ${error.message}`,
             };
         }
+    }
+
+    _getSingleResponses(basicOcspResponse) {
+        const responseData = basicOcspResponse.value?.[0];
+        if (!responseData?.value) {
+            return [];
+        }
+
+        let index = 0;
+        if (
+            responseData.value[index]?.tagClass === forge.asn1.Class.CONTEXT_SPECIFIC &&
+            responseData.value[index]?.type === 0
+        ) {
+            index += 1;
+        }
+
+        index += 2;
+        return responseData.value[index]?.value || [];
     }
 }

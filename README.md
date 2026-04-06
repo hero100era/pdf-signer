@@ -4,7 +4,7 @@ A powerful and flexible Node.js library for digitally signing and verifying PDF 
 
 ## Features
 
-- **Standard Compliance**: Implements P7/CMS detached signatures (AdES compliant).
+- **Standard Compliance**: Implements CMS detached signatures for PDF signing.
 - **Multiple Signature Providers**:
   - **P12**: Sign using local `.p12` or `.pfx` certificates.
   - **SoftHSM/PKCS#11**: Sign using hardware or software HSMs.
@@ -106,7 +106,7 @@ await provider.initialize();
 Creates a new signer instance.
 
 - **`options`**:
-  - `algorithm` (string): The signature algorithm (e.g., `"SHA256withRSA"`, `"SHA512withRSA"`, `"SHA256withECDSA"`). Default: `"SHA256withRSA"`.
+  - `algorithm` (string): Supported values are `"SHA256withRSA"`, `"SHA384withRSA"`, `"SHA512withRSA"`, `"SHA256withECDSA"`, `"SHA384withECDSA"`, and `"SHA512withECDSA"`. Default: `"SHA256withRSA"`.
   - `includeTimestamp` (boolean): Whether to include an RFC 3161 timestamp. Default: `false`.
   - `tsaUrl` (string): The URL of the Time Stamping Authority.
   - `tsaUsername` / `tsaPassword` (string): Optional credentials for the TSA.
@@ -195,10 +195,10 @@ pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin 1234 --write-
 If you get this error when using `softhsm2-util --slot 0`, it often means the slot ID has been reassigned after initialization. Always use `--token "YourLabel"` instead of `--slot` for utility commands.
 
 #### Run the SoftHSM example
-(Note: `pkcs11js` requires Node.js v22 or below. It currently cannot be run with `bun` or Node 24 due to native module incompatibility.)
+`pkcs11js` is rebuilt during install via `postinstall`, which is required for the native addon to match the local Node runtime.
 ```bash
 export SOFTHSM2_CONF=$HOME/.softhsm/softhsm2.conf
-HSM_PIN=1234 node examples/sign-with-softhsm.js
+HSM_PIN=1234 TSA_URL=http://timestamp.digicert.com bun examples/sign-with-softhsm.js
 ```
 
 ## Supported Providers
@@ -215,7 +215,7 @@ HSM_PIN=1234 node examples/sign-with-softhsm.js
 
 - **pdf-lib**: For PDF document manipulation.
 - **node-forge**: For CMS/PKCS#7 building and cryptographic operations.
-- **pkijs/asn1js**: For advanced ASN.1 processing and timestamping.
+- **pkijs/asn1js**: ASN.1/CMS dependencies used by the library.
 - **pkcs11js**: For HSM integration.
 
 ## License

@@ -2,6 +2,10 @@
 import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
 import crypto from "crypto";
+import {
+    assertSupportedSignatureAlgorithm,
+    getNodeHashName,
+} from "../core/algorithms.js";
 
 export class CloudKMSProvider extends BaseProvider {
     constructor(config) {
@@ -59,17 +63,16 @@ export class CloudKMSProvider extends BaseProvider {
 
     async sign(dataToSign, algorithm = "SHA256withRSA") {
         this.ensureInitialized();
-
-        const hashAlg = this._getHashAlgorithm(algorithm);
+        assertSupportedSignatureAlgorithm(algorithm);
 
         // Compute digest synchronously using crypto
         const digest = crypto
-            .createHash(hashAlg.replace("-", "").toLowerCase())
+            .createHash(getNodeHashName(algorithm))
             .update(dataToSign)
             .digest();
 
         const digestPayload = {
-            [hashAlg.toLowerCase().replace("-", "")]: digest,
+            [getNodeHashName(algorithm)]: digest,
         };
 
         const [signResponse] = await this.kmsClient.asymmetricSign({
@@ -96,17 +99,5 @@ export class CloudKMSProvider extends BaseProvider {
             this.kmsClient = null;
         }
         await super.destroy();
-    }
-
-    _getHashAlgorithm(algorithm) {
-        return (
-            {
-                SHA256withRSA: "sha256",
-                SHA384withRSA: "sha384",
-                SHA512withRSA: "sha512",
-                SHA256withECDSA: "sha256",
-                SHA384withECDSA: "sha384",
-            }[algorithm] || "sha256"
-        );
     }
 }

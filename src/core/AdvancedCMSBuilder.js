@@ -1,6 +1,10 @@
 // src/core/AdvancedCMSBuilder.js
 import forge from "node-forge";
 import crypto from "crypto";
+import {
+    assertSupportedSignatureAlgorithm,
+    getSignatureScheme,
+} from "./algorithms.js";
 
 /**
  * Builds CMS SignedData using node-forge
@@ -134,11 +138,13 @@ export class AdvancedCMSBuilder {
         contentBuffer,
         signature,
         certChainPems,
+        signatureAlgorithm = "SHA256withRSA",
         hashAlgorithm = "SHA-256",
         signingTime = new Date(),
         authenticatedAttributes = null,
         tsaResponse = null,
     }) {
+        assertSupportedSignatureAlgorithm(signatureAlgorithm);
         // Parse certs
         const forgeCerts = certChainPems.map((pem) =>
             forge.pki.certificateFromPem(pem),
@@ -247,28 +253,8 @@ export class AdvancedCMSBuilder {
                     authenticatedAttributes,
                 ),
 
-                // digestEncryptionAlgorithm (sha256WithRSAEncryption)
-                forge.asn1.create(
-                    forge.asn1.Class.UNIVERSAL,
-                    forge.asn1.Type.SEQUENCE,
-                    true,
-                    [
-                        forge.asn1.create(
-                            forge.asn1.Class.UNIVERSAL,
-                            forge.asn1.Type.OID,
-                            false,
-                            forge.asn1
-                                .oidToDer(this._getSignatureAlgorithmOID(hashAlgorithm))
-                                .getBytes(),
-                        ),
-                        forge.asn1.create(
-                            forge.asn1.Class.UNIVERSAL,
-                            forge.asn1.Type.NULL,
-                            false,
-                            "",
-                        ),
-                    ],
-                ),
+                // signatureAlgorithm
+                this._buildSignatureAlgorithmIdentifier(signatureAlgorithm),
 
                 // encryptedDigest (the actual signature bytes)
                 forge.asn1.create(
@@ -414,15 +400,46 @@ export class AdvancedCMSBuilder {
         );
     }
 
-    _getSignatureAlgorithmOID(hashAlgorithm) {
-        return (
-            {
-                "SHA-256": "1.2.840.113549.1.1.11", // sha256WithRSAEncryption
-                "SHA-384": "1.2.840.113549.1.1.12", // sha384WithRSAEncryption
-                "SHA-512": "1.2.840.113549.1.1.13", // sha512WithRSAEncryption
-                "SHA-1": "1.2.840.113549.1.1.5",    // sha1WithRSAEncryption
-            }[hashAlgorithm] || "1.2.840.113549.1.1.11"
+    _buildSignatureAlgorithmIdentifier(signatureAlgorithm) {
+        const oid = this._getSignatureAlgorithmOID(signatureAlgorithm);
+        const scheme = getSignatureScheme(signatureAlgorithm);
+        const children = [
+            forge.asn1.create(
+                forge.asn1.Class.UNIVERSAL,
+                forge.asn1.Type.OID,
+                false,
+                forge.asn1.oidToDer(oid).getBytes(),
+            ),
+        ];
+
+        if (scheme === "rsa") {
+            children.push(
+                forge.asn1.create(
+                    forge.asn1.Class.UNIVERSAL,
+                    forge.asn1.Type.NULL,
+                    false,
+                    "",
+                ),
+            );
+        }
+
+        return forge.asn1.create(
+            forge.asn1.Class.UNIVERSAL,
+            forge.asn1.Type.SEQUENCE,
+            true,
+            children,
         );
+    }
+
+    _getSignatureAlgorithmOID(signatureAlgorithm) {
+        return {
+            SHA256withRSA: "1.2.840.113549.1.1.11",
+            SHA384withRSA: "1.2.840.113549.1.1.12",
+            SHA512withRSA: "1.2.840.113549.1.1.13",
+            SHA256withECDSA: "1.2.840.10045.4.3.2",
+            SHA384withECDSA: "1.2.840.10045.4.3.3",
+            SHA512withECDSA: "1.2.840.10045.4.3.4",
+        }[signatureAlgorithm];
     }
 
     _formatUTCTime(date) {

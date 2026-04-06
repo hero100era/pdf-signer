@@ -1,5 +1,5 @@
 // src/providers/AzureKeyVaultProvider.js
-import { CryptographyClient } from "@azure/keyvault-keys";
+import { CryptographyClient, KeyClient } from "@azure/keyvault-keys";
 import {
     DefaultAzureCredential,
     ClientSecretCredential,
@@ -7,6 +7,10 @@ import {
 import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
 import crypto from "crypto";
+import {
+    assertSupportedSignatureAlgorithm,
+    getNodeHashName,
+} from "../core/algorithms.js";
 
 export class AzureKeyVaultProvider extends BaseProvider {
     constructor(config) {
@@ -26,6 +30,7 @@ export class AzureKeyVaultProvider extends BaseProvider {
          * }
          */
         this.cryptoClient = null;
+        this.keyClient = null;
         this.certificate = null;
         this.certificateChain = [];
     }
@@ -48,10 +53,11 @@ export class AzureKeyVaultProvider extends BaseProvider {
                 ? `${this.config.vaultUrl}/keys/${this.config.keyName}/${this.config.keyVersion}`
                 : `${this.config.vaultUrl}/keys/${this.config.keyName}`;
 
+            this.keyClient = new KeyClient(this.config.vaultUrl, credential);
+            await this.keyClient.getKey(this.config.keyName, {
+                version: this.config.keyVersion,
+            });
             this.cryptoClient = new CryptographyClient(keyUrl, credential);
-
-            // Test connectivity
-            await this.cryptoClient.getKeyProperties();
 
             // Load certificate
             if (!this.config.certificatePem) {
@@ -83,14 +89,14 @@ export class AzureKeyVaultProvider extends BaseProvider {
 
     async sign(dataToSign, algorithm = "SHA256withRSA") {
         this.ensureInitialized();
+        assertSupportedSignatureAlgorithm(algorithm);
 
         try {
             const azureAlgorithm = this._getAzureAlgorithm(algorithm);
-            const hashAlgorithm = this._getHashAlgorithm(algorithm);
 
             // Azure signs the digest
             const digest = crypto
-                .createHash(hashAlgorithm)
+                .createHash(getNodeHashName(algorithm))
                 .update(dataToSign)
                 .digest();
 
@@ -113,26 +119,21 @@ export class AzureKeyVaultProvider extends BaseProvider {
         );
     }
 
+    async destroy() {
+        this.cryptoClient = null;
+        this.keyClient = null;
+        await super.destroy();
+    }
+
     _getAzureAlgorithm(algorithm) {
         const map = {
             SHA256withRSA: "RS256",
             SHA384withRSA: "RS384",
             SHA512withRSA: "RS512",
-            SHA256withRSAPSS: "PS256",
             SHA256withECDSA: "ES256",
             SHA384withECDSA: "ES384",
             SHA512withECDSA: "ES512",
         };
-        return map[algorithm] || "RS256";
-    }
-
-    _getHashAlgorithm(algorithm) {
-        const map = {
-            SHA256withRSA: "sha256",
-            SHA384withRSA: "sha384",
-            SHA512withRSA: "sha512",
-            SHA256withECDSA: "sha256",
-        };
-        return map[algorithm] || "sha256";
+        return map[algorithm];
     }
 }

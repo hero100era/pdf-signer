@@ -7,6 +7,10 @@ import {
 import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
 import crypto from "crypto";
+import {
+    assertSupportedSignatureAlgorithm,
+    getNodeHashName,
+} from "../core/algorithms.js";
 
 export class AWSKMSProvider extends BaseProvider {
     constructor(config) {
@@ -76,29 +80,20 @@ export class AWSKMSProvider extends BaseProvider {
 
     async sign(dataToSign, algorithm = "SHA256withRSA") {
         this.ensureInitialized();
+        assertSupportedSignatureAlgorithm(algorithm);
 
         try {
             const signingAlgorithm = this._getAWSAlgorithm(algorithm);
-
-            // AWS KMS signs the message digest for RSA_PKCS1 or raw message for PSS
-            const messageType = signingAlgorithm.includes("DIGEST")
-                ? "DIGEST"
-                : "RAW";
-            let message = dataToSign;
-
-            if (messageType === "DIGEST") {
-                const hashAlg = this._getHashAlgorithm(algorithm);
-                message = crypto
-                    .createHash(hashAlg)
-                    .update(dataToSign)
-                    .digest();
-            }
+            const message = crypto
+                .createHash(getNodeHashName(algorithm))
+                .update(dataToSign)
+                .digest();
 
             const response = await this.kmsClient.send(
                 new SignCommand({
                     KeyId: this.config.keyId,
                     Message: message,
-                    MessageType: messageType,
+                    MessageType: "DIGEST",
                     SigningAlgorithm: signingAlgorithm,
                 }),
             );
@@ -134,21 +129,10 @@ export class AWSKMSProvider extends BaseProvider {
             SHA256withRSA: "RSASSA_PKCS1_V1_5_SHA_256",
             SHA384withRSA: "RSASSA_PKCS1_V1_5_SHA_384",
             SHA512withRSA: "RSASSA_PKCS1_V1_5_SHA_512",
-            SHA256withRSAPSS: "RSASSA_PSS_SHA_256",
             SHA256withECDSA: "ECDSA_SHA_256",
             SHA384withECDSA: "ECDSA_SHA_384",
             SHA512withECDSA: "ECDSA_SHA_512",
         };
-        return map[algorithm] || "RSASSA_PKCS1_V1_5_SHA_256";
-    }
-
-    _getHashAlgorithm(algorithm) {
-        const map = {
-            SHA256withRSA: "sha256",
-            SHA384withRSA: "sha384",
-            SHA512withRSA: "sha512",
-            SHA256withECDSA: "sha256",
-        };
-        return map[algorithm] || "sha256";
+        return map[algorithm];
     }
 }
