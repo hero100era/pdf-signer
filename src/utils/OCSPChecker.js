@@ -1,12 +1,14 @@
 // src/utils/OCSPChecker.js
 import forge from "node-forge";
 import axios from "axios";
+import { defaultLogger } from "./Logger.js";
 
 export class OCSPChecker {
     constructor(options = {}) {
         this.options = {
             timeout: options.timeout || 10000,
         };
+        this.logger = options.logger || defaultLogger;
     }
 
     /**
@@ -20,16 +22,19 @@ export class OCSPChecker {
             const ocspUrl = this._getOCSPUrl(cert);
 
             if (!ocspUrl) {
+                this.logger.trace("No OCSP URL in certificate");
                 return {
                     status: "unknown",
                     reason: "No OCSP URL in certificate",
                 };
             }
 
+            this.logger.info(`Checking OCSP at ${ocspUrl}`);
             const request = this._buildOCSPRequest(cert, issuerCert);
             const response = await this._sendOCSPRequest(ocspUrl, request);
             return this._parseOCSPResponse(response);
         } catch (error) {
+            this.logger.error(`OCSP check failed: ${error.message}`);
             return {
                 status: "unknown",
                 reason: `OCSP check failed: ${error.message}`,
@@ -39,13 +44,46 @@ export class OCSPChecker {
 
     _getOCSPUrl(cert) {
         const aiaExtension = cert.getExtension("authorityInfoAccess");
-        if (!aiaExtension) return null;
+        if (!aiaExtension || !aiaExtension.value) return null;
 
-        // Parse AIA extension to find OCSP URL
-        // This is a simplified implementation
-        const aiaStr = JSON.stringify(aiaExtension);
-        const ocspMatch = aiaStr.match(/http[s]?:\/\/[^\s"]+ocsp[^\s"]*/i);
-        return ocspMatch ? ocspMatch[0] : null;
+        try {
+            // aiaExtension.value is already a DER-encoded string/buffer in forge
+            // We need to parse it as ASN.1
+            const asn1 = forge.asn1.fromDer(
+                forge.util.createBuffer(aiaExtension.value, "binary"),
+            );
+
+            // AuthorityInfoAccessSyntax ::= SEQUENCE SIZE (1..MAX) OF AccessDescription
+            // AccessDescription ::= SEQUENCE {
+            //    accessMethod          OBJECT IDENTIFIER,
+            //    accessLocation        GeneralName  }
+            
+            const ocspOid = "1.3.6.1.5.5.7.48.1";
+
+            if (asn1.type !== forge.asn1.Type.SEQUENCE) return null;
+
+            for (const accessDescription of asn1.value) {
+                if (accessDescription.type !== forge.asn1.Type.SEQUENCE) continue;
+
+                const method = accessDescription.value[0];
+                const location = accessDescription.value[1];
+
+                if (method.type !== forge.asn1.Type.OID) continue;
+                
+                const methodOid = forge.asn1.derToOid(method.value);
+                if (methodOid === ocspOid) {
+                    // GeneralName: uniformResourceIdentifier [6] IMPLICIT IA5String
+                    // Tag class 2 (context-specific), type 6
+                    if (location.tagClass === forge.asn1.Class.CONTEXT_SPECIFIC && location.type === 6) {
+                        return location.value;
+                    }
+                }
+            }
+        } catch (e) {
+            this.logger.warn(`Failed to parse AIA extension: ${e.message}`);
+        }
+
+        return null;
     }
 
     _buildOCSPRequest(cert, issuerCert) {

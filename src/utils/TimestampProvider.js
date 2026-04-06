@@ -2,6 +2,7 @@
 import axios from "axios";
 import forge from "node-forge";
 import crypto from "crypto";
+import { defaultLogger } from "./Logger.js";
 
 /**
  * RFC 3161 Timestamp Authority client
@@ -14,6 +15,7 @@ export class TimestampProvider {
             password: config.password || null,
             timeout: config.timeout || 15000,
         };
+        this.logger = config.logger || defaultLogger;
     }
 
     /**
@@ -26,7 +28,7 @@ export class TimestampProvider {
             const hash = crypto.createHash("sha256").update(data).digest();
             const tsaRequest = this._buildTSARequest(hash);
 
-            console.log(`[TSA] Sending request to ${this.config.url}`);
+            this.logger.info(`[TSA] Sending request to ${this.config.url}`);
 
             const headers = {
                 "Content-Type": "application/timestamp-query",
@@ -46,7 +48,7 @@ export class TimestampProvider {
                 timeout: this.config.timeout,
             });
 
-            console.log(`[TSA] Response status: ${response.status}`);
+            this.logger.trace(`[TSA] Response status: ${response.status}`);
 
             const tsaResponse = Buffer.from(response.data);
             return this._extractTimestampToken(tsaResponse);
@@ -168,7 +170,7 @@ export class TimestampProvider {
                 statusInt.length,
             );
 
-            console.log(`[TSA] PKIStatus: ${statusValue}`);
+            this.logger.trace(`[TSA] PKIStatus: ${statusValue}`);
 
             if (statusValue !== 0 && statusValue !== 1) {
                 const statusNames = {
@@ -201,7 +203,7 @@ export class TimestampProvider {
             const tokenEnd = tokenOffset + tokenTag.totalLength;
             const token = responseBuffer.slice(tokenOffset, tokenEnd);
 
-            console.log(`[TSA] Token extracted: ${token.length} bytes`);
+            this.logger.trace(`[TSA] Token extracted: ${token.length} bytes`);
             return token;
         } catch (error) {
             throw new Error(`Failed to parse TSA response: ${error.message}`);

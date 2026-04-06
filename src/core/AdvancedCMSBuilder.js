@@ -15,6 +15,7 @@ export class AdvancedCMSBuilder {
         contentBuffer,
         hashAlgorithm = "SHA-256",
         signingTime = new Date(),
+        signerCert = null,
     }) {
         const forgeHashAlg = hashAlgorithm.replace("-", "").toLowerCase();
         const contentDigest = crypto
@@ -22,7 +23,7 @@ export class AdvancedCMSBuilder {
             .update(contentBuffer)
             .digest();
 
-        return [
+        const attributes = [
             // 1. Content-Type
             forge.asn1.create(
                 forge.asn1.Class.UNIVERSAL,
@@ -110,7 +111,75 @@ export class AdvancedCMSBuilder {
                     ),
                 ],
             ),
-        ].sort((a, b) => {
+        ];
+
+        // 4. ESS Signing Certificate V2 (CAdES-B-B compliance)
+        if (signerCert) {
+            const certDer = forge.asn1.toDer(forge.pki.certificateToAsn1(signerCert)).getBytes();
+            const certHash = crypto.createHash("sha256").update(Buffer.from(certDer, "binary")).digest();
+
+            // ESSSigningCertV2 ::= SEQUENCE {
+            //     certs SEQUENCE OF ESSCertIDv2,
+            //     policies SEQUENCE OF PolicyInformation OPTIONAL
+            // }
+            // ESSCertIDv2 ::= SEQUENCE {
+            //     hashAlgorithm AlgorithmIdentifier DEFAULT {algorithm sha256},
+            //     certHash Hash,
+            //     issuerSerial IssuerSerial OPTIONAL
+            // }
+            const signingCertV2 = forge.asn1.create(
+                forge.asn1.Class.UNIVERSAL,
+                forge.asn1.Type.SEQUENCE,
+                true,
+                [
+                    forge.asn1.create(
+                        forge.asn1.Class.UNIVERSAL,
+                        forge.asn1.Type.OID,
+                        false,
+                        forge.asn1.oidToDer("1.2.840.113549.1.9.16.2.47").getBytes(),
+                    ),
+                    forge.asn1.create(
+                        forge.asn1.Class.UNIVERSAL,
+                        forge.asn1.Type.SET,
+                        true,
+                        [
+                            forge.asn1.create(
+                                forge.asn1.Class.UNIVERSAL,
+                                forge.asn1.Type.SEQUENCE,
+                                true,
+                                [
+                                    forge.asn1.create(
+                                        forge.asn1.Class.UNIVERSAL,
+                                        forge.asn1.Type.SEQUENCE,
+                                        true,
+                                        [
+                                            // Sequence of ESSCertIDv2
+                                            forge.asn1.create(
+                                                forge.asn1.Class.UNIVERSAL,
+                                                forge.asn1.Type.SEQUENCE,
+                                                true,
+                                                [
+                                                    // certHash
+                                                    forge.asn1.create(
+                                                        forge.asn1.Class.UNIVERSAL,
+                                                        forge.asn1.Type.OCTETSTRING,
+                                                        false,
+                                                        certHash.toString("binary"),
+                                                    ),
+                                                ],
+                                            ),
+                                        ],
+                                    ),
+                                ],
+                            ),
+                        ],
+                    ),
+                ],
+            );
+            attributes.push(signingCertV2);
+        }
+
+        return attributes.sort((a, b) => {
             // Attributes must be sorted by OID for valid DER encoding of SET OF
             // This is critical for Adobe Acrobat compatibility
             const oidA = forge.asn1.derToOid(a.value[0].value);

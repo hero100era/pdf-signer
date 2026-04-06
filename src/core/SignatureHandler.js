@@ -10,6 +10,7 @@ import {
     PDFBool,
     StandardFonts,
 } from "pdf-lib";
+import { defaultLogger } from "../utils/Logger.js";
 
 /**
  * Handles the PDF-specific signature mechanics
@@ -21,6 +22,7 @@ export class SignatureHandler {
             signaturePlaceholderSize: 32768, // 32KB - adjust based on cert chain size
             ...options,
         };
+        this.logger = options.logger || defaultLogger;
     }
 
     /**
@@ -328,25 +330,29 @@ export class SignatureHandler {
 
     _calculateByteRange(pdfBytes) {
         // Find the ByteRange placeholder
-        const byteRangeStr = "/ByteRange [";
-        const byteRangeOffset = pdfBytes.indexOf(byteRangeStr);
+        const byteRangeMarker = Buffer.from("/ByteRange [");
+        const byteRangeOffset = pdfBytes.indexOf(byteRangeMarker);
 
         if (byteRangeOffset === -1) {
             throw new Error("ByteRange not found in PDF");
         }
 
         // Find Contents (signature placeholder)
-        const contentsStr = "/Contents <";
-        const contentsOffset = pdfBytes.indexOf(contentsStr, byteRangeOffset);
-        const signatureOffset = contentsOffset + contentsStr.length;
+        const contentsMarker = Buffer.from("/Contents <");
+        const contentsOffset = pdfBytes.indexOf(contentsMarker, byteRangeOffset);
+        if (contentsOffset === -1) {
+            throw new Error("Signature placeholder (/Contents) not found");
+        }
+        const signatureOffset = contentsOffset + contentsMarker.length;
 
         // Find end of signature placeholder
-        const signatureEnd = pdfBytes.indexOf(">", signatureOffset);
+        const signatureEnd = pdfBytes.indexOf(Buffer.from(">"), signatureOffset);
+        if (signatureEnd === -1) {
+            throw new Error("End of signature placeholder not found");
+        }
         const signatureLength = signatureEnd - signatureOffset;
 
         // Calculate ByteRange values
-        // The signed region must exclude the entire Contents value: <hex_string>
-        // Both the '<' and '>' delimiters are excluded (they fall inside the gap).
         // Part 1: byte 0 up to (but not including) '<'
         const part1End = signatureOffset - 1;
         // Part 2: byte after '>' to end of file
@@ -359,26 +365,34 @@ export class SignatureHandler {
     }
 
     _applyByteRange(pdfBytes, byteRange) {
-        const pdfStr = pdfBytes.toString("latin1");
-        const byteRangePattern =
-            /\/ByteRange\s*\[\s*0\s+1000000000\s+1000000000\s+1000000000\s*\]/;
-        const match = pdfStr.match(byteRangePattern);
+        // Pattern: /ByteRange [ 0 1000000000 1000000000 1000000000 ]
+        // We use a more flexible search but still within the buffer
+        const placeholderStart = Buffer.from("/ByteRange [ 0 1000000000");
+        const matchIndex = pdfBytes.indexOf(placeholderStart);
 
-        if (!match || match.index === undefined) {
+        if (matchIndex === -1) {
             throw new Error("ByteRange placeholder not found");
         }
 
+        // Find the end of the placeholder array ']'
+        const matchEnd = pdfBytes.indexOf(Buffer.from("]"), matchIndex);
+        if (matchEnd === -1) {
+            throw new Error("ByteRange placeholder closing bracket not found");
+        }
+
+        const placeholderLength = matchEnd + 1 - matchIndex;
         const replacement = `/ByteRange [${byteRange.join(" ")}]`;
-        if (replacement.length > match[0].length) {
+        
+        if (replacement.length > placeholderLength) {
             throw new Error("Calculated ByteRange exceeds placeholder length");
         }
 
         const result = Buffer.from(pdfBytes);
-        const byteRangeBuffer = Buffer.from(
-            replacement.padEnd(match[0].length, " "),
+        const replacementBuffer = Buffer.from(
+            replacement.padEnd(placeholderLength, " "),
             "latin1",
         );
-        byteRangeBuffer.copy(result, match.index);
+        replacementBuffer.copy(result, matchIndex);
 
         return result;
     }

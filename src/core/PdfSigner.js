@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { SignatureHandler } from "./SignatureHandler.js";
 import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
 import { TimestampProvider } from "../utils/TimestampProvider.js";
+import { Logger, defaultLogger } from "../utils/Logger.js";
 import {
     assertSupportedSignatureAlgorithm,
     getHashAlgorithm,
@@ -14,6 +15,8 @@ export class PdfSigner {
     constructor(options = {}) {
         const includeTimestamp = options.includeTimestamp ?? !!(options.tsaUrl || process.env.TSA_URL);
         const tsaUrl = options.tsaUrl || process.env.TSA_URL || null;
+
+        this.logger = options.logger instanceof Logger ? options.logger : defaultLogger;
 
         this.options = {
             algorithm: "SHA256withRSA",
@@ -28,6 +31,7 @@ export class PdfSigner {
 
         this.signatureHandler = new SignatureHandler({
             signaturePlaceholderSize: this.options.signaturePlaceholderSize,
+            logger: this.logger,
         });
 
         this.cmsBuilder = new AdvancedCMSBuilder();
@@ -37,6 +41,7 @@ export class PdfSigner {
                 url: this.options.tsaUrl,
                 username: this.options.tsaUsername,
                 password: this.options.tsaPassword,
+                logger: this.logger,
             });
         }
     }
@@ -49,7 +54,7 @@ export class PdfSigner {
         }
 
         const signingTime = signatureMetadata.signingTime || new Date();
-        console.log("[PdfSigner] Preparing PDF...");
+        this.logger.info("[PdfSigner] Preparing PDF...");
         const { pdfBytes, byteRange, signatureOffset, signatureLength } =
             await this.signatureHandler.preparePDF(pdfBuffer, {
                 ...signatureMetadata,
@@ -58,37 +63,39 @@ export class PdfSigner {
                 signerName: await this._getSignerName(provider),
             });
 
-        console.log(`[PdfSigner] ByteRange: [${byteRange.join(", ")}]`);
+        this.logger.trace(`[PdfSigner] ByteRange: [${byteRange.join(", ")}]`);
 
         const bytesToSign = this.signatureHandler.extractBytesToSign(
             pdfBytes,
             byteRange,
         );
-        console.log(`[PdfSigner] Bytes to sign: ${bytesToSign.length}`);
+        this.logger.trace(`[PdfSigner] Bytes to sign: ${bytesToSign.length}`);
 
         const certChainPems = await provider.getCertificateChain();
+        const signerCert = forge.pki.certificateFromPem(certChainPems[0]);
         const hashAlgorithm = getHashAlgorithm(this.options.algorithm);
         const authenticatedAttributesBytes =
             this.cmsBuilder.buildAuthenticatedAttributesBytes({
                 contentBuffer: bytesToSign,
                 hashAlgorithm,
                 signingTime,
+                signerCert,
             });
 
-        console.log("[PdfSigner] Signing with provider...");
+        this.logger.info("[PdfSigner] Signing with provider...");
         const rawSignature = await provider.sign(
             authenticatedAttributesBytes,
             this.options.algorithm,
         );
-        console.log(`[PdfSigner] Raw signature: ${rawSignature.length} bytes`);
+        this.logger.trace(`[PdfSigner] Raw signature: ${rawSignature.length} bytes`);
 
         let tsaToken = null;
         if (this.timestampProvider) {
-            console.log("[PdfSigner] Requesting timestamp...");
+            this.logger.info("[PdfSigner] Requesting timestamp...");
             tsaToken = await this.timestampProvider.getTimestamp(rawSignature);
         }
 
-        console.log("[PdfSigner] Building CMS structure...");
+        this.logger.info("[PdfSigner] Building CMS structure...");
         const cmsSignature = await this.cmsBuilder.buildSignedData({
             contentBuffer: bytesToSign,
             signature: rawSignature,
@@ -101,11 +108,12 @@ export class PdfSigner {
                     contentBuffer: bytesToSign,
                     hashAlgorithm,
                     signingTime,
+                    signerCert,
                 }),
             tsaResponse: tsaToken,
         });
 
-        console.log(`[PdfSigner] CMS size: ${cmsSignature.length} bytes`);
+        this.logger.trace(`[PdfSigner] CMS size: ${cmsSignature.length} bytes`);
 
         if (cmsSignature.length * 2 > signatureLength) {
             throw new Error(
@@ -122,7 +130,7 @@ export class PdfSigner {
             signatureLength,
         );
 
-        console.log("[PdfSigner] Done!");
+        this.logger.info("[PdfSigner] Done!");
         return signedPdf;
     }
 
