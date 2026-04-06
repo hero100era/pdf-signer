@@ -37,10 +37,13 @@ export class SignatureHandler {
         // Get or create AcroForm
         const acroForm = this._getOrCreateAcroForm(pdfDoc);
 
-        const appearance = await this._createSignatureAppearance(
-            pdfDoc,
-            signatureOptions,
-        );
+        let appearance = null;
+        if (!signatureOptions.invisible) {
+            appearance = await this._createSignatureAppearance(
+                pdfDoc,
+                signatureOptions,
+            );
+        }
 
         // Create signature field
         const signatureField = await this._createSignatureField(
@@ -150,29 +153,39 @@ export class SignatureHandler {
         const page = this._getPage(pdfDoc, options);
 
         // Signature field rectangle
-        const rect = this._resolveRect(page, options);
+        const rect = options.invisible
+            ? [0, 0, 0, 0]
+            : this._resolveRect(page, options);
 
-        const fieldDict = pdfDoc.context.obj({
+        const fieldProps = {
             Type: PDFName.of("Annot"),
             Subtype: PDFName.of("Widget"),
             FT: PDFName.of("Sig"),
             T: PDFString.of(options.fieldName || "Signature1"),
-            Rect: rect,
-            F: 132, // Print + Locked
+            Rect: pdfDoc.context.obj(rect),
+            F: options.invisible ? 2 : 132, // 2 = Hidden, 132 = Print + Locked
             P: page.ref,
-            AP: pdfDoc.context.obj({
+        };
+
+        if (appearanceRef) {
+            fieldProps.AP = pdfDoc.context.obj({
                 N: appearanceRef,
-            }),
-            DA: PDFString.of("/Helvetica 10 Tf 0 g"),
-            MK: pdfDoc.context.obj({
+            });
+            fieldProps.DA = PDFString.of("/Helvetica 10 Tf 0 g");
+            fieldProps.MK = pdfDoc.context.obj({
                 BC: [0.2, 0.2, 0.2],
                 BG: [0.96, 0.97, 0.99],
-            }),
-        });
+            });
+        }
+
+        const fieldDict = pdfDoc.context.obj(fieldProps);
 
         const fieldRef = pdfDoc.context.register(fieldDict);
 
-        // Add to page annotations
+        // Add to page annotations if it's NOT invisible or if it's a Widget
+        // Invisible signatures (no widget) should still be in AcroForm fields
+        // but not in page annotations according to spec. 
+        // However, many libraries add it anyway with F: 2.
         page.node.addAnnot(fieldRef);
 
         // Add to AcroForm fields
