@@ -166,29 +166,39 @@ To test with SoftHSM, you need to have `softhsm2` installed and initialized.
 
 #### Setup SoftHSM (Ubuntu/Debian)
 ```bash
+# 1. Install dependencies
 sudo apt-get install softhsm2 opensc
 
-# Create a directory for SoftHSM tokens if not exists
+# 2. Create local SoftHSM configuration
 mkdir -p $HOME/.softhsm/tokens
-echo "directories.tokendir = $HOME/.softhsm/tokens" > $HOME/.softhsm/softhsm.conf
-export SOFTHSM2_CONF=$HOME/.softhsm/softhsm.conf
+echo "directories.tokendir = $HOME/.softhsm/tokens" > $HOME/.softhsm/softhsm2.conf
+export SOFTHSM2_CONF=$HOME/.softhsm/softhsm2.conf
 
-# Initialize a new token
-softhsm2-util --init-token --slot 0 --label "MyToken" --pin 1234 --so-pin 1234
+# 3. Initialize a new token
+# Use --free to find an available slot
+softhsm2-util --init-token --free --label "MyToken" --pin 1234 --so-pin 1234
 
-# Import an existing key and certificate (from the P12 example above)
-# 1. Extract the key to a DER file
-openssl rsa -in certs/key.pem -outform DER -out certs/key.der
-# 2. Import the key into SoftHSM
-softhsm2-util --import certs/key.der --slot 0 --label "my-signing-key" --id "01" --pin 1234
-# 3. Import the certificate into SoftHSM
-pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin 1234 --write-object certs/cert.pem --type cert --label "my-signing-cert" --id "01"
+# 4. Import the private key (Must be PKCS#8)
+# Convert the key to a PKCS#8 PEM file (SoftHSM2 expects PEM format)
+openssl pkcs8 -topk8 -inform PEM -outform PEM -in certs/key.pem -out certs/key.pk8 -nocrypt
+
+# Import using the token label (avoids "Slot does not exist" errors)
+softhsm2-util --import certs/key.pk8 --token "MyToken" --label "my-signing-key" --id "01" --pin 1234
+
+# 5. Import the certificate (using pkcs11-tool)
+# Convert cert to DER first
+openssl x509 -in certs/cert.pem -outform DER -out certs/cert.der
+pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin 1234 --write-object certs/cert.der --type cert --label "my-signing-cert" --id "01"
 ```
 
+#### Troubleshooting: "The given slot does not exist"
+If you get this error when using `softhsm2-util --slot 0`, it often means the slot ID has been reassigned after initialization. Always use `--token "YourLabel"` instead of `--slot` for utility commands.
+
 #### Run the SoftHSM example
+(Note: `pkcs11js` requires Node.js v22 or below. It currently cannot be run with `bun` or Node 24 due to native module incompatibility.)
 ```bash
-export SOFTHSM2_CONF=$HOME/.softhsm/softhsm.conf
-HSM_PIN=1234 bun examples/sign-with-softhsm.js
+export SOFTHSM2_CONF=$HOME/.softhsm/softhsm2.conf
+HSM_PIN=1234 node examples/sign-with-softhsm.js
 ```
 
 ## Supported Providers

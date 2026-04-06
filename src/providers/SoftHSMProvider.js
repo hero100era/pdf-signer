@@ -127,8 +127,11 @@ export class SoftHSMProvider extends BaseProvider {
     async _findPrivateKey(Pkcs11js) {
         const keyLabel = Buffer.from(this.config.keyLabel || "signing-key");
 
+        const classBuf = Buffer.alloc(8);
+        classBuf.writeUInt32LE(Pkcs11js.CKO_PRIVATE_KEY, 0);
+
         this.pkcs11.C_FindObjectsInit(this.session, [
-            { type: Pkcs11js.CKA_CLASS, value: Buffer.from([0, 0, 0, 3]) }, // CKO_PRIVATE_KEY
+            { type: Pkcs11js.CKA_CLASS, value: classBuf }, // CKO_PRIVATE_KEY
             { type: Pkcs11js.CKA_LABEL, value: keyLabel },
         ]);
 
@@ -159,8 +162,11 @@ export class SoftHSMProvider extends BaseProvider {
             this.config.certLabel || this.config.keyLabel || "signing-cert",
         );
 
+        const classBuf = Buffer.alloc(8);
+        classBuf.writeUInt32LE(Pkcs11js.CKO_CERTIFICATE, 0);
+
         this.pkcs11.C_FindObjectsInit(this.session, [
-            { type: Pkcs11js.CKA_CLASS, value: Buffer.from([0, 0, 0, 1]) }, // CKO_CERTIFICATE
+            { type: Pkcs11js.CKA_CLASS, value: classBuf }, // CKO_CERTIFICATE
             { type: Pkcs11js.CKA_LABEL, value: certLabel },
         ]);
 
