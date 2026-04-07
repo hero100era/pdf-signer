@@ -1,6 +1,6 @@
+// src/utils/OCSPChecker.js
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
-import axios from "axios";
 import forge from "node-forge";
 import { defaultLogger } from "./Logger.js";
 import { setupPkijs } from "./pkijs-setup.js";
@@ -31,28 +31,46 @@ export class OCSPChecker {
                 issuerCertificate: issuerCert,
             });
 
-            const response = await axios.post(ocspUrl, Buffer.from(ocspReq.toSchema().toBER(false)), {
-                headers: { "Content-Type": "application/ocsp-request" },
-                responseType: "arraybuffer",
-                timeout: this.options.timeout,
-            });
+            const ocspRequestBuffer = Buffer.from(ocspReq.toSchema().toBER(false));
+            
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), this.options.timeout);
 
-            const responseBuffer = Buffer.from(response.data);
-            const ocspRes = pkijs.OCSPResponse.fromBER(responseBuffer.buffer.slice(responseBuffer.byteOffset, responseBuffer.byteOffset + responseBuffer.byteLength));
+            try {
+                const response = await fetch(ocspUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/ocsp-request" },
+                    body: ocspRequestBuffer,
+                    signal: controller.signal,
+                });
 
-            const status = await ocspRes.getCertificateStatus(cert, issuerCert);
-            this.logger.trace(`OCSP status result: ${JSON.stringify(status)}`);
+                clearTimeout(timeoutId);
 
-            const statusMap = {
-                0: "good",
-                1: "revoked",
-                2: "unknown",
-            };
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
 
-            return {
-                status: statusMap[status.status] || "unknown",
-                responseBytes: responseBuffer,
-            };
+                const arrayBuffer = await response.arrayBuffer();
+                const responseBuffer = Buffer.from(arrayBuffer);
+                const ocspRes = pkijs.OCSPResponse.fromBER(responseBuffer.buffer.slice(responseBuffer.byteOffset, responseBuffer.byteOffset + responseBuffer.byteLength));
+
+                const status = await ocspRes.getCertificateStatus(cert, issuerCert);
+                this.logger.trace(`OCSP status result: ${JSON.stringify(status)}`);
+
+                const statusMap = {
+                    0: "good",
+                    1: "revoked",
+                    2: "unknown",
+                };
+
+                return {
+                    status: statusMap[status.status] || "unknown",
+                    responseBytes: responseBuffer,
+                };
+            } catch (error) {
+                clearTimeout(timeoutId);
+                throw error;
+            }
         } catch (error) {
             this.logger.error(`OCSP failed: ${error.message}`);
             return { status: "unknown", reason: error.message };

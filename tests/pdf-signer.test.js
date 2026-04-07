@@ -1,12 +1,11 @@
 // tests/pdf-signer.test.js
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi, beforeEach } from "vitest";
 import forge from "node-forge";
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import { PDFDocument } from "pdf-lib";
 import { PdfSigner, P12Provider } from "../src/index.js";
 import { OCSPChecker } from "../src/utils/OCSPChecker.js";
-import axios from "axios";
 import crypto from "crypto";
 
 if (crypto.webcrypto) {
@@ -16,11 +15,9 @@ if (crypto.webcrypto) {
     }));
 }
 
-vi.mock("axios", () => ({
-    default: {
-        post: vi.fn()
-    }
-}));
+beforeEach(() => {
+    global.fetch = vi.fn();
+});
 
 function getStartXrefTarget(pdfBuffer) {
     const pdfText = pdfBuffer.toString("latin1");

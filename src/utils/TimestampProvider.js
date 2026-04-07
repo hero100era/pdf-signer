@@ -1,5 +1,4 @@
 // src/utils/TimestampProvider.js
-import axios from "axios";
 import forge from "node-forge";
 import crypto from "crypto";
 import { defaultLogger } from "./Logger.js";
@@ -42,21 +41,34 @@ export class TimestampProvider {
                 headers["Authorization"] = `Basic ${credentials}`;
             }
 
-            const response = await axios.post(this.config.url, tsaRequest, {
-                headers,
-                responseType: "arraybuffer",
-                timeout: this.config.timeout,
-            });
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), this.config.timeout);
 
-            this.logger.trace(`[TSA] Response status: ${response.status}`);
+            try {
+                const response = await fetch(this.config.url, {
+                    method: "POST",
+                    headers,
+                    body: tsaRequest,
+                    signal: controller.signal,
+                });
 
-            const tsaResponse = Buffer.from(response.data);
-            return this._extractTimestampToken(tsaResponse);
+                clearTimeout(timeoutId);
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                this.logger.trace(`[TSA] Response status: ${response.status}`);
+
+                const arrayBuffer = await response.arrayBuffer();
+                const tsaResponse = Buffer.from(arrayBuffer);
+                return this._extractTimestampToken(tsaResponse);
+            } catch (error) {
+                clearTimeout(timeoutId);
+                throw error;
+            }
         } catch (error) {
-            // Re-throw with cleaner message
-            const msg = error.response
-                ? `HTTP ${error.response.status}: ${error.message}`
-                : error.message;
+            const msg = error instanceof Error ? error.message : String(error);
             throw new Error(`Timestamp request failed: ${msg}`);
         }
     }
