@@ -3,6 +3,8 @@ import forge from "node-forge";
 import { readFile } from "fs/promises";
 import { BaseProvider } from "./BaseProvider.js";
 import { ProviderError, ValidationError } from "../utils/Errors.js";
+import { CertificateUtils } from "../utils/CertificateUtils.js";
+import { defaultLogger } from "../utils/Logger.js";
 import {
     assertSupportedSignatureAlgorithm,
     getNodeHashName,
@@ -18,6 +20,7 @@ export class P12Provider extends BaseProvider {
          *   password: string,      // P12 password
          * }
          */
+        this.logger = config.logger || defaultLogger;
         this.privateKey = null;
         this.certificate = null;
         this.certificateChain = [];
@@ -66,14 +69,17 @@ export class P12Provider extends BaseProvider {
             }
 
             // Sort: leaf certificate first, then intermediates, then root
-            this.certificateChain = this._sortCertificateChain(
+            this.certificateChain = CertificateUtils.sortChain(
                 certs.map((bag) => bag.cert),
             );
             this.certificate = this.certificateChain[0];
             this._validateSigningCertificate(this.certificate);
 
+            // Clear password from memory after successful initialization
+            this.config = { ...this.config, password: undefined };
+
             this.initialized = true;
-            console.log(
+            this.logger.info(
                 `P12Provider initialized with cert: ${this.certificate.subject.getField("CN")?.value}`,
             );
         } catch (error) {
@@ -123,47 +129,12 @@ export class P12Provider extends BaseProvider {
         this.certificateChain = [];
         await super.destroy();
     }
-    _sortCertificateChain(certs) {
-        if (certs.length <= 1) return certs;
-
-        const sorted = [];
-        const remaining = [...certs];
-
-        // Find leaf certificate (not a CA or lowest in chain)
-        let leaf =
-            remaining.find((cert) => {
-                const isCA = cert.getExtension("basicConstraints")?.cA;
-                return !isCA;
-            }) || remaining[0];
-
-        sorted.push(leaf);
-        remaining.splice(remaining.indexOf(leaf), 1);
-
-        // Build chain by following issuer -> subject relationships
-        while (remaining.length > 0) {
-            const current = sorted[sorted.length - 1];
-            const issuerDN = current.issuer.hash;
-
-            const next = remaining.find(
-                (cert) => cert.subject.hash === issuerDN,
-            );
-            if (!next) break;
-
-            sorted.push(next);
-            remaining.splice(remaining.indexOf(next), 1);
-        }
-
-        // Add any remaining certs
-        sorted.push(...remaining);
-        return sorted;
-    }
-
     _validateSigningCertificate(cert) {
         const basicConstraints = cert.getExtension("basicConstraints");
         if (basicConstraints?.cA) {
             throw new Error(
                 "The leaf certificate is marked as a CA certificate. " +
-                    "PDF signing requires an end-entity certificate.",
+                "PDF signing requires an end-entity certificate.",
             );
         }
 
@@ -176,7 +147,7 @@ export class P12Provider extends BaseProvider {
         ) {
             throw new Error(
                 "The certificate key usage does not allow digital signatures. " +
-                    "Expected digitalSignature or nonRepudiation/contentCommitment.",
+                "Expected digitalSignature or nonRepudiation/contentCommitment.",
             );
         }
     }

@@ -25,12 +25,8 @@ async function signWithSoftHSM() {
         location: "Secure Server",
     });
 
-    await writeFile("./output/test-signed.pdf", signed);
+    await writeFile("./output/test-signed-hsm.pdf", signed);
     console.log(`✅ Signed PDF saved: ${signed.length} bytes`);
-
-    // Verify the signature
-    const result = await signer.verify(signed);
-    console.log("Verification:", JSON.stringify(result, null, 2));
 
     await provider.destroy();
 }

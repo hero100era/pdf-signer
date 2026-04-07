@@ -18,10 +18,12 @@ async function main() {
     try {
         const p12Path = path.resolve("certs/test.p12");
         if (!fs.existsSync(p12Path)) {
-            console.error(`Certificate not found: ${p12Path}. Run tests first to generate it.`);
+            console.error(
+                `Certificate not found: ${p12Path}. Run tests first to generate it.`,
+            );
             return;
         }
-        
+
         const p12Buffer = fs.readFileSync(p12Path);
         const password = "test123";
 
@@ -56,11 +58,8 @@ async function main() {
         fs.writeFileSync(outputPath, signedPdf);
 
         console.log(`Signed PDF saved to: ${outputPath}`);
-        
-        console.log("Verifying signature...");
-        const verification = await signer.verify(signedPdf);
-        console.log("Verification result:", JSON.stringify(verification, null, 2));
-        
+
+        await provider.destroy();
     } catch (error) {
         console.error("Error signing PDF:", error);
     }

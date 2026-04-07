@@ -28,12 +28,8 @@ async function signWithP12() {
         rect: [360, 36, 560, 100],
     });
 
-    await writeFile("./output/test-signed.pdf", signedPdf);
+    await writeFile("./output/test-signed-p12.pdf", signedPdf);
     console.log(`✅ Signed PDF saved: ${signedPdf.length} bytes`);
-
-    // Verify
-    const result = await signer.verify(signedPdf);
-    console.log("Verification:", JSON.stringify(result, null, 2));
 
     await provider.destroy();
 }

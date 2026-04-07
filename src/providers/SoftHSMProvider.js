@@ -2,6 +2,8 @@
 import { createRequire } from "module";
 import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
+import { CertificateUtils } from "../utils/CertificateUtils.js";
+import { defaultLogger } from "../utils/Logger.js";
 import {
     assertSupportedSignatureAlgorithm,
     getSignatureScheme,
@@ -22,6 +24,7 @@ export class SoftHSMProvider extends BaseProvider {
          *   certPath: string,       // Path to cert file if not in HSM
          * }
          */
+        this.logger = config.logger || defaultLogger;
         this.pkcs11 = null;
         this.session = null;
         this.privateKeyHandle = null;
@@ -58,7 +61,7 @@ export class SoftHSMProvider extends BaseProvider {
 
             const slot = slots[slotIndex];
             const slotInfo = this.pkcs11.C_GetSlotInfo(slot);
-            console.log(`Using HSM slot: ${slotInfo.slotDescription.trim()}`);
+            this.logger.info(`[SoftHSM] Using HSM slot: ${slotInfo.slotDescription.trim()}`);
 
             // Open session
             this.session = this.pkcs11.C_OpenSession(
@@ -85,7 +88,7 @@ export class SoftHSMProvider extends BaseProvider {
             await this._loadCertificate(Pkcs11js);
 
             this.initialized = true;
-            console.log("SoftHSMProvider initialized successfully");
+            this.logger.info("[SoftHSM] SoftHSMProvider initialized successfully");
         } catch (error) {
             await this._cleanup();
             throw new Error(
@@ -203,6 +206,8 @@ export class SoftHSMProvider extends BaseProvider {
             this.certificateChain.push(cert);
         }
 
+        // Sort chain: leaf first, root last (HSM returns in arbitrary order)
+        this.certificateChain = CertificateUtils.sortChain(this.certificateChain);
         this.certificate = this.certificateChain[0];
     }
 
@@ -239,7 +244,7 @@ export class SoftHSMProvider extends BaseProvider {
                 this.pkcs11.C_Finalize();
             }
         } catch (error) {
-            console.warn("HSM cleanup warning:", error.message);
+            this.logger.warn(`[SoftHSM] Cleanup warning: ${error.message}`);
         } finally {
             this.session = null;
             this.privateKeyHandle = null;

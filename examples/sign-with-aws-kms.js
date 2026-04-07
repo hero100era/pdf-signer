@@ -17,6 +17,8 @@ async function signWithAWSKMS() {
     const signed = await signer.sign(pdf, provider);
 
     await writeFile("./output/test-signed.pdf", signed);
+    console.log(`✅ Signed PDF saved: ${signed.length} bytes`);
+
     await provider.destroy();
 }
 
