@@ -7,6 +7,8 @@ import {
 import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
 import crypto from "crypto";
+import { ProviderError, ValidationError } from "../utils/Errors.js";
+import { defaultLogger } from "../utils/Logger.js";
 import {
     assertSupportedSignatureAlgorithm,
     getNodeHashName,
@@ -29,6 +31,7 @@ export class AzureKeyVaultProvider extends BaseProvider {
          *   }
          * }
          */
+        this.logger = config.logger || defaultLogger;
         this.cryptoClient = null;
         this.keyClient = null;
         this.certificate = null;
@@ -61,9 +64,7 @@ export class AzureKeyVaultProvider extends BaseProvider {
 
             // Load certificate
             if (!this.config.certificatePem) {
-                throw new Error(
-                    "AzureKeyVaultProvider requires certificatePem",
-                );
+                throw new ValidationError("AzureKeyVaultProvider requires certificatePem");
             }
 
             this.certificate = forge.pki.certificateFromPem(
@@ -79,10 +80,15 @@ export class AzureKeyVaultProvider extends BaseProvider {
             }
 
             this.initialized = true;
-            console.log("AzureKeyVaultProvider initialized successfully");
+            this.logger.info("AzureKeyVaultProvider initialized successfully");
         } catch (error) {
-            throw new Error(
+            if (error instanceof ValidationError || error instanceof ProviderError) {
+                throw error;
+            }
+            throw new ProviderError(
                 `AzureKeyVaultProvider initialization failed: ${error.message}`,
+                "AzureKeyVaultProvider",
+                error,
             );
         }
     }
@@ -103,7 +109,7 @@ export class AzureKeyVaultProvider extends BaseProvider {
             const result = await this.cryptoClient.sign(azureAlgorithm, digest);
             return Buffer.from(result.result);
         } catch (error) {
-            throw new Error(`Azure Key Vault signing failed: ${error.message}`);
+            throw new ProviderError(`Azure Key Vault signing failed: ${error.message}`, "AzureKeyVaultProvider", error);
         }
     }
 

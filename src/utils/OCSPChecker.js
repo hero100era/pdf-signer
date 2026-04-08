@@ -10,7 +10,7 @@ setupPkijs();
 export class OCSPChecker {
     constructor(options = {}) {
         this.options = {
-            timeout: options.timeout || 10000,
+            timeout: options.timeout || parseInt(process.env.OCSP_TIMEOUT) || 10000,
         };
         this.logger = options.logger || defaultLogger;
     }

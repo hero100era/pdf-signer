@@ -2,6 +2,8 @@
 import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
 import crypto from "crypto";
+import { ProviderError, ValidationError } from "../utils/Errors.js";
+import { defaultLogger } from "../utils/Logger.js";
 import {
     assertSupportedSignatureAlgorithm,
     getNodeHashName,
@@ -10,6 +12,7 @@ import {
 export class CloudKMSProvider extends BaseProvider {
     constructor(config) {
         super(config);
+        this.logger = config.logger || defaultLogger;
         this.kmsClient = null;
         this.keyVersionName = null;
         this.certificate = null;
@@ -40,11 +43,11 @@ export class CloudKMSProvider extends BaseProvider {
             });
 
             if (keyVersion.state !== "ENABLED") {
-                throw new Error(`KMS key version state: ${keyVersion.state}`);
+                throw new ValidationError(`KMS key version state: ${keyVersion.state}`);
             }
 
             if (!this.config.certificatePem) {
-                throw new Error("CloudKMSProvider requires certificatePem");
+                throw new ValidationError("CloudKMSProvider requires certificatePem");
             }
 
             this.certificate = forge.pki.certificateFromPem(
@@ -55,9 +58,16 @@ export class CloudKMSProvider extends BaseProvider {
             ).map((pem) => forge.pki.certificateFromPem(pem));
 
             this.initialized = true;
-            console.log("CloudKMSProvider initialized");
+            this.logger.info("CloudKMSProvider initialized");
         } catch (error) {
-            throw new Error(`CloudKMSProvider init failed: ${error.message}`);
+            if (error instanceof ValidationError || error instanceof ProviderError) {
+                throw error;
+            }
+            throw new ProviderError(
+                `CloudKMSProvider init failed: ${error.message}`,
+                "CloudKMSProvider",
+                error,
+            );
         }
     }
 
@@ -65,22 +75,26 @@ export class CloudKMSProvider extends BaseProvider {
         this.ensureInitialized();
         assertSupportedSignatureAlgorithm(algorithm);
 
-        // Compute digest synchronously using crypto
-        const digest = crypto
-            .createHash(getNodeHashName(algorithm))
-            .update(dataToSign)
-            .digest();
+        try {
+            // Compute digest synchronously using crypto
+            const digest = crypto
+                .createHash(getNodeHashName(algorithm))
+                .update(dataToSign)
+                .digest();
 
-        const digestPayload = {
-            [getNodeHashName(algorithm)]: digest,
-        };
+            const digestPayload = {
+                [getNodeHashName(algorithm)]: digest,
+            };
 
-        const [signResponse] = await this.kmsClient.asymmetricSign({
-            name: this.keyVersionName,
-            digest: digestPayload,
-        });
+            const [signResponse] = await this.kmsClient.asymmetricSign({
+                name: this.keyVersionName,
+                digest: digestPayload,
+            });
 
-        return Buffer.from(signResponse.signature);
+            return Buffer.from(signResponse.signature);
+        } catch (error) {
+            throw new ProviderError(`CloudKMS signing failed: ${error.message}`, "CloudKMSProvider", error);
+        }
     }
 
     async getCertificate() {

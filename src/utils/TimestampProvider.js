@@ -9,10 +9,10 @@ import { defaultLogger } from "./Logger.js";
 export class TimestampProvider {
     constructor(config = {}) {
         this.config = {
-            url: config.url || "http://timestamp.digicert.com",
-            username: config.username || null,
-            password: config.password || null,
-            timeout: config.timeout || 15000,
+            url: config.url || process.env.TSA_URL || "http://timestamp.digicert.com",
+            username: config.username || process.env.TSA_USERNAME || null,
+            password: config.password || process.env.TSA_PASSWORD || null,
+            timeout: config.timeout || parseInt(process.env.TSA_TIMEOUT) || 15000,
         };
         this.logger = config.logger || defaultLogger;
     }

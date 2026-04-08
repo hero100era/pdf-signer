@@ -88,8 +88,7 @@ export class P12Provider extends BaseProvider {
             this.certificate = this.certificateChain[0];
             this._validateSigningCertificate(this.certificate);
 
-            // Clear password from memory after successful initialization
-            this.config = { ...this.config, password: undefined };
+            this._clearSensitiveData();
 
             this.initialized = true;
             this.logger.info(
@@ -140,12 +139,21 @@ export class P12Provider extends BaseProvider {
         this.privateKey = null;
         this.certificate = null;
         this.certificateChain = [];
+        this._clearSensitiveData();
         await super.destroy();
     }
+
+    _clearSensitiveData() {
+        if (this.config) {
+            this.config.password = "";
+            this.config.p12Buffer = null;
+        }
+    }
+
     _validateSigningCertificate(cert) {
         const basicConstraints = cert.getExtension("basicConstraints");
         if (basicConstraints?.cA) {
-            throw new Error(
+            throw new ValidationError(
                 "The leaf certificate is marked as a CA certificate. " +
                 "PDF signing requires an end-entity certificate.",
             );
@@ -158,7 +166,7 @@ export class P12Provider extends BaseProvider {
             !keyUsage.nonRepudiation &&
             !keyUsage.contentCommitment
         ) {
-            throw new Error(
+            throw new ValidationError(
                 "The certificate key usage does not allow digital signatures. " +
                 "Expected digitalSignature or nonRepudiation/contentCommitment.",
             );

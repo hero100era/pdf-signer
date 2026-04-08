@@ -4,6 +4,7 @@ import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { defaultLogger } from "../utils/Logger.js";
+import { ProviderError } from "../utils/Errors.js";
 import {
     assertSupportedSignatureAlgorithm,
     getSignatureScheme,
@@ -91,8 +92,10 @@ export class SoftHSMProvider extends BaseProvider {
             this.logger.info("[SoftHSM] SoftHSMProvider initialized successfully");
         } catch (error) {
             await this._cleanup();
-            throw new Error(
+            throw new ProviderError(
                 `SoftHSMProvider initialization failed: ${error.message}`,
+                "SoftHSMProvider",
+                error,
             );
         }
     }
@@ -118,7 +121,7 @@ export class SoftHSMProvider extends BaseProvider {
 
             return Buffer.from(signature);
         } catch (error) {
-            throw new Error(`HSM signing failed: ${error.message}`);
+            throw new ProviderError(`HSM signing failed: ${error.message}`, "SoftHSMProvider", error);
         }
     }
 

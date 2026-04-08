@@ -264,6 +264,22 @@ export class SignatureHandler {
             );
         }
 
+        // Validate signatureOffset is within valid bounds
+        if (signatureOffset < 0 || signatureOffset >= pdfBytes.length) {
+            throw new CryptoError(
+                `Invalid signature offset: ${signatureOffset} (valid range: 0-${pdfBytes.length - 1})`,
+                "invalid-offset"
+            );
+        }
+
+        // Validate we can write the full signature within bounds
+        if (signatureOffset + signatureLength > pdfBytes.length) {
+            throw new CryptoError(
+                `Signature extends beyond PDF buffer: offset ${signatureOffset} + length ${signatureLength} > ${pdfBytes.length}`,
+                "overflow"
+            );
+        }
+
         const paddedSignature = signatureHex.padEnd(signatureLength, "0");
         const result = Buffer.from(pdfBytes);
         Buffer.from(paddedSignature).copy(result, signatureOffset);
@@ -359,10 +375,31 @@ export class SignatureHandler {
         try {
             let imageBuffer = options.appearanceImage;
 
-            // If it's a string, treat as file path
+            // Validate imageBuffer type
+            if (!imageBuffer) {
+                throw new StructureError(
+                    "appearanceImage is required but not provided",
+                    "missing-image"
+                );
+            }
+
             if (typeof imageBuffer === "string") {
                 const fs = await import("fs").then(m => m.promises);
                 imageBuffer = await fs.readFile(imageBuffer);
+            }
+
+            if (!Buffer.isBuffer(imageBuffer)) {
+                throw new StructureError(
+                    "appearanceImage must be a Buffer or file path string",
+                    "invalid-image-type"
+                );
+            }
+
+            if (imageBuffer.length === 0) {
+                throw new StructureError(
+                    "appearanceImage buffer is empty",
+                    "empty-image"
+                );
             }
 
             // Validate image size to prevent OOM attacks

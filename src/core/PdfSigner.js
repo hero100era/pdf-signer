@@ -1,7 +1,6 @@
 import forge from "node-forge";
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
-import crypto from "crypto";
 import { PDFDocument } from "pdf-lib";
 import { SignatureHandler } from "./SignatureHandler.js";
 import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
@@ -15,6 +14,9 @@ import {
     getHashAlgorithm,
 } from "./algorithms.js";
 
+const DEFAULT_SIGNATURE_PLACEHOLDER_SIZE = 32768;
+const DEFAULT_SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP = 65536;
+
 // Initialize pkijs engine
 setupPkijs();
 
@@ -23,15 +25,18 @@ export class PdfSigner {
         const includeTimestamp = options.includeTimestamp ?? !!(options.tsaUrl || process.env.TSA_URL);
 
         this.logger = options.logger instanceof Logger ? options.logger : defaultLogger;
+        
+        const verifyChain = options.verifyChain === true;
+        
         this.options = {
             algorithm: "SHA256withRSA",
             includeTimestamp,
+            verifyChain,
             tsaUrl: options.tsaUrl || process.env.TSA_URL || null,
             tsaUsername: options.tsaUsername || process.env.TSA_USERNAME || null,
             tsaPassword: options.tsaPassword || process.env.TSA_PASSWORD || null,
-            signaturePlaceholderSize: options.signaturePlaceholderSize || (includeTimestamp ? 65536 : 32768),
+            signaturePlaceholderSize: options.signaturePlaceholderSize || (includeTimestamp ? DEFAULT_SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP : DEFAULT_SIGNATURE_PLACEHOLDER_SIZE),
             includeLTV: options.includeLTV || false,
-            ...options,
         };
 
         assertSupportedSignatureAlgorithm(this.options.algorithm);
@@ -148,14 +153,17 @@ export class PdfSigner {
             const cms = pkijs.ContentInfo.fromBER(sigInfo.signature.buffer.slice(sigInfo.signature.byteOffset, sigInfo.signature.byteOffset + sigInfo.signature.byteLength));
             const signedData = new pkijs.SignedData({ schema: cms.content });
 
+            const checkChain = this.options.verifyChain ?? true;
             const result = await signedData.verify({
                 signer: 0,
                 data: bytesToVerify.buffer.slice(bytesToVerify.byteOffset, bytesToVerify.byteOffset + bytesToVerify.byteLength),
-                checkChain: false,
+                checkChain,
             });
 
+            const isValid = result === true || result?.signatureVerify === true;
+
             return {
-                valid: result === true || result?.signatureVerify === true,
+                valid: isValid,
                 signerInfo: sigInfo,
             };
         } catch (error) {
