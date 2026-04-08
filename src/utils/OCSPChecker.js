@@ -96,41 +96,49 @@ export class OCSPChecker {
      * 1. If issuer cert uses SHA-256 or higher, use SHA-256
      * 2. Otherwise, use SHA-1 for backward compatibility
      * 
+     * OID to Algorithm Mapping Reference:
+     * RSA Signatures:
+     *   1.2.840.113549.1.1.5 = sha1WithRSAEncryption (legacy, but SHA-256 capable)
+     *   1.2.840.113549.1.1.11 = sha256WithRSAEncryption
+     *   1.2.840.113549.1.1.12 = sha384WithRSAEncryption
+     *   1.2.840.113549.1.1.13 = sha512WithRSAEncryption
+     * 
+     * ECDSA Signatures:
+     *   1.2.840.10045.4.3.2 = ecdsa-with-SHA256
+     *   1.2.840.10045.4.3.3 = ecdsa-with-SHA384
+     *   1.2.840.10045.4.3.4 = ecdsa-with-SHA512
+     * 
      * @private
      * @param {pkijs.Certificate} issuerCert - The issuer certificate
      * @returns {string} - Hash algorithm name ("SHA-256" or "SHA-1")
      */
     _selectOCSPHashAlgorithm(issuerCert) {
+        // Algorithm OID to recommended hash algorithm mapping
+        // Maps signature algorithm OIDs to OCSP hash preference
+        const OID_ALGORITHM_MAP = {
+            // RSA signatures - prefer SHA-256 for modern algorithms
+            "1.2.840.113549.1.1.11": "SHA-256", // sha256WithRSAEncryption
+            "1.2.840.113549.1.1.12": "SHA-256", // sha384WithRSAEncryption
+            "1.2.840.113549.1.1.13": "SHA-256", // sha512WithRSAEncryption
+            "1.2.840.113549.1.1.5":  "SHA-256", // sha1WithRSAEncryption (legacy but SHA-256 capable)
+            
+            // ECDSA signatures - prefer SHA-256 for modern algorithms
+            "1.2.840.10045.4.3.2":   "SHA-256", // ecdsa-with-SHA256
+            "1.2.840.10045.4.3.3":   "SHA-256", // ecdsa-with-SHA384
+            "1.2.840.10045.4.3.4":   "SHA-256", // ecdsa-with-SHA512
+        };
+
         try {
             if (!issuerCert || !issuerCert.signatureAlgorithm) {
                 return "SHA-256"; // Default to SHA-256 for modern CAs
             }
 
-            // Check the issuer cert's signature algorithm
+            // Check the issuer cert's signature algorithm OID
             const algId = issuerCert.signatureAlgorithm.algorithmId;
             
-            // OIDs for signature algorithms with hash components
-            // 1.2.840.113549.1.1.11 = sha256WithRSAEncryption
-            // 1.2.840.113549.1.1.12 = sha384WithRSAEncryption
-            // 1.2.840.113549.1.1.13 = sha512WithRSAEncryption
-            // 1.2.840.10045.4.3.2 = ecdsa-with-SHA256
-            // 1.2.840.10045.4.3.3 = ecdsa-with-SHA384
-            // 1.2.840.10045.4.3.4 = ecdsa-with-SHA512
-            const sha256Algs = [
-                "1.2.840.113549.1.1.11", // sha256WithRSAEncryption
-                "1.2.840.113549.1.1.12", // sha384WithRSAEncryption
-                "1.2.840.113549.1.1.13", // sha512WithRSAEncryption
-                "1.2.840.10045.4.3.2",   // ecdsa-with-SHA256
-                "1.2.840.10045.4.3.3",   // ecdsa-with-SHA384
-                "1.2.840.10045.4.3.4",   // ecdsa-with-SHA512
-                "1.2.840.113549.1.1.5",  // sha1WithRSAEncryption (still SHA-256 capable)
-            ];
-
-            if (sha256Algs.includes(algId)) {
-                return "SHA-256";
-            }
-
-            return "SHA-1"; // Fallback for older algorithms
+            // Look up the algorithm in the mapping table
+            // If found, use mapped value; otherwise fall back to SHA-1 for old algorithms
+            return OID_ALGORITHM_MAP[algId] || "SHA-1";
         } catch (error) {
             this.logger.trace(`Error detecting hash algorithm, defaulting to SHA-256: ${error.message}`);
             return "SHA-256";

@@ -101,9 +101,11 @@ export class SignatureHandler {
 
         signatureField.set(PDFName.of("V"), sigDictRef);
 
-        // TODO: Implement true incremental updates
+        // TODO: Implement true incremental updates (ref: PDF 32000-1:2008 Section 7.5)
         // For now, we use full save which rewrites the PDF.
         // This is acceptable for initial signatures but breaks document chain for multi-signature.
+        // Future work: Build custom xref table and append as incremental update section
+        // See: https://github.com/pdf-signer/issues (create issue for this if needed)
         const serializedPdf = await pdfDoc.save({ useObjectStreams: false });
         const pdfBytes = Buffer.from(serializedPdf);
 
