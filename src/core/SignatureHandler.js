@@ -250,7 +250,95 @@ export class SignatureHandler {
         return fieldDict;
     }
 
+    /**
+     * Create or use custom signature appearance.
+     * Supports three modes:
+     * 1. Custom appearance: options.appearanceStream (pre-built PDF stream)
+     * 2. Custom image: options.appearanceImage (Buffer or path)
+     * 3. Default text: generates Helvetica text appearance (fallback)
+     * 
+     * @private
+     */
     async _createSignatureAppearance(pdfDoc, options) {
+        // Mode 1: Use pre-built custom appearance stream
+        if (options.appearanceStream) {
+            this.logger.trace("Using custom appearance stream");
+            return options.appearanceStream;
+        }
+
+        // Mode 2: Use custom image (e.g., scanned handwritten signature)
+        if (options.appearanceImage) {
+            this.logger.trace("Using custom appearance image");
+            return await this._createImageAppearance(pdfDoc, options);
+        }
+
+        // Mode 3: Generate default text appearance
+        return await this._createDefaultTextAppearance(pdfDoc, options);
+    }
+
+    /**
+     * Create appearance from an image (e.g., handwritten signature scan).
+     * 
+     * @private
+     * @param {PDFDocument} pdfDoc - The PDF document
+     * @param {Object} options - Options with appearanceImage (Buffer or file path)
+     * @returns {Promise<PDFRef>} - Reference to the appearance XObject
+     */
+    async _createImageAppearance(pdfDoc, options) {
+        try {
+            let imageBuffer = options.appearanceImage;
+
+            // If it's a string, treat as file path
+            if (typeof imageBuffer === "string") {
+                const fs = await import("fs").then(m => m.promises);
+                imageBuffer = await fs.readFile(imageBuffer);
+            }
+
+            // Embed image and create appearance
+            const page = this._getPage(pdfDoc, options);
+            const rect = this._resolveRect(page, options);
+            const width = Math.max(1, rect[2] - rect[0]);
+            const height = Math.max(1, rect[3] - rect[1]);
+
+            // Determine image type from buffer
+            let imageRef;
+            if (imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8) {
+                // JPEG
+                imageRef = await pdfDoc.embedJpg(imageBuffer);
+            } else if (imageBuffer[0] === 0x89 && imageBuffer[1] === 0x50) {
+                // PNG
+                imageRef = await pdfDoc.embedPng(imageBuffer);
+            } else {
+                throw new Error("Unsupported image format - use JPEG or PNG");
+            }
+
+            // Create form XObject with the image
+            const appearance = pdfDoc.context.flateStream("", {
+                Type: PDFName.of("XObject"),
+                Subtype: PDFName.of("Form"),
+                BBox: [0, 0, width, height],
+                Resources: {
+                    XObject: { Image: imageRef },
+                },
+            });
+
+            // Add content to draw the image scaled to the box
+            const content = `q ${width} 0 0 ${height} 0 0 cm /Image Do Q`;
+            appearance.contents = pdfDoc.context.flateStream(content).contents;
+
+            return pdfDoc.context.register(appearance);
+        } catch (error) {
+            this.logger.warn(`Failed to create image appearance: ${error.message}, falling back to text`);
+            return await this._createDefaultTextAppearance(pdfDoc, options);
+        }
+    }
+
+    /**
+     * Create default text-based signature appearance.
+     * 
+     * @private
+     */
+    async _createDefaultTextAppearance(pdfDoc, options) {
         const page = this._getPage(pdfDoc, options);
         const rect = this._resolveRect(page, options);
         const width = Math.max(1, rect[2] - rect[0]);

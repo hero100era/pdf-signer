@@ -25,9 +25,14 @@ export class OCSPChecker {
 
             this.logger.info(`Checking OCSP: ${ocspUrl}`);
 
+            // Detect appropriate hash algorithm from issuer certificate
+            // Modern CAs prefer SHA-256 for OCSP requests; fall back to SHA-1 for older ones
+            const hashAlgo = this._selectOCSPHashAlgorithm(issuerCert);
+            this.logger.trace(`Using ${hashAlgo} for OCSP request`);
+
             const ocspReq = new pkijs.OCSPRequest();
             await ocspReq.createForCertificate(cert, {
-                hashAlgorithm: "SHA-1",
+                hashAlgorithm: hashAlgo,
                 issuerCertificate: issuerCert,
             });
 
@@ -81,6 +86,55 @@ export class OCSPChecker {
         const der = forge.asn1.toDer(forge.pki.certificateToAsn1(forgeCert)).getBytes();
         const buffer = Buffer.from(der, "binary");
         return pkijs.Certificate.fromBER(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
+    }
+
+    /**
+     * Select appropriate hash algorithm for OCSP request.
+     * Prefers SHA-256 for modern CAs, falls back to SHA-1 for older ones.
+     * 
+     * Algorithm selection:
+     * 1. If issuer cert uses SHA-256 or higher, use SHA-256
+     * 2. Otherwise, use SHA-1 for backward compatibility
+     * 
+     * @private
+     * @param {pkijs.Certificate} issuerCert - The issuer certificate
+     * @returns {string} - Hash algorithm name ("SHA-256" or "SHA-1")
+     */
+    _selectOCSPHashAlgorithm(issuerCert) {
+        try {
+            if (!issuerCert || !issuerCert.signatureAlgorithm) {
+                return "SHA-256"; // Default to SHA-256 for modern CAs
+            }
+
+            // Check the issuer cert's signature algorithm
+            const algId = issuerCert.signatureAlgorithm.algorithmId;
+            
+            // OIDs for signature algorithms with hash components
+            // 1.2.840.113549.1.1.11 = sha256WithRSAEncryption
+            // 1.2.840.113549.1.1.12 = sha384WithRSAEncryption
+            // 1.2.840.113549.1.1.13 = sha512WithRSAEncryption
+            // 1.2.840.10045.4.3.2 = ecdsa-with-SHA256
+            // 1.2.840.10045.4.3.3 = ecdsa-with-SHA384
+            // 1.2.840.10045.4.3.4 = ecdsa-with-SHA512
+            const sha256Algs = [
+                "1.2.840.113549.1.1.11", // sha256WithRSAEncryption
+                "1.2.840.113549.1.1.12", // sha384WithRSAEncryption
+                "1.2.840.113549.1.1.13", // sha512WithRSAEncryption
+                "1.2.840.10045.4.3.2",   // ecdsa-with-SHA256
+                "1.2.840.10045.4.3.3",   // ecdsa-with-SHA384
+                "1.2.840.10045.4.3.4",   // ecdsa-with-SHA512
+                "1.2.840.113549.1.1.5",  // sha1WithRSAEncryption (still SHA-256 capable)
+            ];
+
+            if (sha256Algs.includes(algId)) {
+                return "SHA-256";
+            }
+
+            return "SHA-1"; // Fallback for older algorithms
+        } catch (error) {
+            this.logger.trace(`Error detecting hash algorithm, defaulting to SHA-256: ${error.message}`);
+            return "SHA-256";
+        }
     }
 
     _getOCSPUrl(cert) {

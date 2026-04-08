@@ -1,8 +1,21 @@
 // src/providers/P12Provider.js
+
+/**
+ * P12/PKCS#12 Provider using node-forge for key material extraction.
+ * 
+ * NOTE: We use node-forge for PKCS#12 parsing because:
+ * 1. WebCrypto doesn't support PKCS#12 format natively
+ * 2. node-forge provides robust PKCS#12 handling
+ * 3. P12 parsing is isolated to initialization - not performance-critical
+ * 
+ * Future optimization: Once WebCrypto adds PKCS#12 support, this can be migrated.
+ * See: https://github.com/w3c/webcrypto/issues/138
+ */
+
 import forge from "node-forge";
 import { readFile } from "fs/promises";
 import { BaseProvider } from "./BaseProvider.js";
-import { ProviderError, ValidationError } from "../utils/Errors.js";
+import { ProviderError, ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { defaultLogger } from "../utils/Logger.js";
 import {
@@ -106,7 +119,7 @@ export class P12Provider extends BaseProvider {
             const signature = this.privateKey.sign(md);
             return Buffer.from(signature, "binary");
         } catch (error) {
-            throw new ProviderError(`P12 signing failed: ${error.message}`, "P12Provider", error);
+            throw new CryptoError(`P12 signing failed: ${error.message}`, "sign", error);
         }
     }
 
