@@ -10,6 +10,7 @@ import {
     StandardFonts,
 } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
+import { StructureError, CryptoError } from "../utils/Errors.js";
 
 /**
  * Handles the PDF-specific signature mechanics
@@ -71,6 +72,14 @@ export class SignatureHandler {
      */
     async preparePDF(pdfBuffer, signatureOptions = {}) {
         const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+
+        // Check if PDF is encrypted and log warning
+        if (pdfDoc.security?.isEncrypted) {
+            defaultLogger.warn(
+                "PDF is encrypted. Signature may be limited. " +
+                "Ensure proper permissions for document modification."
+            );
+        }
 
         if (signatureOptions.ltvData) {
             this.addDSS(pdfDoc, signatureOptions.ltvData);
@@ -225,7 +234,10 @@ export class SignatureHandler {
     insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength) {
         const signatureHex = signatureDER.toString("hex");
         if (signatureHex.length > signatureLength) {
-            throw new Error(`Signature too large: ${signatureHex.length} > ${signatureLength}`);
+            throw new CryptoError(
+                `Signature too large: ${signatureHex.length} > ${signatureLength}`,
+                "signature-insert"
+            );
         }
 
         const paddedSignature = signatureHex.padEnd(signatureLength, "0");
@@ -312,6 +324,7 @@ export class SignatureHandler {
 
     /**
      * Create appearance from an image (e.g., handwritten signature scan).
+     * Validates image format and size before embedding.
      * 
      * @private
      * @param {PDFDocument} pdfDoc - The PDF document
@@ -326,6 +339,15 @@ export class SignatureHandler {
             if (typeof imageBuffer === "string") {
                 const fs = await import("fs").then(m => m.promises);
                 imageBuffer = await fs.readFile(imageBuffer);
+            }
+
+            // Validate image size to prevent OOM attacks
+            const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB limit
+            if (imageBuffer.length > MAX_IMAGE_SIZE) {
+                throw new StructureError(
+                    `Image exceeds size limit: ${imageBuffer.length} bytes > ${MAX_IMAGE_SIZE} bytes`,
+                    "image-size-exceeded"
+                );
             }
 
             // Embed image and create appearance
@@ -343,7 +365,10 @@ export class SignatureHandler {
                 // PNG
                 imageRef = await pdfDoc.embedPng(imageBuffer);
             } else {
-                throw new Error("Unsupported image format - use JPEG or PNG");
+                throw new StructureError(
+                    "Unsupported image format - use JPEG or PNG",
+                    "invalid-image-format"
+                );
             }
 
             // Create form XObject with the image
@@ -447,7 +472,10 @@ export class SignatureHandler {
         const matches = [...pdfStr.matchAll(pattern)];
         
         if (matches.length === 0) {
-            throw new Error("ByteRange placeholder not found - signature dictionary may be missing");
+            throw new StructureError(
+                "ByteRange placeholder not found - signature dictionary may be missing",
+                "missing-byterange"
+            );
         }
         
         // Use the last match (should be the most recently added signature)
@@ -458,13 +486,19 @@ export class SignatureHandler {
         const contentsMarker = Buffer.from("/Contents <");
         const contentsOffset = pdfBytes.indexOf(contentsMarker, byteRangeOffset);
         if (contentsOffset === -1) {
-            throw new Error("Signature placeholder not found - /Contents field missing in signature dictionary");
+            throw new StructureError(
+                "Signature placeholder not found - /Contents field missing in signature dictionary",
+                "missing-contents"
+            );
         }
 
         const signatureOffset = contentsOffset + contentsMarker.length;
         const signatureEnd = pdfBytes.indexOf(Buffer.from(">"), signatureOffset);
         if (signatureEnd === -1) {
-            throw new Error("Invalid signature placeholder - hex string not properly closed");
+            throw new StructureError(
+                "Invalid signature placeholder - hex string not properly closed",
+                "invalid-hex-closure"
+            );
         }
         
         const signatureLength = signatureEnd - signatureOffset;

@@ -178,6 +178,14 @@ export class PdfSigner {
         try {
             const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
 
+            // Check if PDF is encrypted and log warning
+            if (pdfDoc.security?.isEncrypted) {
+                this.logger.warn(
+                    "PDF is encrypted. Verification may be limited. " +
+                    "Ensure proper permissions for document modification."
+                );
+            }
+
             // Try structured extraction first (safer, more robust)
             const structuredResult = this._extractSignatureFromStructure(pdfDoc, pdfBuffer);
             if (structuredResult) {
