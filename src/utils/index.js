@@ -6,8 +6,6 @@ export {
     PdfSignerError,
     ProviderError,
     ValidationError,
-    SignatureError,
-    NetworkError,
     StructureError,
     CryptoError,
 } from "./Errors.js";

@@ -133,57 +133,13 @@ export class SignatureHandler {
      * @param {Buffer} pdfBuffer - The PDF buffer
      * @returns {boolean} - True if PDF has signatures with actual data
      */
+    /**
+     * Check if PDF has existing signatures.
+     * @param {Buffer} pdfBuffer - The PDF buffer
+     * @returns {Promise<boolean>} - True if at least one signature exists
+     */
     async hasExistingSignatures(pdfBuffer) {
-        try {
-            const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
-            const catalog = pdfDoc.context.lookup(pdfDoc.catalog);
-            if (!catalog) return false;
-
-            const acroForm = catalog.get("AcroForm");
-            if (!acroForm) return false;
-
-            const acroFormObj = pdfDoc.context.lookup(acroForm);
-            if (!acroFormObj) return false;
-
-            const fieldsRef = acroFormObj.get("Fields");
-            if (!fieldsRef) return false;
-
-            const fieldsArray = pdfDoc.context.lookup(fieldsRef);
-            if (!Array.isArray(fieldsArray)) return false;
-
-            // Check if any field has a signature with actual Contents
-            for (const fieldRef of fieldsArray) {
-                const field = pdfDoc.context.lookup(fieldRef);
-                if (!field) continue;
-
-                const vRef = field.get("V");
-                if (!vRef) continue;
-
-                const sigDict = pdfDoc.context.lookup(vRef);
-                if (!sigDict) continue;
-
-                // Check if signature dict has Contents with non-placeholder data
-                const contentsRef = sigDict.get("Contents");
-                if (contentsRef) {
-                    const contents = pdfDoc.context.lookup(contentsRef);
-                    if (contents) {
-                        // If it's a hex string, check if it contains real data (not placeholder)
-                        const hexValue = contents.asString || contents.toString();
-                        if (hexValue && 
-                            hexValue.length >= SignatureHandler.MIN_SIGNATURE_HEX &&
-                            hexValue.length <= SignatureHandler.MAX_SIGNATURE_HEX) {
-                            // Real signature content within valid bounds
-                            return true;
-                        }
-                    }
-                }
-            }
-
-            return false;
-        } catch (error) {
-            this.logger.trace(`Error checking for existing signatures: ${error.message}`);
-            return false;
-        }
+        return (await this.countExistingSignatures(pdfBuffer)) > 0;
     }
 
     /**
@@ -194,54 +150,48 @@ export class SignatureHandler {
      * @returns {Promise<number>} - Count of signatures with actual data
      */
     async countExistingSignatures(pdfBuffer) {
-        try {
-            const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
-            const catalog = pdfDoc.context.lookup(pdfDoc.catalog);
-            if (!catalog) return 0;
+        const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+        const catalog = pdfDoc.context.lookup(pdfDoc.catalog);
+        if (!catalog) return 0;
 
-            const acroForm = catalog.get("AcroForm");
-            if (!acroForm) return 0;
+        const acroForm = catalog.get("AcroForm");
+        if (!acroForm) return 0;
 
-            const acroFormObj = pdfDoc.context.lookup(acroForm);
-            if (!acroFormObj) return 0;
+        const acroFormObj = pdfDoc.context.lookup(acroForm);
+        if (!acroFormObj) return 0;
 
-            const fieldsRef = acroFormObj.get("Fields");
-            if (!fieldsRef) return 0;
+        const fieldsRef = acroFormObj.get("Fields");
+        if (!fieldsRef) return 0;
 
-            const fieldsArray = pdfDoc.context.lookup(fieldsRef);
-            if (!Array.isArray(fieldsArray)) return 0;
+        const fieldsArray = pdfDoc.context.lookup(fieldsRef);
+        if (!Array.isArray(fieldsArray)) return 0;
 
-            let count = 0;
-            for (const fieldRef of fieldsArray) {
-                const field = pdfDoc.context.lookup(fieldRef);
-                if (!field) continue;
+        let count = 0;
+        for (const fieldRef of fieldsArray) {
+            const field = pdfDoc.context.lookup(fieldRef);
+            if (!field) continue;
 
-                const vRef = field.get("V");
-                if (!vRef) continue;
+            const vRef = field.get("V");
+            if (!vRef) continue;
 
-                const sigDict = pdfDoc.context.lookup(vRef);
-                if (!sigDict) continue;
+            const sigDict = pdfDoc.context.lookup(vRef);
+            if (!sigDict) continue;
 
-                // Check if signature dict has Contents with non-placeholder data
-                const contentsRef = sigDict.get("Contents");
-                if (contentsRef) {
-                    const contents = pdfDoc.context.lookup(contentsRef);
-                    if (contents) {
-                        const hexValue = contents.asString || contents.toString();
-                        if (hexValue && 
-                            hexValue.length >= SignatureHandler.MIN_SIGNATURE_HEX &&
-                            hexValue.length <= SignatureHandler.MAX_SIGNATURE_HEX) {
-                            count++;
-                        }
+            const contentsRef = sigDict.get("Contents");
+            if (contentsRef) {
+                const contents = pdfDoc.context.lookup(contentsRef);
+                if (contents) {
+                    const hexValue = contents.asString || contents.toString();
+                    if (hexValue && 
+                        hexValue.length >= SignatureHandler.MIN_SIGNATURE_HEX &&
+                        hexValue.length <= SignatureHandler.MAX_SIGNATURE_HEX) {
+                        count++;
                     }
                 }
             }
-
-            return count;
-        } catch (error) {
-            this.logger.trace(`Error counting signatures: ${error.message}`);
-            return 0;
         }
+
+        return count;
     }
 
     /**
