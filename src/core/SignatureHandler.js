@@ -17,6 +17,10 @@ import { StructureError, CryptoError } from "../utils/Errors.js";
  * Manages ByteRange, signature placeholder, and signature insertion
  */
 export class SignatureHandler {
+    // Signature size constants
+    static MIN_SIGNATURE_HEX = 100;      // ~50 bytes minimum
+    static MAX_SIGNATURE_HEX = 200000;   // ~100KB maximum
+
     constructor(options = {}) {
         this.options = {
             signaturePlaceholderSize: 32768, // 32KB
@@ -155,10 +159,12 @@ export class SignatureHandler {
                 if (contentsRef) {
                     const contents = pdfDoc.context.lookup(contentsRef);
                     if (contents) {
-                        // If it's a hex string, it has data (not just placeholder zeros)
+                        // If it's a hex string, check if it contains real data (not placeholder)
                         const hexValue = contents.asString || contents.toString();
-                        if (hexValue && hexValue.length > 100) {
-                            // Real signature content is at least 100+ hex chars
+                        if (hexValue && 
+                            hexValue.length >= SignatureHandler.MIN_SIGNATURE_HEX &&
+                            hexValue.length <= SignatureHandler.MAX_SIGNATURE_HEX) {
+                            // Real signature content within valid bounds
                             return true;
                         }
                     }
@@ -214,7 +220,9 @@ export class SignatureHandler {
                     const contents = pdfDoc.context.lookup(contentsRef);
                     if (contents) {
                         const hexValue = contents.asString || contents.toString();
-                        if (hexValue && hexValue.length > 100) {
+                        if (hexValue && 
+                            hexValue.length >= SignatureHandler.MIN_SIGNATURE_HEX &&
+                            hexValue.length <= SignatureHandler.MAX_SIGNATURE_HEX) {
                             count++;
                         }
                     }
@@ -237,6 +245,20 @@ export class SignatureHandler {
             throw new CryptoError(
                 `Signature too large: ${signatureHex.length} > ${signatureLength}`,
                 "signature-insert"
+            );
+        }
+
+        // Validate signature size is within acceptable bounds
+        if (signatureHex.length < SignatureHandler.MIN_SIGNATURE_HEX) {
+            throw new CryptoError(
+                `Signature too small: ${signatureHex.length} < ${SignatureHandler.MIN_SIGNATURE_HEX}`,
+                "signature-too-small"
+            );
+        }
+        if (signatureHex.length > SignatureHandler.MAX_SIGNATURE_HEX) {
+            throw new CryptoError(
+                `Signature exceeds maximum: ${signatureHex.length} > ${SignatureHandler.MAX_SIGNATURE_HEX}`,
+                "signature-too-large"
             );
         }
 
@@ -450,18 +472,47 @@ export class SignatureHandler {
 
     /**
      * Calculate ByteRange from the serialized PDF.
-     * Uses a combination of object-aware parsing and binary search to avoid collisions
-     * where PDFs contain ByteRange strings in their content.
      * 
-     * ByteRange format: [startOffset length startOffset2 length2]
-     * Typically: [0 <sig-start> <sig-end> <remaining-length>]
+     * ByteRange specifies which bytes of the PDF are signed. Format:
+     *   [offset1 length1 offset2 length2]
+     * 
+     * Typically:
+     *   [0 <sig-start> <sig-end> <remaining-bytes>]
+     * 
+     * This implementation uses a combination of regex pattern matching with
+     * collision detection to identify the signature dictionary's ByteRange entry.
+     * 
+     * Process:
+     * 1. Search for /ByteRange placeholder pattern using regex with multiline flag
+     *    - Global flag finds all matches (in case of multiple signatures)
+     *    - Multiline flag ensures ^ and $ match line boundaries
+     * 2. Use the last match (most recently added signature in incremental updates)
+     * 3. Locate /Contents field immediately following the ByteRange
+     * 4. Calculate offsets:
+     *    - byteRange[0]: Always 0 (start of file)
+     *    - byteRange[1]: End of signature field start marker (signatureOffset - 1)
+     *    - byteRange[2]: Start of data after hex signature (signatureEnd + 1)
+     *    - byteRange[3]: Remaining bytes after hex signature
+     * 
+     * Collision Detection:
+     * - Regex pattern requires proper PDF object structure (/ByteRange preceded by whitespace)
+     * - Won't match if "/ByteRange [...]" appears in document content
+     * - Fallback to structured extraction via pdf-lib if regex fails
      * 
      * @private
+     * @returns {Object} - {byteRange, signatureOffset, signatureLength}
+     * @throws {StructureError} - If signature structure is invalid
      */
     _calculateByteRange(pdfBytes) {
-        // First try to find the ByteRange in the signature dictionary using pdf-lib
-        // This is more robust than regex but more complex
-        // For now, use enhanced regex with collision detection
+        // Search for the ByteRange placeholder in the signature dictionary
+        // Pattern explanation:
+        // (?:^|\s) = Start of line or whitespace (non-capturing)
+        // \/ByteRange = Literal "/ByteRange"
+        // \s*\[ = Optional whitespace then opening bracket
+        // \s*0\s+ = Literal 0 with surrounding whitespace
+        // 1000000000 = Placeholder values (four times, see _createSignatureDictionary)
+        // g flag = Global (find all matches, not just first)
+        // m flag = Multiline (^ and $ match line boundaries)
         
         const pdfStr = pdfBytes.toString("latin1");
         
@@ -479,10 +530,14 @@ export class SignatureHandler {
         }
         
         // Use the last match (should be the most recently added signature)
+        // In incremental updates, signatures are appended, so the last one is newest
         const match = matches[matches.length - 1];
+        // Adjust offset if match includes leading whitespace
         const byteRangeOffset = match.index + (match[0].startsWith("/") ? 0 : match[0].search(/\/ByteRange/));
 
         // Find /Contents <...> after the ByteRange
+        // Contents field immediately follows ByteRange in signature dictionary
+        // Format: /Contents <HEXSTRING>
         const contentsMarker = Buffer.from("/Contents <");
         const contentsOffset = pdfBytes.indexOf(contentsMarker, byteRangeOffset);
         if (contentsOffset === -1) {
@@ -492,7 +547,9 @@ export class SignatureHandler {
             );
         }
 
+        // Start of actual signature hex string (after /Contents <)
         const signatureOffset = contentsOffset + contentsMarker.length;
+        // End of hex string (> closes the hex string)
         const signatureEnd = pdfBytes.indexOf(Buffer.from(">"), signatureOffset);
         if (signatureEnd === -1) {
             throw new StructureError(
@@ -501,8 +558,13 @@ export class SignatureHandler {
             );
         }
         
+        // Length of hex string (will be filled with actual signature during signing)
         const signatureLength = signatureEnd - signatureOffset;
 
+        // Return calculated ByteRange and offset information
+        // byteRange format: [offset1, length1, offset2, length2]
+        // - offset1=0, length1=data before signature (end at signatureOffset - 1)
+        // - offset2=start after signature (signatureEnd + 1), length2=remaining bytes
         return {
             byteRange: [0, signatureOffset - 1, signatureEnd + 1, pdfBytes.length - (signatureEnd + 1)],
             signatureOffset,
