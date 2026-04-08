@@ -68,7 +68,7 @@ describe("PdfSigner", () => {
     beforeAll(async () => {
         provider = new P12Provider({ p12Buffer: createTestP12("test123"), password: "test123" });
         await provider.initialize();
-        signer = new PdfSigner({ algorithm: "SHA256withRSA" });
+        signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
         pdfBuffer = await createTestPdf();
     });
 

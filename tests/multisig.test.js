@@ -62,7 +62,7 @@ describe("Multi-Signature Documents", () => {
         await provider2.initialize();
 
         testPdfBuffer = await createTestPdf();
-        signer = new PdfSigner({ algorithm: "SHA256withRSA" });
+        signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
     });
 
     it("should support adding first signature to unsigned PDF", async () => {

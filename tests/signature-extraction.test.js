@@ -56,7 +56,7 @@ describe("Signature Extraction Robustness", () => {
         await provider.initialize();
 
         testPdfBuffer = await createTestPdf();
-        signer = new PdfSigner({ algorithm: "SHA256withRSA" });
+        signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
     });
 
     it("should extract signature from properly formatted PDF", async () => {

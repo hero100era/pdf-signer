@@ -11,19 +11,25 @@ import {
 } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { StructureError, CryptoError } from "../utils/Errors.js";
+import {
+    SIGNATURE_PLACEHOLDER_SIZE_DEFAULT,
+    BYTERANGE_PLACEHOLDER,
+    MIN_SIGNATURE_HEX,
+    MAX_SIGNATURE_HEX,
+    MAX_IMAGE_SIZE,
+} from "./constants.js";
 
 /**
  * Handles the PDF-specific signature mechanics
  * Manages ByteRange, signature placeholder, and signature insertion
  */
 export class SignatureHandler {
-    // Signature size constants
-    static MIN_SIGNATURE_HEX = 100;      // ~50 bytes minimum
-    static MAX_SIGNATURE_HEX = 200000;   // ~100KB maximum
+    static MIN_SIGNATURE_HEX = MIN_SIGNATURE_HEX;
+    static MAX_SIGNATURE_HEX = MAX_SIGNATURE_HEX;
 
     constructor(options = {}) {
         this.options = {
-            signaturePlaceholderSize: 32768, // 32KB
+            signaturePlaceholderSize: SIGNATURE_PLACEHOLDER_SIZE_DEFAULT,
             ...options,
         };
         this.logger = options.logger || defaultLogger;
@@ -79,7 +85,7 @@ export class SignatureHandler {
 
         // Check if PDF is encrypted and log warning
         if (pdfDoc.security?.isEncrypted) {
-            defaultLogger.warn(
+            this.logger.warn(
                 "PDF is encrypted. Signature may be limited. " +
                 "Ensure proper permissions for document modification."
             );
@@ -403,7 +409,6 @@ export class SignatureHandler {
             }
 
             // Validate image size to prevent OOM attacks
-            const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB limit
             if (imageBuffer.length > MAX_IMAGE_SIZE) {
                 throw new StructureError(
                     `Image exceeds size limit: ${imageBuffer.length} bytes > ${MAX_IMAGE_SIZE} bytes`,
@@ -494,9 +499,9 @@ export class SignatureHandler {
             SubFilter: PDFName.of(options.subFilter || (options.includeTimestamp ? "ETSI.CAdES.detached" : "adbe.pkcs7.detached")),
             ByteRange: pdfDoc.context.obj([
                 PDFNumber.of(0),
-                PDFNumber.of(1000000000),
-                PDFNumber.of(1000000000),
-                PDFNumber.of(1000000000),
+                PDFNumber.of(BYTERANGE_PLACEHOLDER),
+                PDFNumber.of(BYTERANGE_PLACEHOLDER),
+                PDFNumber.of(BYTERANGE_PLACEHOLDER),
             ]),
             Contents: PDFHexString.of(placeholder.toString("hex")),
             M: PDFString.of(this._formatPDFDate(options.signingTime || new Date())),
@@ -549,7 +554,7 @@ export class SignatureHandler {
         // \/ByteRange = Literal "/ByteRange"
         // \s*\[ = Optional whitespace then opening bracket
         // \s*0\s+ = Literal 0 with surrounding whitespace
-        // 1000000000 = Placeholder values (four times, see _createSignatureDictionary)
+        // BYTERANGE_PLACEHOLDER = Placeholder values (four times, see _createSignatureDictionary)
         // g flag = Global (find all matches, not just first)
         // m flag = Multiline (^ and $ match line boundaries)
         
@@ -558,7 +563,7 @@ export class SignatureHandler {
         // Enhanced pattern that requires proper PDF object formatting
         // Looks for /ByteRange as a dictionary entry (preceded by / or whitespace)
         // Use g flag to find all matches
-        const pattern = /(?:^|\s)\/ByteRange\s*\[\s*0\s+1000000000\s+1000000000\s+1000000000\s*\]/gm;
+        const pattern = new RegExp(`(?:^|\\s)\\/ByteRange\\s*\\[\\s*0\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s*\\]`, "gm");
         const matches = [...pdfStr.matchAll(pattern)];
         
         if (matches.length === 0) {
@@ -612,7 +617,7 @@ export class SignatureHandler {
     }
 
     _applyByteRange(pdfBytes, byteRange) {
-        const placeholder = "/ByteRange [ 0 1000000000 1000000000 1000000000 ]";
+        const placeholder = `/ByteRange [ 0 ${BYTERANGE_PLACEHOLDER} ${BYTERANGE_PLACEHOLDER} ${BYTERANGE_PLACEHOLDER} ]`;
         const replacement = `/ByteRange [${byteRange.join(" ")}]`.padEnd(placeholder.length, " ");
         const result = Buffer.from(pdfBytes);
         result.write(replacement, pdfBytes.indexOf(Buffer.from(placeholder)), "latin1");

@@ -50,13 +50,14 @@ export class SoftHSMProvider extends BaseProvider {
             // Get slot list and find our slot
             const slots = this.pkcs11.C_GetSlotList(true);
             if (slots.length === 0) {
-                throw new Error("No HSM slots found. Is SoftHSM initialized?");
+                throw new ProviderError("No HSM slots found. Is SoftHSM initialized?", "SoftHSMProvider");
             }
 
             const slotIndex = this.config.slot ?? parseInt(process.env.HSM_SLOT || "0");
             if (slotIndex >= slots.length) {
-                throw new Error(
+                throw new ProviderError(
                     `Slot ${slotIndex} not found. Available slots: ${slots.length}`,
+                    "SoftHSMProvider"
                 );
             }
 
@@ -73,7 +74,7 @@ export class SoftHSMProvider extends BaseProvider {
             // Login with PIN
             const pin = this.config.pin || process.env.HSM_PIN;
             if (!pin) {
-                throw new Error("HSM_PIN is not provided in config or environment");
+                throw new ProviderError("HSM_PIN is not provided in config or environment", "SoftHSMProvider");
             }
 
             this.pkcs11.C_Login(
@@ -157,8 +158,9 @@ export class SoftHSMProvider extends BaseProvider {
         this.pkcs11.C_FindObjectsFinal(this.session);
 
         if (objects.length === 0) {
-            throw new Error(
+            throw new ProviderError(
                 `Private key with label '${this.config.keyLabel}' not found in HSM`,
+                "SoftHSMProvider"
             );
         }
 
@@ -192,8 +194,9 @@ export class SoftHSMProvider extends BaseProvider {
         this.pkcs11.C_FindObjectsFinal(this.session);
 
         if (objects.length === 0) {
-            throw new Error(
+            throw new ProviderError(
                 `Certificate with label '${this.config.certLabel}' not found in HSM`,
+                "SoftHSMProvider"
             );
         }
 

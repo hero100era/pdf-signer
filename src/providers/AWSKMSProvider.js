@@ -8,6 +8,7 @@ import { BaseProvider } from "./BaseProvider.js";
 import forge from "node-forge";
 import crypto from "crypto";
 import { ProviderError, ValidationError } from "../utils/Errors.js";
+import { defaultLogger } from "../utils/Logger.js";
 import {
     assertSupportedSignatureAlgorithm,
     getNodeHashName,
@@ -29,6 +30,7 @@ export class AWSKMSProvider extends BaseProvider {
          *   }
          * }
          */
+        this.logger = config.logger || defaultLogger;
         this.kmsClient = null;
         this.certificate = null;
         this.certificateChain = [];
@@ -68,6 +70,7 @@ export class AWSKMSProvider extends BaseProvider {
             }
 
             this.initialized = true;
+            this.logger.info("AWSKMSProvider initialized successfully");
         } catch (error) {
             if (error instanceof ValidationError || error instanceof ProviderError) {
                 throw error;

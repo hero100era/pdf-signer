@@ -2,6 +2,7 @@
 export { PdfSigner } from "./core/PdfSigner.js";
 export { SignatureHandler } from "./core/SignatureHandler.js";
 export { AdvancedCMSBuilder } from "./core/AdvancedCMSBuilder.js";
+export * from "./core/constants.js";
 
 // Providers
 export { BaseProvider } from "./providers/BaseProvider.js";

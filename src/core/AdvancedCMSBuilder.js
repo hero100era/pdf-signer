@@ -1,7 +1,6 @@
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import crypto from "crypto";
-import { setupPkijs } from "../utils/pkijs-setup.js";
 import {
     getHashAlgorithm,
     getHashOID,
@@ -9,9 +8,6 @@ import {
     assertSupportedSignatureAlgorithm,
     OIDS,
 } from "./algorithms.js";
-
-// Initialize pkijs with Node.js crypto engine
-setupPkijs();
 
 /**
  * Builds CMS SignedData using pkijs

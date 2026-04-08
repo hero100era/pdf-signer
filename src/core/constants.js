@@ -1,0 +1,13 @@
+// src/core/constants.js
+
+export const SIGNATURE_PLACEHOLDER_SIZE_DEFAULT = 32768;
+export const SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP = 65536;
+
+export const BYTERANGE_PLACEHOLDER = 1000000000;
+
+export const MIN_SIGNATURE_HEX = 100;
+export const MAX_SIGNATURE_HEX = 200000;
+
+export const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
+
+export const DEFAULT_SIGNATURE_BUFFER_SIZE = 1024;

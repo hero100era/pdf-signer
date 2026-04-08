@@ -65,7 +65,7 @@ describe("Encrypted PDFs and Edge Cases", () => {
         await provider.initialize();
 
         testPdfBuffer = await createTestPdf();
-        signer = new PdfSigner({ algorithm: "SHA256withRSA" });
+        signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
     });
 
     it("should sign unencrypted PDF successfully", async () => {

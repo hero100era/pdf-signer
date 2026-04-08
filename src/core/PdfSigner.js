@@ -13,20 +13,19 @@ import {
     assertSupportedSignatureAlgorithm,
     getHashAlgorithm,
 } from "./algorithms.js";
+import {
+    SIGNATURE_PLACEHOLDER_SIZE_DEFAULT,
+    SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP,
+} from "./constants.js";
 
-const DEFAULT_SIGNATURE_PLACEHOLDER_SIZE = 32768;
-const DEFAULT_SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP = 65536;
-
-// Initialize pkijs engine
 setupPkijs();
 
 export class PdfSigner {
     constructor(options = {}) {
         const includeTimestamp = options.includeTimestamp ?? !!(options.tsaUrl || process.env.TSA_URL);
+        const verifyChain = options.verifyChain !== undefined ? options.verifyChain : true;
 
         this.logger = options.logger instanceof Logger ? options.logger : defaultLogger;
-        
-        const verifyChain = options.verifyChain === true;
         
         this.options = {
             algorithm: "SHA256withRSA",
@@ -35,7 +34,7 @@ export class PdfSigner {
             tsaUrl: options.tsaUrl || process.env.TSA_URL || null,
             tsaUsername: options.tsaUsername || process.env.TSA_USERNAME || null,
             tsaPassword: options.tsaPassword || process.env.TSA_PASSWORD || null,
-            signaturePlaceholderSize: options.signaturePlaceholderSize || (includeTimestamp ? DEFAULT_SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP : DEFAULT_SIGNATURE_PLACEHOLDER_SIZE),
+            signaturePlaceholderSize: options.signaturePlaceholderSize || (includeTimestamp ? SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP : SIGNATURE_PLACEHOLDER_SIZE_DEFAULT),
             includeLTV: options.includeLTV || false,
         };
 
@@ -61,6 +60,10 @@ export class PdfSigner {
     }
 
     async sign(pdfBuffer, provider, signatureMetadata = {}) {
+        if (!pdfBuffer || !Buffer.isBuffer(pdfBuffer)) {
+            throw new ValidationError("pdfBuffer must be a Buffer");
+        }
+
         provider.ensureInitialized();
 
         const certChainPems = await provider.getCertificateChain();
@@ -153,7 +156,7 @@ export class PdfSigner {
             const cms = pkijs.ContentInfo.fromBER(sigInfo.signature.buffer.slice(sigInfo.signature.byteOffset, sigInfo.signature.byteOffset + sigInfo.signature.byteLength));
             const signedData = new pkijs.SignedData({ schema: cms.content });
 
-            const checkChain = this.options.verifyChain ?? true;
+            const checkChain = this.options.verifyChain;
             const result = await signedData.verify({
                 signer: 0,
                 data: bytesToVerify.buffer.slice(bytesToVerify.byteOffset, bytesToVerify.byteOffset + bytesToVerify.byteLength),
