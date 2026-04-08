@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { PdfSigner, P12Provider } from "../src/index.js";
-import { StructureError, NetworkError } from "../src/utils/Errors.js";
+import { StructureError } from "../src/utils/Errors.js";
 import { PDFDocument } from "pdf-lib";
 import forge from "node-forge";
 
