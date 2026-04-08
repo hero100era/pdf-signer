@@ -110,7 +110,7 @@ export class SignatureHandler {
      * Useful for implementing multi-signature workflows with proper incremental updates.
      * 
      * @param {Buffer} pdfBuffer - The PDF buffer
-     * @returns {boolean} - True if PDF has signatures
+     * @returns {boolean} - True if PDF has signatures with actual data
      */
     async hasExistingSignatures(pdfBuffer) {
         try {
@@ -130,11 +130,29 @@ export class SignatureHandler {
             const fieldsArray = pdfDoc.context.lookup(fieldsRef);
             if (!Array.isArray(fieldsArray)) return false;
 
-            // Check if any field has a signature (V entry)
+            // Check if any field has a signature with actual Contents
             for (const fieldRef of fieldsArray) {
                 const field = pdfDoc.context.lookup(fieldRef);
-                if (field && field.get("V")) {
-                    return true;
+                if (!field) continue;
+
+                const vRef = field.get("V");
+                if (!vRef) continue;
+
+                const sigDict = pdfDoc.context.lookup(vRef);
+                if (!sigDict) continue;
+
+                // Check if signature dict has Contents with non-placeholder data
+                const contentsRef = sigDict.get("Contents");
+                if (contentsRef) {
+                    const contents = pdfDoc.context.lookup(contentsRef);
+                    if (contents) {
+                        // If it's a hex string, it has data (not just placeholder zeros)
+                        const hexValue = contents.asString || contents.toString();
+                        if (hexValue && hexValue.length > 100) {
+                            // Real signature content is at least 100+ hex chars
+                            return true;
+                        }
+                    }
                 }
             }
 
@@ -150,7 +168,7 @@ export class SignatureHandler {
      * Useful for multi-signature workflows.
      * 
      * @param {Buffer} pdfBuffer - The PDF buffer
-     * @returns {Promise<number>} - Count of signatures
+     * @returns {Promise<number>} - Count of signatures with actual data
      */
     async countExistingSignatures(pdfBuffer) {
         try {
@@ -173,8 +191,24 @@ export class SignatureHandler {
             let count = 0;
             for (const fieldRef of fieldsArray) {
                 const field = pdfDoc.context.lookup(fieldRef);
-                if (field && field.get("V")) {
-                    count++;
+                if (!field) continue;
+
+                const vRef = field.get("V");
+                if (!vRef) continue;
+
+                const sigDict = pdfDoc.context.lookup(vRef);
+                if (!sigDict) continue;
+
+                // Check if signature dict has Contents with non-placeholder data
+                const contentsRef = sigDict.get("Contents");
+                if (contentsRef) {
+                    const contents = pdfDoc.context.lookup(contentsRef);
+                    if (contents) {
+                        const hexValue = contents.asString || contents.toString();
+                        if (hexValue && hexValue.length > 100) {
+                            count++;
+                        }
+                    }
                 }
             }
 
