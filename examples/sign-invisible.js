@@ -56,8 +56,7 @@ async function main() {
             fs.mkdirSync("output");
         }
         fs.writeFileSync(outputPath, signedPdf);
-
-        console.log(`Signed PDF saved to: ${outputPath}`);
+        console.log(`✅ Signed PDF saved: ${signedPdf.length} bytes`);
 
         await provider.destroy();
     } catch (error) {
