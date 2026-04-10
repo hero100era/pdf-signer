@@ -1,7 +1,7 @@
 import forge from "node-forge";
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFArray } from "pdf-lib";
 import { SignatureHandler } from "./SignatureHandler.js";
 import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
 import { TimestampProvider } from "../utils/TimestampProvider.js";
@@ -148,182 +148,185 @@ export class PdfSigner {
     }
 
     async verify(pdfBuffer) {
+        const results = await this.verifyAll(pdfBuffer);
+        return results[results.length - 1] || { valid: false, reason: "No signature found" };
+    }
+
+    async verifyAll(pdfBuffer) {
         try {
-            const sigInfo = await this._extractSignatureInfo(pdfBuffer);
-            if (!sigInfo) return { valid: false, reason: "No signature found" };
+            const sigInfos = await this._extractAllSignatureInfo(pdfBuffer);
+            if (sigInfos.length === 0) return [{ valid: false, reason: "No signature found" }];
 
-            const bytesToVerify = this.signatureHandler.extractBytesToSign(pdfBuffer, sigInfo.byteRange);
-            const cms = pkijs.ContentInfo.fromBER(sigInfo.signature.buffer.slice(sigInfo.signature.byteOffset, sigInfo.signature.byteOffset + sigInfo.signature.byteLength));
-            const signedData = new pkijs.SignedData({ schema: cms.content });
+            const results = [];
+            for (const sigInfo of sigInfos) {
+                try {
+                    const bytesToVerify = this.signatureHandler.extractBytesToSign(pdfBuffer, sigInfo.byteRange);
+                    const cms = pkijs.ContentInfo.fromBER(sigInfo.signature.buffer.slice(sigInfo.signature.byteOffset, sigInfo.signature.byteOffset + sigInfo.signature.byteLength));
+                    const signedData = new pkijs.SignedData({ schema: cms.content });
 
-            const checkChain = this.options.verifyChain;
-            const result = await signedData.verify({
-                signer: 0,
-                data: bytesToVerify.buffer.slice(bytesToVerify.byteOffset, bytesToVerify.byteOffset + bytesToVerify.byteLength),
-                checkChain,
-            });
+                    const checkChain = this.options.verifyChain;
+                    const result = await signedData.verify({
+                        signer: 0,
+                        data: bytesToVerify.buffer.slice(bytesToVerify.byteOffset, bytesToVerify.byteOffset + bytesToVerify.byteLength),
+                        checkChain,
+                    });
 
-            const isValid = result === true || result?.signatureVerify === true;
+                    const isValid = result === true || result?.signatureVerify === true;
+                    results.push({
+                        valid: isValid,
+                        signerInfo: sigInfo,
+                        fieldName: sigInfo.fieldName,
+                    });
+                } catch (e) {
+                    this.logger.error(`Verification of ${sigInfo.fieldName} failed: ${e.message}`);
+                    results.push({
+                        valid: false,
+                        reason: e.message,
+                        fieldName: sigInfo.fieldName,
+                    });
+                }
+            }
 
-            return {
-                valid: isValid,
-                signerInfo: sigInfo,
-            };
+            return results;
         } catch (error) {
             this.logger.error(`Verification failed: ${error.message}`);
-            return { valid: false, reason: error.message };
+            return [{ valid: false, reason: error.message }];
         }
     }
 
-    /**
-     * Extract signature information from PDF using proper PDF dictionary traversal.
-     * Uses pdf-lib to parse the PDF structure and locate AcroForm signature fields,
-     * avoiding brittle regex-based extraction.
-     * Falls back to regex-based extraction if structured parsing fails for compatibility.
-     *
-     * @param {Buffer} pdfBuffer - The PDF buffer
-     * @returns {Object|null} - Signature info with byteRange and signature buffer, or null if not found
-     * @throws {StructureError} - If PDF structure is corrupted or invalid
-     */
     async _extractSignatureInfo(pdfBuffer) {
+        const infos = await this._extractAllSignatureInfo(pdfBuffer);
+        return infos[infos.length - 1] || null;
+    }
+
+    async _extractAllSignatureInfo(pdfBuffer) {
         const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
 
-        // Check if PDF is encrypted and log warning
         if (pdfDoc.security?.isEncrypted) {
-            this.logger.warn(
-                "PDF is encrypted. Verification may be limited. " +
-                "Ensure proper permissions for document modification."
-            );
+            this.logger.warn("PDF is encrypted. Verification may be limited.");
         }
 
-        // Try structured extraction first (safer, more robust)
-        const structuredResult = this._extractSignatureFromStructure(pdfDoc, pdfBuffer);
-        if (structuredResult) {
-            this.logger.trace("Signature extracted using structured parsing");
-            return structuredResult;
+        const structuredResults = this._extractAllSignaturesFromStructure(pdfDoc, pdfBuffer);
+        if (structuredResults.length > 0) {
+            return structuredResults;
         }
 
-        // Fall back to regex extraction for compatibility
-        this.logger.trace("Falling back to regex-based extraction");
-        return this._extractSignatureInfoFallback(pdfBuffer);
+        return this._extractSignatureInfoFallbackAll(pdfBuffer);
     }
 
-    /**
-     * Extract signature from PDF structure using pdf-lib dictionary traversal.
-     *
-     * @private
-     * @param {PDFDocument} pdfDoc - The PDF document
-     * @param {Buffer} pdfBuffer - The raw PDF buffer (for reference)
-     * @returns {Object|null} - Signature info with byteRange and signature buffer
-     */
-    _extractSignatureFromStructure(pdfDoc, pdfBuffer) {
-        // Navigate to AcroForm in the document catalog
+    _extractAllSignaturesFromStructure(pdfDoc, pdfBuffer) {
         const catalog = pdfDoc.context.lookup(pdfDoc.catalog);
         if (!catalog) {
-            this.logger.trace("No catalog found in PDF");
-            return null;
+            this.logger.trace("No catalog found");
+            return [];
         }
 
-        const acroForm = catalog.get("AcroForm");
+        const acroForm = catalog.get(PDFName.of("AcroForm"));
         if (!acroForm) {
-            this.logger.trace("No AcroForm found in PDF");
-            return null;
+            this.logger.trace("No AcroForm found");
+            return [];
         }
 
         const acroFormObj = pdfDoc.context.lookup(acroForm);
         if (!acroFormObj) {
-            this.logger.trace("AcroForm object is invalid");
-            return null;
+            this.logger.trace("Failed to lookup AcroForm");
+            return [];
         }
 
-        // Extract fields array from AcroForm
-        const fieldsRef = acroFormObj.get("Fields");
+        const fieldsRef = acroFormObj.get(PDFName.of("Fields"));
         if (!fieldsRef) {
-            this.logger.trace("No Fields array in AcroForm");
-            return null;
+            this.logger.trace("No Fields in AcroForm");
+            return [];
         }
 
         const fieldsArray = pdfDoc.context.lookup(fieldsRef);
-        if (!Array.isArray(fieldsArray)) {
-            this.logger.trace("AcroForm Fields is not an array");
-            return null;
+        if (!(fieldsArray instanceof PDFArray)) {
+            this.logger.trace("Fields is not a PDFArray");
+            return [];
         }
 
-        // Search for signature fields (last one first for consistency)
-        for (let i = fieldsArray.length - 1; i >= 0; i--) {
-            const fieldRef = fieldsArray[i];
+        const results = [];
+        for (let i = 0; i < fieldsArray.size(); i++) {
+            const fieldRef = fieldsArray.get(i);
             const field = pdfDoc.context.lookup(fieldRef);
+            if (!field) {
+                this.logger.trace(`Field at index ${i} could not be looked up`);
+                continue;
+            }
 
-            if (!field) continue;
-
-            // Check if this is a signature field by looking for /V (signature dict)
-            const vRef = field.get("V");
-            if (!vRef) continue;
+            const vRef = field.get(PDFName.of("V"));
+            if (!vRef) {
+                this.logger.trace(`Field at index ${i} has no V entry (not a value-bearing field)`);
+                continue;
+            }
 
             const sigDict = pdfDoc.context.lookup(vRef);
-            if (!sigDict) continue;
+            if (!sigDict) {
+                this.logger.trace(`Field at index ${i} V entry could not be looked up`);
+                continue;
+            }
 
-            // Extract signature info from the signature dictionary
+            const fieldType = field.get(PDFName.of("FT"));
+            const fieldTypeName = fieldType?.toString();
+            if (fieldTypeName !== "/Sig") {
+                this.logger.trace(`Field at index ${i} is not a signature field (FT=${fieldTypeName})`);
+                continue;
+            }
+
+            const fieldName = field.get(PDFName.of("T"))?.value || "Unknown";
             const sigInfo = this._extractSignatureFromDict(pdfDoc, sigDict, pdfBuffer);
             if (sigInfo) {
-                return sigInfo;
+                this.logger.trace(`Successfully extracted signature from field: ${fieldName}`);
+                results.push({ ...sigInfo, fieldName });
+            } else {
+                this.logger.trace(`Failed to extract signature info from field: ${fieldName}`);
             }
         }
 
-        this.logger.trace("No valid signature fields found in AcroForm");
-        return null;
+        return results;
     }
 
-    /**
-     * Extract signature data from a signature dictionary object.
-     * Handles ByteRange, Contents, and SubFilter fields.
-     *
-     * @private
-     * @param {PDFDocument} pdfDoc - The PDF document
-     * @param {PDFDict} sigDict - The signature dictionary
-     * @param {Buffer} pdfBuffer - The raw PDF buffer (for reference)
-     * @returns {Object|null} - Signature info with byteRange and signature buffer
-     */
     _extractSignatureFromDict(pdfDoc, sigDict, pdfBuffer) {
         // Extract ByteRange
-        const byteRangeRef = sigDict.get("ByteRange");
+        const byteRangeRef = sigDict.get(PDFName.of("ByteRange"));
         if (!byteRangeRef) {
             this.logger.trace("No ByteRange in signature dict");
             return null;
         }
 
-        let byteRangeArray = byteRangeRef;
-        if (typeof byteRangeRef === "object" && byteRangeRef.asNumber !== undefined) {
-            byteRangeArray = pdfDoc.context.lookup(byteRangeRef);
-        }
-
-        if (!Array.isArray(byteRangeArray) || byteRangeArray.length !== 4) {
+        const byteRangeArray = pdfDoc.context.lookup(byteRangeRef);
+        if (!(byteRangeArray instanceof PDFArray) || byteRangeArray.size() !== 4) {
             this.logger.trace("Invalid ByteRange format");
             return null;
         }
 
-        const byteRange = byteRangeArray.map(v => {
-            const num = pdfDoc.context.lookup(v);
-            return typeof num === "object" ? num.asNumber : Number(num);
-        });
+        const byteRange = [];
+        for (let i = 0; i < 4; i++) {
+            const val = byteRangeArray.get(i);
+            byteRange.push(typeof val === "object" ? val.asNumber() : Number(val));
+        }
 
         // Extract Contents (the actual signature)
-        const contentsRef = sigDict.get("Contents");
+        const contentsRef = sigDict.get(PDFName.of("Contents"));
         if (!contentsRef) {
             this.logger.trace("No Contents in signature dict");
             return null;
         }
 
-        let contentsBuffer = contentsRef;
-        if (typeof contentsRef === "object" && contentsRef.asString !== undefined) {
-            const hexString = pdfDoc.context.lookup(contentsRef)?.asString || contentsRef.asString;
-            if (!hexString) {
+        const lookupContents = pdfDoc.context.lookup(contentsRef);
+        let contentsBuffer;
+        
+        if (lookupContents && typeof lookupContents.asString === "function") {
+            const hexString = lookupContents.asString();
+            contentsBuffer = Buffer.from(hexString, "hex");
+        } else {
+            const hexString = lookupContents.toString();
+            if (hexString.startsWith("<") && hexString.endsWith(">")) {
+                contentsBuffer = Buffer.from(hexString.slice(1, -1), "hex");
+            } else {
                 this.logger.trace("Contents is not a hex string");
                 return null;
             }
-            contentsBuffer = Buffer.from(hexString, "hex");
-        } else if (typeof contentsRef === "string") {
-            contentsBuffer = Buffer.from(contentsRef, "hex");
         }
 
         // Trim padding (null bytes) from signature buffer
@@ -342,38 +345,36 @@ export class PdfSigner {
         return { byteRange, signature };
     }
 
-    /**
-     * Fallback: Extract signature using regex if PDF parsing fails.
-     * This is used as a last resort for compatibility.
-     *
-     * @private
-     */
-    _extractSignatureInfoFallback(pdfBuffer) {
+    _extractSignatureInfoFallbackAll(pdfBuffer) {
         const pdfStr = pdfBuffer.toString("latin1");
         const byteRangeMatches = [...pdfStr.matchAll(/\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g)];
-        if (byteRangeMatches.length === 0) return null;
-
-        const byteRangeMatch = byteRangeMatches[byteRangeMatches.length - 1];
-        const byteRange = [1, 2, 3, 4].map(i => parseInt(byteRangeMatch[i]));
+        if (byteRangeMatches.length === 0) return [];
 
         const contentsMatches = [...pdfStr.matchAll(/\/Contents\s*<([0-9a-fA-F]+)>/g)];
-        if (contentsMatches.length === 0) return null;
-        const contentsMatch = contentsMatches[contentsMatches.length - 1];
-
-        const sigBuffer = Buffer.from(contentsMatch[1], "hex");
-        let signature = sigBuffer;
-
-        try {
-            const asn1 = asn1js.fromBER(sigBuffer.buffer.slice(sigBuffer.byteOffset, sigBuffer.byteOffset + sigBuffer.byteLength));
-            if (asn1.offset > 0) {
-                signature = sigBuffer.subarray(0, asn1.offset);
+        
+        const results = [];
+        for (let i = 0; i < byteRangeMatches.length; i++) {
+            const byteRange = [1, 2, 3, 4].map(j => parseInt(byteRangeMatches[i][j]));
+            
+            // Try to find corresponding Contents. This is a bit weak in regex mode.
+            // Usually they come in pairs.
+            if (contentsMatches[i]) {
+                const sigBuffer = Buffer.from(contentsMatches[i][1], "hex");
+                let signature = sigBuffer;
+                try {
+                    const asn1 = asn1js.fromBER(sigBuffer.buffer.slice(sigBuffer.byteOffset, sigBuffer.byteOffset + sigBuffer.byteLength));
+                    if (asn1.offset > 0) {
+                        signature = sigBuffer.subarray(0, asn1.offset);
+                    }
+                } catch (e) {
+                    let end = sigBuffer.length;
+                    while (end > 0 && sigBuffer[end - 1] === 0) end--;
+                    signature = sigBuffer.subarray(0, end);
+                }
+                results.push({ byteRange, signature, fieldName: `SigFallback${i}` });
             }
-        } catch (e) {
-            let end = sigBuffer.length;
-            while (end > 0 && sigBuffer[end - 1] === 0) end--;
-            signature = sigBuffer.subarray(0, end);
         }
-
-        return { byteRange, signature };
+        return results;
     }
+
 }

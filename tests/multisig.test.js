@@ -62,7 +62,7 @@ describe("Multi-Signature Documents", () => {
         await provider2.initialize();
 
         testPdfBuffer = await createTestPdf();
-        signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+        signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false, debug: true });
     });
 
     it("should support adding first signature to unsigned PDF", async () => {
@@ -96,27 +96,33 @@ describe("Multi-Signature Documents", () => {
         expect(count).toBeGreaterThanOrEqual(0);
     });
 
-    it("should support adding signature to already-signed PDF", async () => {
+    it("should support adding signature to already-signed PDF and keep both valid", async () => {
         // First signature
         const signed1 = await signer.sign(testPdfBuffer, provider1);
-        const result1 = await signer.verify(signed1);
-        expect(result1.valid).toBe(true);
+        const results1 = await signer.verifyAll(signed1);
+        expect(results1).toHaveLength(1);
+        expect(results1[0].valid).toBe(true);
 
-        // Second signature (current implementation rewrites, so first signature may be lost)
-        // This tests the current behavior - when true incremental updates are implemented,
-        // this test should verify both signatures coexist
+        // Second signature (now using incremental updates)
         const signed2 = await signer.sign(signed1, provider2);
-        const result2 = await signer.verify(signed2);
-        expect(result2.valid).toBe(true);
+        
+        // Both signatures should coexist and be valid
+        const results2 = await signer.verifyAll(signed2);
+        expect(results2).toHaveLength(2);
+        expect(results2[0].valid).toBe(true);
+        expect(results2[1].valid).toBe(true);
+        
+        expect(results2[0].fieldName).not.toBe(results2[1].fieldName);
     });
 
-    it("should handle multiple signatures from same provider", async () => {
+    it("should handle multiple signatures from same provider and keep all valid", async () => {
         const signed1 = await signer.sign(testPdfBuffer, provider1);
-        expect(await signer.verify(signed1)).toMatchObject({ valid: true });
-
-        // Adding another signature from provider1
         const signed2 = await signer.sign(signed1, provider1);
-        expect(await signer.verify(signed2)).toMatchObject({ valid: true });
+        
+        const results = await signer.verifyAll(signed2);
+        expect(results).toHaveLength(2);
+        expect(results[0].valid).toBe(true);
+        expect(results[1].valid).toBe(true);
     });
 
     it("should preserve document integrity through signature addition", async () => {

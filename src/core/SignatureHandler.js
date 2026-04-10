@@ -7,6 +7,7 @@ import {
     PDFString,
     PDFNumber,
     PDFBool,
+    PDFRef,
     StandardFonts,
 } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
@@ -95,35 +96,234 @@ export class SignatureHandler {
             this.addDSS(pdfDoc, signatureOptions.ltvData);
         }
 
-        this._getOrCreateAcroForm(pdfDoc);
+        const acroForm = this._getOrCreateAcroForm(pdfDoc);
+        const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
 
         let appearance = null;
         if (!signatureOptions.invisible) {
             appearance = await this._createSignatureAppearance(pdfDoc, signatureOptions);
         }
 
-        const signatureField = await this._createSignatureField(pdfDoc, signatureOptions, appearance);
+        const signatureFieldResult = await this._createSignatureField(pdfDoc, signatureOptions, appearance);
+        const signatureField = signatureFieldResult.fieldDict;
+        const signatureFieldRef = signatureFieldResult.fieldRef;
         const { sigDictRef } = this._createSignatureDictionary(pdfDoc, signatureOptions);
 
         signatureField.set(PDFName.of("V"), sigDictRef);
 
-        // TODO: Implement true incremental updates (ref: PDF 32000-1:2008 Section 7.5)
-        // For now, we use full save which rewrites the PDF.
-        // This is acceptable for initial signatures but breaks document chain for multi-signature.
-        // Future work: Build custom xref table and append as incremental update section
-        // See: https://github.com/pdf-signer/issues (create issue for this if needed)
-        const serializedPdf = await pdfDoc.save({ useObjectStreams: false });
-        const pdfBytes = Buffer.from(serializedPdf);
+        const hasSignatures = await this.hasExistingSignatures(pdfBuffer);
+        let pdfBytes;
+        
+        if (hasSignatures) {
+            this.logger.info("[SignatureHandler] Using incremental update for additional signature.");
+            
+            const modifiedRefsSet = new Set();
+            modifiedRefsSet.add(pdfDoc.catalog.ref);
+            modifiedRefsSet.add(signatureFieldRef);
+            modifiedRefsSet.add(sigDictRef);
+            modifiedRefsSet.add(this._getPage(pdfDoc, signatureOptions).ref);
+            
+            if (appearance) {
+                if (appearance instanceof PDFRef) {
+                    modifiedRefsSet.add(appearance);
+                } else if (appearance.appearanceRef) {
+                    modifiedRefsSet.add(appearance.appearanceRef);
+                    if (appearance.imageRef) modifiedRefsSet.add(appearance.imageRef);
+                }
+            }
 
-        const { byteRange, signatureOffset, signatureLength } = this._calculateByteRange(pdfBytes);
-        const finalPdf = this._applyByteRange(pdfBytes, byteRange);
+            const acroFormRef = pdfDoc.catalog.get(PDFName.of("AcroForm"));
+            if (acroFormRef instanceof PDFRef) modifiedRefsSet.add(acroFormRef);
+            
+            const acroFormObj = pdfDoc.context.lookup(acroFormRef);
+            if (acroFormObj instanceof PDFDict) {
+                const fieldsRef = acroFormObj.get(PDFName.of("Fields"));
+                if (fieldsRef instanceof PDFRef) modifiedRefsSet.add(fieldsRef);
+            }
+
+            const page = this._getPage(pdfDoc, signatureOptions);
+            const annotsRef = page.node.get(PDFName.of("Annots"));
+            if (annotsRef instanceof PDFRef) modifiedRefsSet.add(annotsRef);
+
+            const finalModifiedRefs = Array.from(modifiedRefsSet);
+            this.logger.info(`[SignatureHandler] Total modifiedRefs: ${finalModifiedRefs.length}`);
+            pdfBytes = await this._saveIncremental(pdfDoc, pdfBuffer, finalModifiedRefs, originalLargestObjNum);
+        } else {
+            const serializedPdf = await pdfDoc.save({ useObjectStreams: false });
+            pdfBytes = Buffer.from(serializedPdf);
+        }
+
+        const byteRangeInfo = this._calculateByteRange(pdfBytes);
+        const finalPdf = this._applyByteRange(pdfBytes, byteRangeInfo);
 
         return {
             pdfBytes: finalPdf,
-            byteRange,
-            signatureOffset,
-            signatureLength,
+            byteRange: byteRangeInfo.byteRange,
+            signatureOffset: byteRangeInfo.signatureOffset,
+            signatureLength: byteRangeInfo.signatureLength,
         };
+    }
+
+    /**
+     * Perform an incremental save of the PDF.
+     * Appends new and modified objects to the existing buffer.
+     * 
+     * @private
+     * @param {PDFDocument} pdfDoc - The PDF document with new/modified objects
+     * @param {Buffer} originalBuffer - The original PDF buffer
+     * @param {Array<PDFRef>} modifiedRefs - References to objects that were added or changed
+     * @param {number} originalLargestObjNum - The largest object number in the original PDF
+     * @returns {Buffer} - The new PDF buffer with incremental update
+     */
+    async _saveIncremental(pdfDoc, originalBuffer, modifiedRefs, originalLargestObjNum) {
+        // 1. Get unique refs to serialize (remove duplicates and invalid refs)
+        const allRefs = [...modifiedRefs];
+        
+        // Ensure all new objects are included
+        pdfDoc.context.enumerateIndirectObjects().forEach(([ref]) => {
+            if (ref.objectNumber > originalLargestObjNum) {
+                allRefs.push(ref);
+            }
+        });
+
+        const uniqueRefs = [...new Set(allRefs)]
+            .filter(ref => ref && typeof ref.objectNumber === "number")
+            .sort((a, b) => a.objectNumber - b.objectNumber);
+        
+        // 2. Serialize modified objects
+        const incrementalPart = [];
+        const objectOffsets = {};
+
+        // Ensure there is a newline after the original buffer if it doesn't have one
+        let currentOffset = originalBuffer.length;
+        const lastChar = originalBuffer[originalBuffer.length - 1];
+        if (lastChar !== 10 && lastChar !== 13) {
+            const nl = Buffer.from("\n");
+            incrementalPart.push(nl);
+            currentOffset += nl.length;
+        }
+
+        for (const ref of uniqueRefs) {
+            const obj = pdfDoc.context.lookup(ref);
+            if (!obj) continue;
+
+            const objHeader = Buffer.from(`${ref.objectNumber} ${ref.generationNumber} obj\n`);
+            const objFooter = Buffer.from("\nendobj\n");
+            
+            const objBytes = new Uint8Array(obj.sizeInBytes());
+            obj.copyBytesInto(objBytes, 0);
+            
+            objectOffsets[ref.objectNumber] = currentOffset;
+            incrementalPart.push(objHeader);
+            incrementalPart.push(Buffer.from(objBytes));
+            incrementalPart.push(objFooter);
+            
+            currentOffset += objHeader.length + objBytes.length + objFooter.length;
+        }
+
+        // 3. Create incremental XRef table
+        const sortedObjectNumbers = Object.keys(objectOffsets).map(Number).sort((a, b) => a - b);
+        
+        const xrefOffset = currentOffset;
+        const xrefLines = ["xref\n"];
+        
+        if (sortedObjectNumbers.length > 0) {
+            let start = sortedObjectNumbers[0];
+            let count = 1;
+            for (let i = 1; i < sortedObjectNumbers.length; i++) {
+                if (sortedObjectNumbers[i] === start + count) {
+                    count++;
+                } else {
+                    this._appendXrefSubsection(xrefLines, start, count, objectOffsets);
+                    start = sortedObjectNumbers[i];
+                    count = 1;
+                }
+            }
+            this._appendXrefSubsection(xrefLines, start, count, objectOffsets);
+        }
+        
+        const xrefBuffer = Buffer.from(xrefLines.join(""));
+        incrementalPart.push(xrefBuffer);
+
+        // 4. Create new trailer
+        const prevXrefOffset = this._findLastXrefOffset(originalBuffer);
+        
+        // Get Root reference from the catalog or context
+        let rootRef = pdfDoc.catalog ? pdfDoc.catalog.ref : null;
+        if (!rootRef) {
+            // Fallback: search for Root in context
+            pdfDoc.context.enumerateIndirectObjects().forEach(([ref, obj]) => {
+                if (obj instanceof PDFDict && obj.get(PDFName.of("Type")) === PDFName.of("Catalog")) {
+                    rootRef = ref;
+                }
+            });
+        }
+        const rootStr = rootRef instanceof PDFRef ? rootRef.toString() : (rootRef?.toString() || "");
+
+        // Construct trailer manually to ensure all required fields are present and properly formatted
+        let trailerString = `<< /Size ${pdfDoc.context.largestObjectNumber + 1} /Root ${rootStr} /Prev ${prevXrefOffset}`;
+        
+        // Try to preserve ID if it exists in original trailer
+        const originalTrailerInfo = this._extractTrailer(originalBuffer);
+        if (originalTrailerInfo && originalTrailerInfo.rawID) {
+            trailerString += ` /ID ${originalTrailerInfo.rawID}`;
+        }
+        
+        trailerString += " >>";
+        
+        const trailerBuffer = Buffer.concat([
+            Buffer.from("trailer\n"),
+            Buffer.from(trailerString, "latin1"),
+            Buffer.from(`\nstartxref\n${xrefOffset}\n%%EOF\n`)
+        ]);
+        incrementalPart.push(trailerBuffer);
+
+        return Buffer.concat([originalBuffer, ...incrementalPart]);
+    }
+
+    _appendXrefSubsection(lines, start, count, offsets) {
+        lines.push(`${start} ${count}\n`);
+        for (let i = 0; i < count; i++) {
+            const offset = offsets[start + i];
+            // PDF 32000-1:2008, 7.5.4 Cross-Reference Table
+            // Each entry shall be 20 bytes long, including EOL.
+            // 10 digits offset, space, 5 digits gen, space, f/n, EOL
+            // Total: 10 + 1 + 5 + 1 + 1 + 2 (EOL) = 20 bytes
+            // We use \r\n for EOL (2 bytes).
+            lines.push(offset.toString().padStart(10, "0") + " 00000 n\r\n");
+        }
+    }
+
+
+    _extractTrailer(buffer) {
+        const trailerIndex = buffer.lastIndexOf("trailer");
+        if (trailerIndex === -1) return null;
+        
+        const startxrefIndex = buffer.indexOf("startxref", trailerIndex);
+        if (startxrefIndex === -1) return null;
+        
+        const trailerPart = buffer.slice(trailerIndex + 7, startxrefIndex).toString("latin1");
+        
+        // Try to extract ID raw string
+        const idMatch = trailerPart.match(/\/ID\s*(\[\s*<[0-9a-fA-F]+>\s*<[0-9a-fA-F]+>\s*\])/);
+        const result = {};
+        if (idMatch) {
+            result.rawID = idMatch[1];
+        }
+        
+        return result;
+    }
+
+
+    _findLastXrefOffset(buffer) {
+        const lastEOF = buffer.lastIndexOf("%%EOF");
+        if (lastEOF === -1) throw new StructureError("Invalid PDF: %%EOF not found");
+        
+        const beforeEOF = buffer.lastIndexOf("startxref", lastEOF);
+        if (beforeEOF === -1) throw new StructureError("Invalid PDF: startxref not found");
+        
+        const offsetLine = buffer.slice(beforeEOF + 9, lastEOF).toString().trim();
+        return parseInt(offsetLine, 10);
     }
 
     /**
@@ -154,37 +354,39 @@ export class SignatureHandler {
         const catalog = pdfDoc.context.lookup(pdfDoc.catalog);
         if (!catalog) return 0;
 
-        const acroForm = catalog.get("AcroForm");
+        const acroForm = catalog.get(PDFName.of("AcroForm"));
         if (!acroForm) return 0;
 
         const acroFormObj = pdfDoc.context.lookup(acroForm);
-        if (!acroFormObj) return 0;
+        if (!acroFormObj || !(acroFormObj instanceof PDFDict)) return 0;
 
-        const fieldsRef = acroFormObj.get("Fields");
+        const fieldsRef = acroFormObj.get(PDFName.of("Fields"));
         if (!fieldsRef) return 0;
 
         const fieldsArray = pdfDoc.context.lookup(fieldsRef);
-        if (!Array.isArray(fieldsArray)) return 0;
+        if (!(fieldsArray instanceof PDFArray)) return 0;
 
         let count = 0;
-        for (const fieldRef of fieldsArray) {
+        for (let i = 0; i < fieldsArray.size(); i++) {
+            const fieldRef = fieldsArray.get(i);
             const field = pdfDoc.context.lookup(fieldRef);
-            if (!field) continue;
+            if (!field || !(field instanceof PDFDict)) continue;
 
-            const vRef = field.get("V");
+            const vRef = field.get(PDFName.of("V"));
             if (!vRef) continue;
 
             const sigDict = pdfDoc.context.lookup(vRef);
-            if (!sigDict) continue;
+            if (!sigDict || !(sigDict instanceof PDFDict)) continue;
 
-            const contentsRef = sigDict.get("Contents");
+            const contentsRef = sigDict.get(PDFName.of("Contents"));
             if (contentsRef) {
                 const contents = pdfDoc.context.lookup(contentsRef);
-                if (contents) {
-                    const hexValue = contents.asString || contents.toString();
+                if (contents && (contents instanceof PDFHexString || contents instanceof PDFString)) {
+                    const hexValue = contents.toString();
+                    // hexValue is something like "<0011...>" or "(...)"
+                    // For signature, it's usually a long hex string
                     if (hexValue && 
-                        hexValue.length >= SignatureHandler.MIN_SIGNATURE_HEX &&
-                        hexValue.length <= SignatureHandler.MAX_SIGNATURE_HEX) {
+                        hexValue.length >= SignatureHandler.MIN_SIGNATURE_HEX) {
                         count++;
                     }
                 }
@@ -289,7 +491,7 @@ export class SignatureHandler {
         const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
         fields.push(fieldRef);
 
-        return fieldDict;
+        return { fieldDict, fieldRef };
     }
 
     /**
@@ -401,7 +603,8 @@ export class SignatureHandler {
             const content = `q ${width} 0 0 ${height} 0 0 cm /Image Do Q`;
             appearance.contents = pdfDoc.context.flateStream(content).contents;
 
-            return pdfDoc.context.register(appearance);
+            const appearanceRef = pdfDoc.context.register(appearance);
+            return { appearanceRef, imageRef };
         } catch (error) {
             this.logger.warn(`Failed to create image appearance: ${error.message}, falling back to text`);
             return await this._createDefaultTextAppearance(pdfDoc, options);
@@ -498,22 +701,8 @@ export class SignatureHandler {
      * @throws {StructureError} - If signature structure is invalid
      */
     _calculateByteRange(pdfBytes) {
-        // Search for the ByteRange placeholder in the signature dictionary
-        // Pattern explanation:
-        // (?:^|\s) = Start of line or whitespace (non-capturing)
-        // \/ByteRange = Literal "/ByteRange"
-        // \s*\[ = Optional whitespace then opening bracket
-        // \s*0\s+ = Literal 0 with surrounding whitespace
-        // BYTERANGE_PLACEHOLDER = Placeholder values (four times, see _createSignatureDictionary)
-        // g flag = Global (find all matches, not just first)
-        // m flag = Multiline (^ and $ match line boundaries)
-        
         const pdfStr = pdfBytes.toString("latin1");
-        
-        // Enhanced pattern that requires proper PDF object formatting
-        // Looks for /ByteRange as a dictionary entry (preceded by / or whitespace)
-        // Use g flag to find all matches
-        const pattern = new RegExp(`(?:^|\\s)\\/ByteRange\\s*\\[\\s*0\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s*\\]`, "gm");
+        const pattern = new RegExp(`\\/ByteRange\\s*\\[\\s*0\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s*\\]`, "g");
         const matches = [...pdfStr.matchAll(pattern)];
         
         if (matches.length === 0) {
@@ -523,15 +712,10 @@ export class SignatureHandler {
             );
         }
         
-        // Use the last match (should be the most recently added signature)
-        // In incremental updates, signatures are appended, so the last one is newest
         const match = matches[matches.length - 1];
-        // Adjust offset if match includes leading whitespace
-        const byteRangeOffset = match.index + (match[0].startsWith("/") ? 0 : match[0].search(/\/ByteRange/));
+        const byteRangeOffset = match.index;
+        const byteRangeLength = match[0].length;
 
-        // Find /Contents <...> after the ByteRange
-        // Contents field immediately follows ByteRange in signature dictionary
-        // Format: /Contents <HEXSTRING>
         const contentsMarker = Buffer.from("/Contents <");
         const contentsOffset = pdfBytes.indexOf(contentsMarker, byteRangeOffset);
         if (contentsOffset === -1) {
@@ -541,9 +725,7 @@ export class SignatureHandler {
             );
         }
 
-        // Start of actual signature hex string (after /Contents <)
         const signatureOffset = contentsOffset + contentsMarker.length;
-        // End of hex string (> closes the hex string)
         const signatureEnd = pdfBytes.indexOf(Buffer.from(">"), signatureOffset);
         if (signatureEnd === -1) {
             throw new StructureError(
@@ -552,25 +734,22 @@ export class SignatureHandler {
             );
         }
         
-        // Length of hex string (will be filled with actual signature during signing)
         const signatureLength = signatureEnd - signatureOffset;
 
-        // Return calculated ByteRange and offset information
-        // byteRange format: [offset1, length1, offset2, length2]
-        // - offset1=0, length1=data before signature (end at signatureOffset - 1)
-        // - offset2=start after signature (signatureEnd + 1), length2=remaining bytes
         return {
             byteRange: [0, signatureOffset - 1, signatureEnd + 1, pdfBytes.length - (signatureEnd + 1)],
             signatureOffset,
             signatureLength,
+            placeholderOffset: byteRangeOffset,
+            placeholderLength: byteRangeLength
         };
     }
 
-    _applyByteRange(pdfBytes, byteRange) {
-        const placeholder = `/ByteRange [ 0 ${BYTERANGE_PLACEHOLDER} ${BYTERANGE_PLACEHOLDER} ${BYTERANGE_PLACEHOLDER} ]`;
-        const replacement = `/ByteRange [${byteRange.join(" ")}]`.padEnd(placeholder.length, " ");
+    _applyByteRange(pdfBytes, byteRangeInfo) {
+        const { byteRange, placeholderOffset, placeholderLength } = byteRangeInfo;
+        const replacement = `/ByteRange [${byteRange.join(" ")}]`.padEnd(placeholderLength, " ");
         const result = Buffer.from(pdfBytes);
-        result.write(replacement, pdfBytes.indexOf(Buffer.from(placeholder)), "latin1");
+        result.write(replacement, placeholderOffset, "latin1");
         return result;
     }
 
