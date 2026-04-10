@@ -1,7 +1,9 @@
 // src/providers/BaseProvider.js
 
+import * as asn1js from "asn1js";
 import { PdfSignerError, ValidationError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";
+import { CertificateUtils } from "../utils/CertificateUtils.js";
 
 /**
  * Abstract base class for all signing providers
@@ -80,6 +82,58 @@ export class BaseProvider {
             throw new ValidationError(
                 `Provider ${this.constructor.name} is not initialized. Call initialize() first.`,
             );
+        }
+    }
+
+    /**
+     * Validate that the signing certificate is suitable for PDF signing.
+     * Checks:
+     * 1. Certificate is not a CA (end-entity only)
+     * 2. Key Usage allows digital signatures
+     * 
+     * @param {pkijs.Certificate} cert - The certificate to validate
+     * @throws {ValidationError} If certificate is invalid for signing
+     */
+    validateSigningCertificate(cert) {
+        if (CertificateUtils.isCA(cert)) {
+            throw new ValidationError(
+                "The leaf certificate is marked as a CA certificate. " +
+                "PDF signing requires an end-entity certificate.",
+            );
+        }
+
+        const ext = cert.extensions?.find(e => e.extnID === "2.5.29.15");
+        if (ext) {
+            try {
+                const kuAsn1 = asn1js.fromBER(ext.extnValue.valueBlock.valueHex);
+                if (kuAsn1.offset === -1) return;
+                
+                const ku = kuAsn1.result;
+                if (ku.valueBlock && ku.valueBlock.valueHex && ku.valueBlock.valueHex.byteLength > 0) {
+                    const bits = new Uint8Array(ku.valueBlock.valueHex)[0];
+                    if (!(bits & 0x80) && !(bits & 0x40)) {
+                        throw new ValidationError(
+                            "The certificate key usage does not allow digital signatures. " +
+                            "Expected digitalSignature or nonRepudiation/contentCommitment.",
+                        );
+                    }
+                }
+            } catch (e) {
+                if (e instanceof ValidationError) throw e;
+            }
+        }
+    }
+
+    /**
+     * Clear sensitive configuration data after initialization
+     */
+    clearSensitiveData() {
+        if (this.config) {
+            this.config.keyPassphrase = "";
+            this.config.keyPem = null;
+            this.config.certPem = null;
+            this.config.password = null;
+            this.config.p12Buffer = null;
         }
     }
 }

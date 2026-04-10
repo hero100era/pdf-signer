@@ -21,7 +21,15 @@ import {
 setupPkijs();
 
 export class PdfSigner {
-    constructor(options = {}) {
+    /**
+     * @param {Object} options - Signer configuration options
+     * @param {Object} deps - Optional dependency injection for testing/customization
+     * @param {SignatureHandler} deps.signatureHandler - Custom signature handler
+     * @param {AdvancedCMSBuilder} deps.cmsBuilder - Custom CMS builder
+     * @param {TimestampProvider} deps.timestampProvider - Custom timestamp provider
+     * @param {OCSPChecker} deps.ocspChecker - Custom OCSP checker
+     */
+    constructor(options = {}, deps = {}) {
         const includeTimestamp = options.includeTimestamp ?? !!(options.tsaUrl || process.env.TSA_URL);
         const verifyChain = options.verifyChain !== undefined ? options.verifyChain : true;
 
@@ -39,14 +47,16 @@ export class PdfSigner {
         };
 
         assertSupportedSignatureAlgorithm(this.options.algorithm);
-        this.signatureHandler = new SignatureHandler({
+        
+        // Dependency injection - use provided deps or create defaults
+        this.signatureHandler = deps.signatureHandler || new SignatureHandler({
             signaturePlaceholderSize: this.options.signaturePlaceholderSize,
             logger: this.logger,
         });
-        this.cmsBuilder = new AdvancedCMSBuilder();
+        this.cmsBuilder = deps.cmsBuilder || new AdvancedCMSBuilder();
 
         if (this.options.includeTimestamp && this.options.tsaUrl) {
-            this.timestampProvider = new TimestampProvider({
+            this.timestampProvider = deps.timestampProvider || new TimestampProvider({
                 url: this.options.tsaUrl,
                 username: this.options.tsaUsername,
                 password: this.options.tsaPassword,
@@ -55,7 +65,7 @@ export class PdfSigner {
         }
 
         if (this.options.includeLTV) {
-            this.ocspChecker = new OCSPChecker({ logger: this.logger });
+            this.ocspChecker = deps.ocspChecker || new OCSPChecker({ logger: this.logger });
         }
     }
 

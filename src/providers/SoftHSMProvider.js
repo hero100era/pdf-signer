@@ -2,11 +2,9 @@
 import { createRequire } from "module";
 import { BaseProvider } from "./BaseProvider.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
-import { defaultLogger } from "../utils/Logger.js";
 import { ProviderError } from "../utils/Errors.js";
 import {
     assertSupportedSignatureAlgorithm,
-    getSignatureScheme,
 } from "../core/algorithms.js";
 
 const require = createRequire(import.meta.url);
@@ -143,15 +141,14 @@ export class SoftHSMProvider extends BaseProvider {
 
     async _loadCertificate(Pkcs11js) {
         if (this.config.certPath) {
-            // Load from file
             const { readFile } = await import("fs/promises");
             const certPem = await readFile(this.config.certPath, "utf8");
             const cert = CertificateUtils.fromPem(certPem);
+            this.validateSigningCertificate(cert);
             this.setCertificates(certPem, [certPem]);
             return;
         }
 
-        // Try to load from HSM
         const certLabel = Buffer.from(
             this.config.certLabel || this.config.keyLabel || "signing-cert",
         );
@@ -160,7 +157,7 @@ export class SoftHSMProvider extends BaseProvider {
         classBuf.writeUInt32LE(Pkcs11js.CKO_CERTIFICATE, 0);
 
         this.pkcs11.C_FindObjectsInit(this.session, [
-            { type: Pkcs11js.CKA_CLASS, value: classBuf }, // CKO_CERTIFICATE
+            { type: Pkcs11js.CKA_CLASS, value: classBuf },
             { type: Pkcs11js.CKA_LABEL, value: certLabel },
         ]);
 
@@ -183,6 +180,7 @@ export class SoftHSMProvider extends BaseProvider {
         }
 
         const sortedChain = CertificateUtils.sortChain(hsmCerts);
+        this.validateSigningCertificate(sortedChain[0]);
         this.setCertificates(
             CertificateUtils.toPem(sortedChain[0]),
             sortedChain.map(c => CertificateUtils.toPem(c))

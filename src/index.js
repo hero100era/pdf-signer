@@ -4,6 +4,15 @@ export { SignatureHandler } from "./core/SignatureHandler.js";
 export { AdvancedCMSBuilder } from "./core/AdvancedCMSBuilder.js";
 export * from "./core/constants.js";
 
+// Config Schema
+export { 
+    ProviderType, 
+    ProviderConfigSchema,
+    validateProviderConfig,
+    normalizeProviderConfig,
+    createProviderConfig,
+} from "./core/ProviderConfigSchema.js";
+
 // Providers
 export { BaseProvider } from "./providers/BaseProvider.js";
 export { P12Provider } from "./providers/P12Provider.js";
@@ -20,39 +29,41 @@ export { OCSPChecker } from "./utils/OCSPChecker.js";
 
 /**
  * Factory - lazily imports provider to avoid loading unused dependencies
- * @param {'p12'|'softhsm'|'aws-kms'|'cloud-kms'|'azure-kv'} type
+ * @param {'pem'|'p12'|'softhsm'|'aws-kms'|'cloud-kms'|'azure-kv'} type
  * @param {object} config
  * @returns {Promise<BaseProvider>}
  */
-export async function createProvider(type, config) {
+export async function createProvider(type, config = {}) {
+    const normalizedConfig = createProviderConfig(type, config);
+    
     const factories = {
-        p12: async () => {
-            const { P12Provider } = await import("./providers/P12Provider.js");
-            return new P12Provider(config);
-        },
         pem: async () => {
             const { PemProvider } = await import("./providers/PemProvider.js");
-            return new PemProvider(config);
+            return new PemProvider(normalizedConfig);
+        },
+        p12: async () => {
+            const { P12Provider } = await import("./providers/P12Provider.js");
+            return new P12Provider(normalizedConfig);
         },
         softhsm: async () => {
             const { SoftHSMProvider } =
                 await import("./providers/SoftHSMProvider.js");
-            return new SoftHSMProvider(config);
+            return new SoftHSMProvider(normalizedConfig);
         },
         "aws-kms": async () => {
             const { AWSKMSProvider } =
                 await import("./providers/AWSKMSProvider.js");
-            return new AWSKMSProvider(config);
+            return new AWSKMSProvider(normalizedConfig);
         },
         "cloud-kms": async () => {
             const { CloudKMSProvider } =
                 await import("./providers/CloudKMSProvider.js");
-            return new CloudKMSProvider(config);
+            return new CloudKMSProvider(normalizedConfig);
         },
         "azure-kv": async () => {
             const { AzureKeyVaultProvider } =
                 await import("./providers/AzureKeyVaultProvider.js");
-            return new AzureKeyVaultProvider(config);
+            return new AzureKeyVaultProvider(normalizedConfig);
         },
     };
 
