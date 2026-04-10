@@ -11,6 +11,7 @@ import {
 } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { StructureError } from "../utils/Errors.js";
+import { BYTERANGE_PLACEHOLDER, SIGNATURE_PLACEHOLDER_SIZE_DEFAULT } from "./constants.js";
 
 /**
  * Handles PDF form creation and signature field management
@@ -19,6 +20,7 @@ import { StructureError } from "../utils/Errors.js";
 export class PdfFormHandler {
     constructor(options = {}) {
         this.logger = options.logger || defaultLogger;
+        this.placeholderSize = options.signaturePlaceholderSize || SIGNATURE_PLACEHOLDER_SIZE_DEFAULT;
     }
 
     /**
@@ -73,8 +75,8 @@ export class PdfFormHandler {
     /**
      * Create signature dictionary
      */
-    createSignatureDictionary(pdfDoc, options, BYTERANGE_PLACEHOLDER, SIGNATURE_PLACEHOLDER_SIZE_DEFAULT) {
-        const placeholder = Buffer.alloc(SIGNATURE_PLACEHOLDER_SIZE_DEFAULT / 2, 0);
+    createSignatureDictionary(pdfDoc, options) {
+        const placeholder = Buffer.alloc(this.placeholderSize / 2, 0);
         const sigDict = pdfDoc.context.obj({
             Type: PDFName.of("Sig"),
             Filter: PDFName.of("Adobe.PPKLite"),
@@ -85,7 +87,7 @@ export class PdfFormHandler {
                 PDFNumber.of(BYTERANGE_PLACEHOLDER),
                 PDFNumber.of(BYTERANGE_PLACEHOLDER),
             ]),
-            Contents: PDFString.of(placeholder.toString("hex")),
+            Contents: PDFHexString.of(placeholder.toString("hex")),
             M: PDFString.of(this._formatPDFDate(options.signingTime || new Date())),
         });
 
