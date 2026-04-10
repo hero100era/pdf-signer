@@ -17,23 +17,7 @@ import {
 export class AWSKMSProvider extends BaseProvider {
     constructor(config) {
         super(config);
-        /**
-         * config = {
-         *   region: string,
-         *   keyId: string,            // KMS Key ID or ARN
-         *   certificatePem: string,   // Signing certificate PEM
-         *   certificateChainPems: string[],
-         *   credentials: {            // Optional, uses default chain if not provided
-         *     accessKeyId: string,
-         *     secretAccessKey: string,
-         *     sessionToken: string,
-         *   }
-         * }
-         */
-        this.logger = config.logger || defaultLogger;
         this.kmsClient = null;
-        this.certificate = null;
-        this.certificateChain = [];
     }
 
     async initialize() {
@@ -52,34 +36,21 @@ export class AWSKMSProvider extends BaseProvider {
                 throw new ProviderError("KMS key is not configured for signing", "AWSKMSProvider");
             }
 
-            // Load certificate
+            // Load certificates
             if (!this.config.certificatePem) {
                 throw new ValidationError("AWSKMSProvider requires certificatePem");
             }
 
-            this.certificate = forge.pki.certificateFromPem(
+            this.setCertificates(
                 this.config.certificatePem,
+                this.config.certificateChainPems || [this.config.certificatePem]
             );
-
-            if (this.config.certificateChainPems) {
-                this.certificateChain = this.config.certificateChainPems.map(
-                    (pem) => forge.pki.certificateFromPem(pem),
-                );
-            } else {
-                this.certificateChain = [this.certificate];
-            }
 
             this.initialized = true;
             this.logger.info("AWSKMSProvider initialized successfully");
         } catch (error) {
-            if (error instanceof ValidationError || error instanceof ProviderError) {
-                throw error;
-            }
-            throw new ProviderError(
-                `AWSKMSProvider initialization failed: ${error.message}`,
-                "AWSKMSProvider",
-                error,
-            );
+            if (error instanceof ValidationError || error instanceof ProviderError) throw error;
+            throw new ProviderError(`AWSKMSProvider initialization failed: ${error.message}`, "AWSKMSProvider", error);
         }
     }
 
@@ -107,18 +78,6 @@ export class AWSKMSProvider extends BaseProvider {
         } catch (error) {
             throw new ProviderError(`AWS KMS signing failed: ${error.message}`, "AWSKMSProvider", error);
         }
-    }
-
-    async getCertificate() {
-        this.ensureInitialized();
-        return forge.pki.certificateToPem(this.certificate);
-    }
-
-    async getCertificateChain() {
-        this.ensureInitialized();
-        return this.certificateChain.map((cert) =>
-            forge.pki.certificateToPem(cert),
-        );
     }
 
     async destroy() {

@@ -125,24 +125,25 @@ export class PdfSigner {
 
     async _fetchLTVData(certChainPems) {
         const forgeChain = certChainPems.map(pem => forge.pki.certificateFromPem(pem));
-        const ocsps = [];
-        const certs = [];
-
-        for (let i = 0; i < forgeChain.length; i++) {
+        const certs = forgeChain.map(cert => Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), "binary"));
+        
+        // Parallelize OCSP requests
+        const ocspPromises = [];
+        for (let i = 0; i < forgeChain.length - 1; i++) {
             const cert = forgeChain[i];
-            const issuer = forgeChain[i + 1] || cert;
-
-            if (i < forgeChain.length - 1) {
-                try {
-                    const ocspRes = await this.ocspChecker.check(cert, issuer);
-                    if (ocspRes?.responseBytes) ocsps.push(ocspRes.responseBytes);
-                } catch (e) {
-                    this.logger.warn(`OCSP failed for cert ${i}: ${e.message}`);
-                }
-            }
-
-            certs.push(Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), "binary"));
+            const issuer = forgeChain[i + 1];
+            ocspPromises.push(
+                this.ocspChecker.check(cert, issuer)
+                    .then(res => res?.responseBytes)
+                    .catch(e => {
+                        this.logger.warn(`OCSP failed for cert ${i}: ${e.message}`);
+                        return null;
+                    })
+            );
         }
+
+        const ocspResults = await Promise.all(ocspPromises);
+        const ocsps = ocspResults.filter(Boolean);
 
         return { certs, ocsps };
     }

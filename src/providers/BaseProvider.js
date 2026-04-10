@@ -1,13 +1,13 @@
 // src/providers/BaseProvider.js
 
 import { PdfSignerError, ValidationError } from "../utils/Errors.js";
+import { defaultLogger } from "../utils/Logger.js";
 
 /**
  * Abstract base class for all signing providers
- * All providers must implement these methods
  */
 export class BaseProvider {
-    constructor(config) {
+    constructor(config = {}) {
         if (new.target === BaseProvider) {
             throw new PdfSignerError(
                 "BaseProvider is abstract and cannot be instantiated directly",
@@ -15,12 +15,16 @@ export class BaseProvider {
             );
         }
         this.config = config;
+        this.logger = config.logger || defaultLogger;
         this.initialized = false;
+        
+        // Shared state
+        this.certificatePem = null;
+        this.certificateChainPems = [];
     }
 
     /**
-     * Initialize the provider (connect to HSM, load keys, etc.)
-     * @returns {Promise<void>}
+     * Initialize the provider
      */
     async initialize() {
         throw new PdfSignerError("initialize() must be implemented by subclass", "NOT_IMPLEMENTED");
@@ -28,53 +32,49 @@ export class BaseProvider {
 
     /**
      * Sign data using the provider's private key
-     * @param {Buffer} dataToSign - The hash/data to sign
-     * @param {string} algorithm - Signing algorithm (e.g., 'SHA256withRSA')
-     * @returns {Promise<Buffer>} - The signature bytes
      */
     async sign(dataToSign, algorithm) {
         throw new PdfSignerError("sign() must be implemented by subclass", "NOT_IMPLEMENTED");
     }
 
     /**
-     * Get the signing certificate chain
-     * @returns {Promise<string[]>} - Array of PEM certificates (leaf first)
+     * Get the signing certificate chain as PEM array
      */
     async getCertificateChain() {
-        throw new PdfSignerError(
-            "getCertificateChain() must be implemented by subclass",
-            "NOT_IMPLEMENTED",
-        );
+        this.ensureInitialized();
+        return this.certificateChainPems;
     }
 
     /**
-     * Get the signing certificate
-     * @returns {Promise<string>} - PEM certificate
+     * Get the leaf signing certificate as PEM
      */
     async getCertificate() {
-        throw new PdfSignerError("getCertificate() must be implemented by subclass", "NOT_IMPLEMENTED");
+        this.ensureInitialized();
+        return this.certificatePem || this.certificateChainPems[0];
     }
 
     /**
-     * Cleanup resources (close connections, sessions, etc.)
-     * @returns {Promise<void>}
+     * Set the certificate chain and perform basic validation
+     */
+    setCertificates(leafPem, chainPems = []) {
+        if (!leafPem) throw new ValidationError("Leaf certificate PEM is required");
+        this.certificatePem = leafPem;
+        this.certificateChainPems = chainPems.length > 0 ? chainPems : [leafPem];
+    }
+
+    /**
+     * Cleanup resources
      */
     async destroy() {
-        // Optional cleanup - override if needed
         this.initialized = false;
+        this.certificatePem = null;
+        this.certificateChainPems = [];
     }
 
-    /**
-     * Check if provider is ready
-     * @returns {boolean}
-     */
     isReady() {
         return this.initialized;
     }
 
-    /**
-     * Validate provider is initialized before operations
-     */
     ensureInitialized() {
         if (!this.initialized) {
             throw new ValidationError(

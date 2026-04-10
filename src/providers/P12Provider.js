@@ -26,83 +26,46 @@ import {
 export class P12Provider extends BaseProvider {
     constructor(config) {
         super(config);
-        /**
-         * config = {
-         *   p12Path: string,       // Path to .p12/.pfx file
-         *   p12Buffer: Buffer,     // OR Buffer of p12 data
-         *   password: string,      // P12 password
-         * }
-         */
-        this.logger = config.logger || defaultLogger;
         this.privateKey = null;
-        this.certificate = null;
-        this.certificateChain = [];
     }
 
     async initialize() {
         try {
-            let p12Buffer;
+            const p12Buffer = this.config.p12Buffer || 
+                              (this.config.p12Path ? await readFile(this.config.p12Path) : null);
 
-            if (this.config.p12Buffer) {
-                p12Buffer = this.config.p12Buffer;
-            } else if (this.config.p12Path) {
-                p12Buffer = await readFile(this.config.p12Path);
-            } else {
-                throw new ValidationError(
-                    "P12Provider requires either p12Path or p12Buffer",
-                );
+            if (!p12Buffer) {
+                throw new ValidationError("P12Provider requires either p12Path or p12Buffer");
             }
 
-            const p12Der = forge.util.createBuffer(
-                p12Buffer.toString("binary"),
-            );
+            const p12Der = forge.util.createBuffer(p12Buffer.toString("binary"));
             const p12Asn1 = forge.asn1.fromDer(p12Der);
-            const p12 = forge.pkcs12.pkcs12FromAsn1(
-                p12Asn1,
-                this.config.password || "",
-            );
+            const p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, this.config.password || "");
 
             // Extract private key
-            const keyBags = p12.getBags({
-                bagType: forge.pki.oids.pkcs8ShroudedKeyBag,
-            });
-            const keyBag = keyBags[forge.pki.oids.pkcs8ShroudedKeyBag]?.[0];
-
-            if (!keyBag) {
-                throw new ProviderError("No private key found in P12 file", "P12Provider");
-            }
+            const keyBag = p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag]?.[0];
+            if (!keyBag) throw new ProviderError("No private key found in P12 file", "P12Provider");
             this.privateKey = keyBag.key;
 
-            // Extract certificates
-            const certBags = p12.getBags({ bagType: forge.pki.oids.certBag });
-            const certs = certBags[forge.pki.oids.certBag] || [];
+            // Extract and sort certificates
+            const certs = (p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || []).map(b => b.cert);
+            if (certs.length === 0) throw new ProviderError("No certificates found in P12 file", "P12Provider");
 
-            if (certs.length === 0) {
-                throw new ProviderError("No certificates found in P12 file", "P12Provider");
-            }
+            const sortedChain = CertificateUtils.sortChain(certs);
+            this._validateSigningCertificate(sortedChain[0]);
 
-            // Sort: leaf certificate first, then intermediates, then root
-            this.certificateChain = CertificateUtils.sortChain(
-                certs.map((bag) => bag.cert),
+            // Set Pems in BaseProvider
+            this.setCertificates(
+                forge.pki.certificateToPem(sortedChain[0]),
+                sortedChain.map(c => forge.pki.certificateToPem(c))
             );
-            this.certificate = this.certificateChain[0];
-            this._validateSigningCertificate(this.certificate);
 
             this._clearSensitiveData();
-
             this.initialized = true;
-            this.logger.info(
-                `P12Provider initialized with cert: ${this.certificate.subject.getField("CN")?.value}`,
-            );
+            this.logger.info(`P12Provider initialized with cert: ${CertificateUtils.getSubjectCN(sortedChain[0])}`);
         } catch (error) {
-            if (error instanceof ValidationError || error instanceof ProviderError) {
-                throw error;
-            }
-            throw new ProviderError(
-                `P12Provider initialization failed: ${error.message}`,
-                "P12Provider",
-                error,
-            );
+            if (error instanceof ValidationError || error instanceof ProviderError) throw error;
+            throw new ProviderError(`P12Provider initialization failed: ${error.message}`, "P12Provider", error);
         }
     }
 
@@ -111,34 +74,16 @@ export class P12Provider extends BaseProvider {
         assertSupportedSignatureAlgorithm(algorithm);
 
         try {
-            const hashAlgorithm = getNodeHashName(algorithm);
-            const md = forge.md[hashAlgorithm].create();
+            const md = forge.md[getNodeHashName(algorithm)].create();
             md.update(dataToSign.toString("binary"));
-
-            const signature = this.privateKey.sign(md);
-            return Buffer.from(signature, "binary");
+            return Buffer.from(this.privateKey.sign(md), "binary");
         } catch (error) {
             throw new CryptoError(`P12 signing failed: ${error.message}`, "sign", error);
         }
     }
 
-    async getCertificate() {
-        this.ensureInitialized();
-        return forge.pki.certificateToPem(this.certificate);
-    }
-
-    async getCertificateChain() {
-        this.ensureInitialized();
-        return this.certificateChain.map((cert) =>
-            forge.pki.certificateToPem(cert),
-        );
-    }
-
     async destroy() {
-        // Clear sensitive data from memory
         this.privateKey = null;
-        this.certificate = null;
-        this.certificateChain = [];
         this._clearSensitiveData();
         await super.destroy();
     }
