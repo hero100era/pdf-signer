@@ -6,7 +6,8 @@ A powerful and flexible Node.js library for digitally signing and verifying PDF 
 
 - **Standard Compliance**: Implements CMS detached signatures for PDF signing.
 - **Multiple Signature Providers**:
-  - **P12**: Sign using local `.p12` or `.pfx` certificates.
+  - **PEM**: Sign using PEM-formatted certificates and private keys (recommended).
+  - **P12**: Sign using local `.p12` or `.pfx` certificates (legacy).
   - **SoftHSM/PKCS#11**: Sign using hardware or software HSMs.
   - **AWS KMS**: Use AWS Key Management Service for secure signing.
   - **Google Cloud KMS**: Use GCP Cloud KMS for signing.
@@ -22,6 +23,48 @@ npm install @pdf-signer/core
 ```
 
 ## Quick Start
+
+### Sign with a PEM Certificate (Recommended)
+
+```javascript
+import { readFile, writeFile } from "fs/promises";
+import { PdfSigner, PemProvider } from "@pdf-signer/core";
+
+async function main() {
+    // 1. Initialize the provider
+    const provider = new PemProvider({
+        certPath: "./path/to/certificate.pem",
+        keyPath: "./path/to/private-key.pem",
+    });
+    await provider.initialize();
+
+    // 2. Configure the signer
+    const signer = new PdfSigner({
+        algorithm: "SHA256withRSA",
+        includeTimestamp: false,
+    });
+
+    // 3. Read PDF
+    const pdfBuffer = await readFile("./document.pdf");
+
+    // 4. Sign PDF
+    const signedPdf = await signer.sign(pdfBuffer, provider, {
+        reason: "Contract Approval",
+        location: "Singapore",
+        pageIndex: 0,
+        rect: [50, 50, 250, 150], // [x1, y1, x2, y2]
+    });
+
+    // 5. Save results
+    await writeFile("./document-signed.pdf", signedPdf);
+    console.log("PDF signed successfully!");
+
+    // Cleanup
+    await provider.destroy();
+}
+
+main().catch(console.error);
+```
 
 ### Sign with a P12 Certificate
 
@@ -100,6 +143,42 @@ await provider.initialize();
 ```
 
 ## API Reference
+
+### Signature Providers
+
+#### `PemProvider(config)` (Recommended)
+
+Creates a provider for PEM-formatted certificates and private keys.
+
+- **`config`**:
+  - `certPath` (string): Path to the certificate PEM file. Alternatively, use `certPem` for a PEM string.
+  - `keyPath` (string): Path to the private key PEM file. Alternatively, use `keyPem` for a PEM string.
+  - `chainPath` (string): Optional path to a PEM file containing the certificate chain.
+  - `keyPassphrase` (string): Optional passphrase for encrypted private keys.
+
+```javascript
+const provider = new PemProvider({
+    certPath: "./certs/certificate.pem",
+    keyPath: "./certs/private-key.pem",
+});
+await provider.initialize();
+```
+
+#### `P12Provider(config)` (Legacy)
+
+Creates a provider for PKCS#12 (.p12/.pfx) certificates.
+
+- **`config`**:
+  - `p12Path` (string): Path to the P12 file. Alternatively, use `p12Buffer` for a Buffer.
+  - `password` (string): Password to decrypt the P12 file.
+
+```javascript
+const provider = new P12Provider({
+    p12Path: "./certs/certificate.p12",
+    password: "your-password",
+});
+await provider.initialize();
+```
 
 ### `PdfSigner(options)`
 

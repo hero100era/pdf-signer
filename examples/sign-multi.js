@@ -1,6 +1,6 @@
 // examples/sign-multi.js
 import { readFile, writeFile, mkdir } from "fs/promises";
-import { PdfSigner, P12Provider } from "../src/index.js";
+import { PdfSigner, PemProvider } from "../src/index.js";
 import path from "path";
 
 /**
@@ -14,15 +14,15 @@ async function runMultiSignatureExample() {
     await mkdir(OUTPUT_DIR, { recursive: true });
 
     // 1. Setup providers for two different signers
-    // In a real scenario, these would be different certificates/keys
-    const provider1 = new P12Provider({
-        p12Path: "./certs/test.p12", // Ensure this exists or use a mock for testing
-        password: process.env.P12_PASSWORD || "test123",
+    // Using PEM-based certificates (recommended approach)
+    const provider1 = new PemProvider({
+        certPath: "./certs/cert.pem",
+        keyPath: "./certs/key.pem",
     });
 
-    const provider2 = new P12Provider({
-        p12Path: "./certs/test.p12", // Assumes a second test cert exists
-        password: process.env.P12_PASSWORD_SECOND || "test123",
+    const provider2 = new PemProvider({
+        certPath: "./certs/test-signer-2.cert.pem",
+        keyPath: "./certs/test-signer-2.key.pem",
     });
 
     try {
@@ -97,7 +97,7 @@ async function runMultiSignatureExample() {
                 "\n💡 Note: This example requires test certificates in the ./certs directory.",
             );
             console.log(
-                "   You can create them using the test suite or forge.",
+                "   Certificates are created during test setup.",
             );
         }
     } finally {

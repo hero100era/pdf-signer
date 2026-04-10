@@ -7,6 +7,7 @@ export * from "./core/constants.js";
 // Providers
 export { BaseProvider } from "./providers/BaseProvider.js";
 export { P12Provider } from "./providers/P12Provider.js";
+export { PemProvider } from "./providers/PemProvider.js";
 export { SoftHSMProvider } from "./providers/SoftHSMProvider.js";
 export { CloudKMSProvider } from "./providers/CloudKMSProvider.js";
 export { AWSKMSProvider } from "./providers/AWSKMSProvider.js";
@@ -28,6 +29,10 @@ export async function createProvider(type, config) {
         p12: async () => {
             const { P12Provider } = await import("./providers/P12Provider.js");
             return new P12Provider(config);
+        },
+        pem: async () => {
+            const { PemProvider } = await import("./providers/PemProvider.js");
+            return new PemProvider(config);
         },
         softhsm: async () => {
             const { SoftHSMProvider } =

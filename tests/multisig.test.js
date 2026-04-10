@@ -1,39 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { PdfSigner, P12Provider } from "../src/index.js";
+import { PdfSigner, PemProvider } from "../src/index.js";
 import { PDFDocument } from "pdf-lib";
-import forge from "node-forge";
-
-function createTestP12(password) {
-    const keyPair = forge.pki.rsa.generateKeyPair(2048);
-    const cert = forge.pki.createCertificate();
-    cert.publicKey = keyPair.publicKey;
-    cert.privateKey = keyPair.privateKey;
-    cert.serialNumber = "01";
-    cert.validity.notBefore = new Date();
-    cert.validity.notAfter = new Date();
-    cert.validity.notAfter.setFullYear(cert.validity.notAfter.getFullYear() + 1);
-    const attrs = [
-        { name: "commonName", value: "Test Signer" },
-        { name: "organizationName", value: "Test Org" },
-        { shortName: "C", value: "US" },
-    ];
-    cert.setSubject(attrs);
-    cert.setIssuer(attrs);
-    cert.setExtensions([
-        { name: "basicConstraints", cA: false },
-        {
-            name: "keyUsage",
-            keyCertSign: false,
-            digitalSignature: true,
-            nonRepudiation: true,
-        },
-    ]);
-    cert.sign(keyPair.privateKey, forge.md.sha256.create());
-
-    const p12Asn1 = forge.pkcs12.toPkcs12Asn1(keyPair.privateKey, [cert], password);
-    const p12Der = forge.asn1.toDer(p12Asn1).getBytes();
-    return Buffer.from(p12Der, "binary");
-}
 
 async function createTestPdf() {
     const pdfDoc = await PDFDocument.create();
@@ -49,15 +16,15 @@ describe("Multi-Signature Documents", () => {
     let testPdfBuffer;
 
     beforeAll(async () => {
-        provider1 = new P12Provider({
-            p12Buffer: createTestP12("test123"),
-            password: "test123",
+        provider1 = new PemProvider({
+            certPath: "./certs/cert.pem",
+            keyPath: "./certs/key.pem",
         });
         await provider1.initialize();
 
-        provider2 = new P12Provider({
-            p12Buffer: createTestP12("test456"),
-            password: "test456",
+        provider2 = new PemProvider({
+            certPath: "./certs/test-signer-2.cert.pem",
+            keyPath: "./certs/test-signer-2.key.pem",
         });
         await provider2.initialize();
 

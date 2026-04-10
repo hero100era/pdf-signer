@@ -1,10 +1,9 @@
 // tests/pdf-signer.test.js
 import { describe, it, expect, beforeAll, afterAll, vi, beforeEach } from "vitest";
-import forge from "node-forge";
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import { PDFDocument } from "pdf-lib";
-import { PdfSigner, P12Provider } from "../src/index.js";
+import { PdfSigner, PemProvider } from "../src/index.js";
 import { OCSPChecker } from "../src/utils/OCSPChecker.js";
 import crypto from "crypto";
 
@@ -33,21 +32,6 @@ async function createTestPdf() {
     return Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
 }
 
-function createTestP12(password) {
-    const keys = forge.pki.rsa.generateKeyPair(2048);
-    const cert = forge.pki.createCertificate();
-    cert.publicKey = keys.publicKey;
-    cert.serialNumber = "01";
-    cert.validity.notBefore = new Date("2026-01-01T00:00:00Z");
-    cert.validity.notAfter = new Date("2030-01-01T00:00:00Z");
-    cert.setSubject([{ name: "commonName", value: "PDF Signer Test" }]);
-    cert.setIssuer(cert.subject.attributes);
-    cert.sign(keys.privateKey, forge.md.sha256.create());
-
-    const p12Asn1 = forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cert], password);
-    return Buffer.from(forge.asn1.toDer(p12Asn1).getBytes(), "binary");
-}
-
 async function buildPkijsOcspResponse(cert, issuerCert, statusTag) {
     const ocspResp = new pkijs.OCSPResponse();
     ocspResp.responseStatus = new asn1js.Enumerated({ value: 0 });
@@ -66,7 +50,7 @@ describe("PdfSigner", () => {
     let pdfBuffer;
 
     beforeAll(async () => {
-        provider = new P12Provider({ p12Buffer: createTestP12("test123"), password: "test123" });
+        provider = new PemProvider({ certPath: "./certs/cert.pem", keyPath: "./certs/key.pem" });
         await provider.initialize();
         signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
         pdfBuffer = await createTestPdf();
