@@ -1,4 +1,3 @@
-import forge from "node-forge";
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import { PDFDocument, PDFName, PDFArray } from "pdf-lib";
@@ -9,6 +8,7 @@ import { OCSPChecker } from "../utils/OCSPChecker.js";
 import { Logger, defaultLogger } from "../utils/Logger.js";
 import { ValidationError, CryptoError, StructureError } from "../utils/Errors.js";
 import { setupPkijs } from "../utils/pkijs-setup.js";
+import { CertificateUtils } from "../utils/CertificateUtils.js";
 import {
     assertSupportedSignatureAlgorithm,
     getHashAlgorithm,
@@ -67,8 +67,8 @@ export class PdfSigner {
         provider.ensureInitialized();
 
         const certChainPems = await provider.getCertificateChain();
-        const leafCert = forge.pki.certificateFromPem(certChainPems[0]);
-        const signerName = leafCert.subject.getField("CN")?.value || "Unknown";
+        const leafCert = CertificateUtils.fromPem(certChainPems[0]);
+        const signerName = CertificateUtils.getSubjectCN(leafCert);
         const signingTime = signatureMetadata.signingTime || new Date();
 
         let ltvData = null;
@@ -93,7 +93,7 @@ export class PdfSigner {
             contentBuffer: bytesToSign,
             hashAlgorithm,
             signingTime,
-            signerCert: this.cmsBuilder.certToPkijs(certChainPems[0]),
+            signerCert: leafCert,
         });
 
         this.logger.info("[PdfSigner] Signing...");
@@ -124,14 +124,14 @@ export class PdfSigner {
     }
 
     async _fetchLTVData(certChainPems) {
-        const forgeChain = certChainPems.map(pem => forge.pki.certificateFromPem(pem));
-        const certs = forgeChain.map(cert => Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), "binary"));
+        const pkijsChain = certChainPems.map(pem => CertificateUtils.fromPem(pem));
+        const certs = pkijsChain.map(cert => CertificateUtils.toDer(cert));
         
         // Parallelize OCSP requests
         const ocspPromises = [];
-        for (let i = 0; i < forgeChain.length - 1; i++) {
-            const cert = forgeChain[i];
-            const issuer = forgeChain[i + 1];
+        for (let i = 0; i < pkijsChain.length - 1; i++) {
+            const cert = pkijsChain[i];
+            const issuer = pkijsChain[i + 1];
             ocspPromises.push(
                 this.ocspChecker.check(cert, issuer)
                     .then(res => res?.responseBytes)

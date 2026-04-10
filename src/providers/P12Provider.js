@@ -14,6 +14,7 @@
 
 import forge from "node-forge";
 import { readFile } from "fs/promises";
+import * as asn1js from "asn1js";
 import { BaseProvider } from "./BaseProvider.js";
 import { ProviderError, ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
@@ -48,7 +49,11 @@ export class P12Provider extends BaseProvider {
             this.privateKey = keyBag.key;
 
             // Extract and sort certificates
-            const certs = (p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || []).map(b => b.cert);
+            const certs = (p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || []).map(b => {
+                const der = forge.asn1.toDer(forge.pki.certificateToAsn1(b.cert)).getBytes();
+                return CertificateUtils.fromDer(Buffer.from(der, "binary"));
+            });
+            
             if (certs.length === 0) throw new ProviderError("No certificates found in P12 file", "P12Provider");
 
             const sortedChain = CertificateUtils.sortChain(certs);
@@ -56,8 +61,8 @@ export class P12Provider extends BaseProvider {
 
             // Set Pems in BaseProvider
             this.setCertificates(
-                forge.pki.certificateToPem(sortedChain[0]),
-                sortedChain.map(c => forge.pki.certificateToPem(c))
+                CertificateUtils.toPem(sortedChain[0]),
+                sortedChain.map(c => CertificateUtils.toPem(c))
             );
 
             this._clearSensitiveData();
@@ -96,25 +101,35 @@ export class P12Provider extends BaseProvider {
     }
 
     _validateSigningCertificate(cert) {
-        const basicConstraints = cert.getExtension("basicConstraints");
-        if (basicConstraints?.cA) {
+        if (CertificateUtils.isCA(cert)) {
             throw new ValidationError(
                 "The leaf certificate is marked as a CA certificate. " +
                 "PDF signing requires an end-entity certificate.",
             );
         }
 
-        const keyUsage = cert.getExtension("keyUsage");
-        if (
-            keyUsage &&
-            !keyUsage.digitalSignature &&
-            !keyUsage.nonRepudiation &&
-            !keyUsage.contentCommitment
-        ) {
-            throw new ValidationError(
-                "The certificate key usage does not allow digital signatures. " +
-                "Expected digitalSignature or nonRepudiation/contentCommitment.",
-            );
+        const ext = cert.extensions?.find(e => e.extnID === "2.5.29.15"); // Key Usage
+        if (ext) {
+            try {
+                const kuAsn1 = asn1js.fromBER(ext.extnValue.valueBlock.valueHex);
+                if (kuAsn1.offset === -1) return; // Parsing failed
+                
+                const ku = kuAsn1.result;
+                // ku should be a BitString. In BitString, valueHex is the data.
+                // We need to check if digitalSignature (bit 0) or nonRepudiation (bit 1) is set.
+                if (ku.valueBlock && ku.valueBlock.valueHex && ku.valueBlock.valueHex.byteLength > 0) {
+                    const bits = new Uint8Array(ku.valueBlock.valueHex)[0];
+                    // Digital Signature = bit 0 (0x80), Non Repudiation = bit 1 (0x40)
+                    if (!(bits & 0x80) && !(bits & 0x40)) {
+                        throw new ValidationError(
+                            "The certificate key usage does not allow digital signatures. " +
+                            "Expected digitalSignature or nonRepudiation/contentCommitment.",
+                        );
+                    }
+                }
+            } catch (e) {
+                if (e instanceof ValidationError) throw e;
+            }
         }
     }
 }

@@ -1,119 +1,131 @@
 // src/utils/CertificateUtils.js
-import forge from "node-forge";
+import * as pkijs from "pkijs";
+import * as asn1js from "asn1js";
 
 export class CertificateUtils {
     /**
-     * Parse PEM certificate
+     * Parse PEM certificate to PKI.js Certificate
      * @param {string} pem
-     * @returns {object} forge certificate
+     * @returns {pkijs.Certificate}
      */
     static fromPem(pem) {
-        return forge.pki.certificateFromPem(pem);
+        const b64 = pem.replace(/(-----(BEGIN|END) CERTIFICATE-----|[\s\r\n])/g, "");
+        const der = Buffer.from(b64, "base64");
+        return pkijs.Certificate.fromBER(der.buffer.slice(der.byteOffset, der.byteOffset + der.byteLength));
     }
 
     /**
-     * Convert forge certificate to PEM
-     * @param {object} cert - forge certificate
-     * @returns {string} PEM string
+     * Convert PKI.js Certificate to PEM
+     * @param {pkijs.Certificate} cert
+     * @returns {string}
      */
     static toPem(cert) {
-        return forge.pki.certificateToPem(cert);
+        const der = cert.toSchema().toBER(false);
+        const b64 = Buffer.from(der).toString("base64");
+        const matches = b64.match(/.{1,64}/g) || [];
+        return `-----BEGIN CERTIFICATE-----\n${matches.join("\n")}\n-----END CERTIFICATE-----`;
     }
 
     /**
-     * Parse DER buffer to forge certificate
+     * Parse DER buffer to PKI.js Certificate
      * @param {Buffer} der
-     * @returns {object} forge certificate
+     * @returns {pkijs.Certificate}
      */
     static fromDer(der) {
-        const derBinary = der.toString("binary");
-        const asn1 = forge.asn1.fromDer(forge.util.createBuffer(derBinary));
-        return forge.pki.certificateFromAsn1(asn1);
+        return pkijs.Certificate.fromBER(der.buffer.slice(der.byteOffset, der.byteOffset + der.byteLength));
     }
 
     /**
-     * Convert forge certificate to DER buffer
-     * @param {object} cert
+     * Convert PKI.js Certificate to DER buffer
+     * @param {pkijs.Certificate} cert
      * @returns {Buffer}
      */
     static toDer(cert) {
-        const asn1 = forge.pki.certificateToAsn1(cert);
-        const der = forge.asn1.toDer(asn1);
-        return Buffer.from(der.toHex(), "hex");
+        return Buffer.from(cert.toSchema().toBER(false));
+    }
+
+    /**
+     * Get certificate attribute by OID
+     * @private
+     */
+    static _getAttribute(cert, oid) {
+        const attribute = cert.subject.typesAndValues.find(tv => tv.type === oid);
+        return attribute?.value.valueBlock.value || "";
     }
 
     /**
      * Get certificate subject common name
-     * @param {object} cert - forge certificate
+     * @param {pkijs.Certificate} cert
      * @returns {string}
      */
     static getSubjectCN(cert) {
-        return cert.subject.getField("CN")?.value || "Unknown";
+        return this._getAttribute(cert, "2.5.4.3") || "Unknown";
     }
 
     /**
      * Get certificate issuer common name
-     * @param {object} cert
+     * @param {pkijs.Certificate} cert
      * @returns {string}
      */
     static getIssuerCN(cert) {
-        return cert.issuer.getField("CN")?.value || "Unknown";
+        const attribute = cert.issuer.typesAndValues.find(tv => tv.type === "2.5.4.3");
+        return attribute?.value.valueBlock.value || "Unknown";
     }
 
     /**
      * Check if certificate is a CA
-     * @param {object} cert
+     * @param {pkijs.Certificate} cert
      * @returns {boolean}
      */
     static isCA(cert) {
-        const bc = cert.getExtension("basicConstraints");
-        return bc?.cA === true;
+        const ext = cert.extensions?.find(e => e.extnID === "2.5.29.19"); // Basic Constraints
+        if (!ext) return false;
+        try {
+            const bc = asn1js.fromBER(ext.extnValue.valueBlock.valueHex).result;
+            // The first element in the sequence is cA (Boolean)
+            if (bc.valueBlock.value.length > 0 && bc.valueBlock.value[0].valueBlock.value === true) {
+                return true;
+            }
+        } catch (e) {
+            return false;
+        }
+        return false;
     }
 
     /**
      * Check if certificate is expired
-     * @param {object} cert
+     * @param {pkijs.Certificate} cert
      * @returns {boolean}
      */
     static isExpired(cert) {
         const now = new Date();
-        return now < cert.validity.notBefore || now > cert.validity.notAfter;
+        return now < cert.notBefore.value || now > cert.notAfter.value;
     }
 
     /**
      * Check if certificate is self-signed
-     * @param {object} cert
+     * @param {pkijs.Certificate} cert
      * @returns {boolean}
      */
     static isSelfSigned(cert) {
-        return cert.issuer.hash === cert.subject.hash;
+        const issuer = Buffer.from(cert.issuer.toSchema().toBER(false)).toString("hex");
+        const subject = Buffer.from(cert.subject.toSchema().toBER(false)).toString("hex");
+        return issuer === subject;
     }
 
     /**
      * Get certificate serial number as hex string
-     * @param {object} cert
+     * @param {pkijs.Certificate} cert
      * @returns {string}
      */
     static getSerialNumber(cert) {
-        return cert.serialNumber;
-    }
-
-    /**
-     * Get certificate validity period
-     * @param {object} cert
-     * @returns {{ notBefore: Date, notAfter: Date }}
-     */
-    static getValidity(cert) {
-        return {
-            notBefore: cert.validity.notBefore,
-            notAfter: cert.validity.notAfter,
-        };
+        return cert.serialNumber.valueBlock.toHexString();
     }
 
     /**
      * Sort certificate chain: leaf first, root last
-     * @param {object[]} certs - array of forge certificates
-     * @returns {object[]} sorted certificates
+     * @param {pkijs.Certificate[]} certs
+     * @returns {pkijs.Certificate[]}
      */
     static sortChain(certs) {
         if (certs.length <= 1) return certs;
@@ -121,70 +133,62 @@ export class CertificateUtils {
         const sorted = [];
         const remaining = [...certs];
 
-        // Find leaf (not a CA or has no children in set)
-        let leaf = remaining.find((cert) => !CertificateUtils.isCA(cert));
+        // Map BER encodings for fast comparison
+        const getSubjectHex = (c) => Buffer.from(c.subject.toSchema().toBER(false)).toString("hex");
+        const getIssuerHex = (c) => Buffer.from(c.issuer.toSchema().toBER(false)).toString("hex");
 
-        // Fallback: find cert whose subject is not anyone else's issuer
+        // Find leaf
+        let leaf = remaining.find(cert => !this.isCA(cert));
         if (!leaf) {
-            leaf = remaining.find((cert) => {
-                return !remaining.some(
-                    (other) =>
-                        other !== cert &&
-                        other.issuer.hash === cert.subject.hash,
-                );
+            leaf = remaining.find(cert => {
+                const sHex = getSubjectHex(cert);
+                return !remaining.some(other => other !== cert && getIssuerHex(other) === sHex);
             });
         }
-
         if (!leaf) leaf = remaining[0];
 
         sorted.push(leaf);
         remaining.splice(remaining.indexOf(leaf), 1);
 
-        // Walk up the chain
         while (remaining.length > 0) {
             const current = sorted[sorted.length - 1];
-            const next = remaining.find(
-                (c) => c.subject.hash === current.issuer.hash,
-            );
-            if (!next) break;
+            const iHex = getIssuerHex(current);
+            const nextIndex = remaining.findIndex(c => getSubjectHex(c) === iHex);
+            if (nextIndex === -1) break;
+            
+            const next = remaining[nextIndex];
             sorted.push(next);
-            remaining.splice(remaining.indexOf(next), 1);
+            remaining.splice(nextIndex, 1);
+            
+            if (this.isSelfSigned(next)) break;
         }
 
-        // Append any remaining (e.g., extra roots)
         sorted.push(...remaining);
         return sorted;
     }
 
     /**
      * Validate a certificate chain
-     * @param {object[]} chain - sorted forge certificates (leaf first)
-     * @returns {{ valid: boolean, reason?: string }}
      */
     static validateChain(chain) {
         if (!chain || chain.length === 0) {
             return { valid: false, reason: "Empty certificate chain" };
         }
 
-        // Check each cert
         for (const cert of chain) {
-            if (CertificateUtils.isExpired(cert)) {
-                return {
-                    valid: false,
-                    reason: `Certificate expired: ${CertificateUtils.getSubjectCN(cert)}`,
-                };
+            if (this.isExpired(cert)) {
+                return { valid: false, reason: `Certificate expired: ${this.getSubjectCN(cert)}` };
             }
         }
 
-        // Check chain links
-        for (let i = 0; i < chain.length - 1; i++) {
-            const subject = chain[i];
-            const issuer = chain[i + 1];
+        const getSubjectHex = (c) => Buffer.from(c.subject.toSchema().toBER(false)).toString("hex");
+        const getIssuerHex = (c) => Buffer.from(c.issuer.toSchema().toBER(false)).toString("hex");
 
-            if (subject.issuer.hash !== issuer.subject.hash) {
-                return {
-                    valid: false,
-                    reason: `Chain broken between ${CertificateUtils.getSubjectCN(subject)} and ${CertificateUtils.getSubjectCN(issuer)}`,
+        for (let i = 0; i < chain.length - 1; i++) {
+            if (getIssuerHex(chain[i]) !== getSubjectHex(chain[i + 1])) {
+                return { 
+                    valid: false, 
+                    reason: `Chain broken between ${this.getSubjectCN(chain[i])} and ${this.getSubjectCN(chain[i+1])}` 
                 };
             }
         }
@@ -194,52 +198,39 @@ export class CertificateUtils {
 
     /**
      * Extract certificate info as plain object
-     * @param {object} cert - forge certificate
-     * @returns {object}
      */
     static getInfo(cert) {
+        const getAttr = (oid) => this._getAttribute(cert, oid);
         return {
             subject: {
-                CN: cert.subject.getField("CN")?.value,
-                O: cert.subject.getField("O")?.value,
-                OU: cert.subject.getField("OU")?.value,
-                C: cert.subject.getField("C")?.value,
-                E: cert.subject.getField("E")?.value,
+                CN: getAttr("2.5.4.3"),
+                O: getAttr("2.5.4.10"),
+                OU: getAttr("2.5.4.11"),
+                C: getAttr("2.5.4.6"),
+                E: getAttr("1.2.840.113549.1.9.1"),
             },
             issuer: {
-                CN: cert.issuer.getField("CN")?.value,
-                O: cert.issuer.getField("O")?.value,
-                C: cert.issuer.getField("C")?.value,
+                CN: this.getIssuerCN(cert),
+                O: cert.issuer.typesAndValues.find(tv => tv.type === "2.5.4.10")?.value.valueBlock.value || "",
+                C: cert.issuer.typesAndValues.find(tv => tv.type === "2.5.4.6")?.value.valueBlock.value || "",
             },
-            serialNumber: cert.serialNumber,
+            serialNumber: this.getSerialNumber(cert),
             validity: {
-                notBefore: cert.validity.notBefore,
-                notAfter: cert.validity.notAfter,
+                notBefore: cert.notBefore.value,
+                notAfter: cert.notAfter.value,
             },
-            isCA: CertificateUtils.isCA(cert),
-            isSelfSigned: CertificateUtils.isSelfSigned(cert),
-            isExpired: CertificateUtils.isExpired(cert),
+            isCA: this.isCA(cert),
+            isSelfSigned: this.isSelfSigned(cert),
+            isExpired: this.isExpired(cert),
         };
     }
 
     /**
-     * Convert PEM chain string (multiple certs) to array of forge certs
-     * @param {string} pemChain
-     * @returns {object[]}
+     * Convert PEM chain string to array of PKI.js certs
      */
     static parsePemChain(pemChain) {
-        const pemRegex =
-            /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
+        const pemRegex = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
         const matches = pemChain.match(pemRegex) || [];
-        return matches.map((pem) => forge.pki.certificateFromPem(pem));
-    }
-
-    /**
-     * Join multiple PEM certificates into a single chain string
-     * @param {string[]} pems
-     * @returns {string}
-     */
-    static joinPemChain(pems) {
-        return pems.join("\n");
+        return matches.map(pem => this.fromPem(pem));
     }
 }

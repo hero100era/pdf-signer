@@ -5,7 +5,6 @@ import {
     ClientSecretCredential,
 } from "@azure/identity";
 import { BaseProvider } from "./BaseProvider.js";
-import forge from "node-forge";
 import crypto from "crypto";
 import { ProviderError, ValidationError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";
@@ -17,25 +16,8 @@ import {
 export class AzureKeyVaultProvider extends BaseProvider {
     constructor(config) {
         super(config);
-        /**
-         * config = {
-         *   vaultUrl: string,         // e.g., 'https://my-vault.vault.azure.net'
-         *   keyName: string,
-         *   keyVersion: string,       // Optional, uses latest if not specified
-         *   certificatePem: string,   // Signing certificate
-         *   certificateChainPems: string[],
-         *   credentials: {            // Optional, uses DefaultAzureCredential
-         *     tenantId: string,
-         *     clientId: string,
-         *     clientSecret: string,
-         *   }
-         * }
-         */
-        this.logger = config.logger || defaultLogger;
         this.cryptoClient = null;
         this.keyClient = null;
-        this.certificate = null;
-        this.certificateChain = [];
     }
 
     async initialize() {
@@ -62,34 +44,21 @@ export class AzureKeyVaultProvider extends BaseProvider {
             });
             this.cryptoClient = new CryptographyClient(keyUrl, credential);
 
-            // Load certificate
+            // Load certificates
             if (!this.config.certificatePem) {
                 throw new ValidationError("AzureKeyVaultProvider requires certificatePem");
             }
 
-            this.certificate = forge.pki.certificateFromPem(
+            this.setCertificates(
                 this.config.certificatePem,
+                this.config.certificateChainPems || [this.config.certificatePem]
             );
-
-            if (this.config.certificateChainPems) {
-                this.certificateChain = this.config.certificateChainPems.map(
-                    (pem) => forge.pki.certificateFromPem(pem),
-                );
-            } else {
-                this.certificateChain = [this.certificate];
-            }
 
             this.initialized = true;
             this.logger.info("AzureKeyVaultProvider initialized successfully");
         } catch (error) {
-            if (error instanceof ValidationError || error instanceof ProviderError) {
-                throw error;
-            }
-            throw new ProviderError(
-                `AzureKeyVaultProvider initialization failed: ${error.message}`,
-                "AzureKeyVaultProvider",
-                error,
-            );
+            if (error instanceof ValidationError || error instanceof ProviderError) throw error;
+            throw new ProviderError(`AzureKeyVaultProvider initialization failed: ${error.message}`, "AzureKeyVaultProvider", error);
         }
     }
 
@@ -111,18 +80,6 @@ export class AzureKeyVaultProvider extends BaseProvider {
         } catch (error) {
             throw new ProviderError(`Azure Key Vault signing failed: ${error.message}`, "AzureKeyVaultProvider", error);
         }
-    }
-
-    async getCertificate() {
-        this.ensureInitialized();
-        return forge.pki.certificateToPem(this.certificate);
-    }
-
-    async getCertificateChain() {
-        this.ensureInitialized();
-        return this.certificateChain.map((cert) =>
-            forge.pki.certificateToPem(cert),
-        );
     }
 
     async destroy() {

@@ -5,7 +5,6 @@ import {
     GetPublicKeyCommand,
 } from "@aws-sdk/client-kms";
 import { BaseProvider } from "./BaseProvider.js";
-import forge from "node-forge";
 import crypto from "crypto";
 import { ProviderError, ValidationError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";

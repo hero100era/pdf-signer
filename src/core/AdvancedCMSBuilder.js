@@ -1,6 +1,7 @@
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import crypto from "crypto";
+import { CertificateUtils } from "../utils/CertificateUtils.js";
 import {
     getHashAlgorithm,
     getHashOID,
@@ -93,7 +94,7 @@ export class AdvancedCMSBuilder {
         tsaResponse = null,
     }) {
         assertSupportedSignatureAlgorithm(signatureAlgorithm);
-        const leafCert = this.certToPkijs(certChainPems[0]);
+        const leafCert = CertificateUtils.fromPem(certChainPems[0]);
 
         const attributes = this.buildAuthenticatedAttributes({
             contentBuffer,
@@ -127,7 +128,7 @@ export class AdvancedCMSBuilder {
                     }),
                 }),
             ],
-            certificates: certChainPems.map((pem, i) => i === 0 ? leafCert : this.certToPkijs(pem)),
+            certificates: certChainPems.map(pem => CertificateUtils.fromPem(pem)),
         });
 
         if (tsaResponse) {
@@ -149,11 +150,5 @@ export class AdvancedCMSBuilder {
         });
 
         return Buffer.from(cmsContentInfo.toSchema().toBER(false));
-    }
-
-    certToPkijs(pem) {
-        const b64 = pem.replace(/(-----(BEGIN|END) CERTIFICATE-----|[\n\r])/g, "");
-        const der = Buffer.from(b64, "base64");
-        return pkijs.Certificate.fromBER(der.buffer.slice(der.byteOffset, der.byteOffset + der.byteLength));
     }
 }

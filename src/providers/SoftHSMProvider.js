@@ -1,7 +1,6 @@
 // src/providers/SoftHSMProvider.js
 import { createRequire } from "module";
 import { BaseProvider } from "./BaseProvider.js";
-import forge from "node-forge";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { ProviderError } from "../utils/Errors.js";
@@ -15,22 +14,9 @@ const require = createRequire(import.meta.url);
 export class SoftHSMProvider extends BaseProvider {
     constructor(config) {
         super(config);
-        /**
-         * config = {
-         *   libraryPath: string,    // Path to PKCS#11 library (libsofthsm2.so)
-         *   slot: number,           // HSM slot number
-         *   pin: string,            // User PIN
-         *   keyLabel: string,       // Label of the signing key
-         *   certLabel: string,      // Label of the certificate (optional)
-         *   certPath: string,       // Path to cert file if not in HSM
-         * }
-         */
-        this.logger = config.logger || defaultLogger;
         this.pkcs11 = null;
         this.session = null;
         this.privateKeyHandle = null;
-        this.certificate = null;
-        this.certificateChain = [];
     }
 
     async initialize() {
@@ -86,7 +72,7 @@ export class SoftHSMProvider extends BaseProvider {
             // Find private key by label
             this.privateKeyHandle = await this._findPrivateKey(Pkcs11js);
 
-            // Load certificate
+            // Load certificates
             await this._loadCertificate(Pkcs11js);
 
             this.initialized = true;
@@ -126,18 +112,6 @@ export class SoftHSMProvider extends BaseProvider {
         }
     }
 
-    async getCertificate() {
-        this.ensureInitialized();
-        return forge.pki.certificateToPem(this.certificate);
-    }
-
-    async getCertificateChain() {
-        this.ensureInitialized();
-        return this.certificateChain.map((cert) =>
-            forge.pki.certificateToPem(cert),
-        );
-    }
-
     async destroy() {
         await this._cleanup();
         await super.destroy();
@@ -172,8 +146,8 @@ export class SoftHSMProvider extends BaseProvider {
             // Load from file
             const { readFile } = await import("fs/promises");
             const certPem = await readFile(this.config.certPath, "utf8");
-            this.certificate = forge.pki.certificateFromPem(certPem);
-            this.certificateChain = [this.certificate];
+            const cert = CertificateUtils.fromPem(certPem);
+            this.setCertificates(certPem, [certPem]);
             return;
         }
 
@@ -200,21 +174,19 @@ export class SoftHSMProvider extends BaseProvider {
             );
         }
 
+        const hsmCerts = [];
         for (const obj of objects) {
             const attrs = this.pkcs11.C_GetAttributeValue(this.session, obj, [
                 { type: Pkcs11js.CKA_VALUE },
             ]);
-
-            const certDer = attrs[0].value;
-            const certB64 = certDer.toString("base64");
-            const certPem = `-----BEGIN CERTIFICATE-----\n${certB64.match(/.{1,64}/g).join("\n")}\n-----END CERTIFICATE-----`;
-            const cert = forge.pki.certificateFromPem(certPem);
-            this.certificateChain.push(cert);
+            hsmCerts.push(CertificateUtils.fromDer(attrs[0].value));
         }
 
-        // Sort chain: leaf first, root last (HSM returns in arbitrary order)
-        this.certificateChain = CertificateUtils.sortChain(this.certificateChain);
-        this.certificate = this.certificateChain[0];
+        const sortedChain = CertificateUtils.sortChain(hsmCerts);
+        this.setCertificates(
+            CertificateUtils.toPem(sortedChain[0]),
+            sortedChain.map(c => CertificateUtils.toPem(c))
+        );
     }
 
     _getMechanism(Pkcs11js, algorithm) {
@@ -230,15 +202,8 @@ export class SoftHSMProvider extends BaseProvider {
     }
 
     _getMaxSignatureSize(algorithm) {
-        const scheme = getSignatureScheme(algorithm);
-        if (scheme === "rsa" && this.certificate?.publicKey?.n) {
-            return Math.ceil(this.certificate.publicKey.n.bitLength() / 8);
-        }
-
-        if (scheme === "ecdsa" && this.certificate?.publicKey?.q) {
-            return this.certificate.publicKey.q.byteLength() * 2 + 16;
-        }
-
+        // Return safe maximum signature sizes for supported algorithms
+        // RSA 4096 is 512 bytes. ECDSA is much smaller.
         return 1024;
     }
 

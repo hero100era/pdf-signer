@@ -1,6 +1,5 @@
 // src/providers/CloudKMSProvider.js
 import { BaseProvider } from "./BaseProvider.js";
-import forge from "node-forge";
 import crypto from "crypto";
 import { ProviderError, ValidationError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";
@@ -12,11 +11,8 @@ import {
 export class CloudKMSProvider extends BaseProvider {
     constructor(config) {
         super(config);
-        this.logger = config.logger || defaultLogger;
         this.kmsClient = null;
         this.keyVersionName = null;
-        this.certificate = null;
-        this.certificateChain = [];
     }
 
     async initialize() {
@@ -50,24 +46,16 @@ export class CloudKMSProvider extends BaseProvider {
                 throw new ValidationError("CloudKMSProvider requires certificatePem");
             }
 
-            this.certificate = forge.pki.certificateFromPem(
+            this.setCertificates(
                 this.config.certificatePem,
-            );
-            this.certificateChain = (
                 this.config.certificateChainPems || [this.config.certificatePem]
-            ).map((pem) => forge.pki.certificateFromPem(pem));
+            );
 
             this.initialized = true;
             this.logger.info("CloudKMSProvider initialized");
         } catch (error) {
-            if (error instanceof ValidationError || error instanceof ProviderError) {
-                throw error;
-            }
-            throw new ProviderError(
-                `CloudKMSProvider init failed: ${error.message}`,
-                "CloudKMSProvider",
-                error,
-            );
+            if (error instanceof ValidationError || error instanceof ProviderError) throw error;
+            throw new ProviderError(`CloudKMSProvider init failed: ${error.message}`, "CloudKMSProvider", error);
         }
     }
 
@@ -95,16 +83,6 @@ export class CloudKMSProvider extends BaseProvider {
         } catch (error) {
             throw new ProviderError(`CloudKMS signing failed: ${error.message}`, "CloudKMSProvider", error);
         }
-    }
-
-    async getCertificate() {
-        this.ensureInitialized();
-        return forge.pki.certificateToPem(this.certificate);
-    }
-
-    async getCertificateChain() {
-        this.ensureInitialized();
-        return this.certificateChain.map((c) => forge.pki.certificateToPem(c));
     }
 
     async destroy() {

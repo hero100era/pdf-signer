@@ -1,7 +1,6 @@
 // src/utils/OCSPChecker.js
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
-import forge from "node-forge";
 import { defaultLogger } from "./Logger.js";
 
 export class OCSPChecker {
@@ -12,11 +11,13 @@ export class OCSPChecker {
         this.logger = options.logger || defaultLogger;
     }
 
-    async check(forgeCert, forgeIssuerCert) {
+    /**
+     * Check OCSP status for a certificate
+     * @param {pkijs.Certificate} cert
+     * @param {pkijs.Certificate} issuerCert
+     */
+    async check(cert, issuerCert) {
         try {
-            const cert = this._forgeToPkijs(forgeCert);
-            const issuerCert = this._forgeToPkijs(forgeIssuerCert);
-
             const ocspUrl = this._getOCSPUrl(cert);
             if (!ocspUrl) return { status: "unknown", reason: "No OCSP URL" };
 
@@ -77,12 +78,6 @@ export class OCSPChecker {
             this.logger.error(`OCSP failed: ${error.message}`);
             return { status: "unknown", reason: error.message };
         }
-    }
-
-    _forgeToPkijs(forgeCert) {
-        const der = forge.asn1.toDer(forge.pki.certificateToAsn1(forgeCert)).getBytes();
-        const buffer = Buffer.from(der, "binary");
-        return pkijs.Certificate.fromBER(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength));
     }
 
     /**
