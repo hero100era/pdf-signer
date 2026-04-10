@@ -38,7 +38,7 @@ async function runMultiSignatureExample() {
         });
 
         // 2. Read the initial PDF
-        const initialPdf = await readFile("./examples/contract.pdf");
+        const initialPdf = await readFile("./output/test.pdf");
         console.log(`📄 Initial PDF size: ${initialPdf.length} bytes`);
 
         // 3. First signature
