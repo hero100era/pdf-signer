@@ -40,27 +40,23 @@ describe("Multi-Signature Documents", () => {
 
     it("should detect no signatures in unsigned PDF", async () => {
         const unsigned = testPdfBuffer;
-        const hasSignatures1 = await signer.signatureHandler.hasExistingSignatures(unsigned);
-        expect(hasSignatures1).toBe(false);
+        const count = await signer.extractor.countSignatures(unsigned);
+        expect(count).toBe(0);
     });
 
     it("should count signatures in unsigned PDF as zero", async () => {
         const unsigned = testPdfBuffer;
-        const count1 = await signer.signatureHandler.countExistingSignatures(unsigned);
+        const count1 = await signer.extractor.countSignatures(unsigned);
         expect(count1).toBe(0);
     });
 
     it("should support multi-signature detection infrastructure", async () => {
-        // These methods exist to support future multi-signature workflows
-        // For now, verify they don't throw and return sensible values
+        // Use the new SignatureExtractor for signature detection
         const signed = await signer.sign(testPdfBuffer, provider1);
-        const hasSignatures = await signer.signatureHandler.hasExistingSignatures(signed);
-        const count = await signer.signatureHandler.countExistingSignatures(signed);
+        const count = await signer.extractor.countSignatures(signed);
 
-        // Should be able to check without errors (actual detection may vary with PDF structure)
-        expect(typeof hasSignatures).toBe("boolean");
         expect(typeof count).toBe("number");
-        expect(count).toBeGreaterThanOrEqual(0);
+        expect(count).toBe(1);
     });
 
     it("should support adding signature to already-signed PDF and keep both valid", async () => {
