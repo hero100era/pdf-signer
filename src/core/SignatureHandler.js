@@ -70,15 +70,10 @@ export class SignatureHandler {
     /**
      * Prepare PDF for signing
      * 
-     * IMPORTANT: Current implementation uses full PDF rewrite for simplicity.
-     * For true incremental updates (to preserve existing signatures and enable multi-signature workflows),
-     * we would need to:
-     * 1. Preserve original PDF bytes up to EOF
-     * 2. Build new xref table referencing both original and new objects
-     * 3. Append new objects and xref section instead of rewriting entire PDF
+     * Uses incremental updates when the PDF already contains signatures,
+     * preserving existing signatures and enabling multi-signature workflows.
+     * For unsigned PDFs, uses full rewrite for simplicity.
      * 
-     * This would be implemented by building a custom incremental update buffer
-     * instead of using pdf-lib's save() method.
      * See: https://www.adobe.io/content/dam/udp/assets/open/pdf/spec/PDF32000-1:2008.pdf Section 7.5
      */
     async preparePDF(pdfBuffer, signatureOptions = {}) {
@@ -676,13 +671,9 @@ export class SignatureHandler {
      * Typically:
      *   [0 <sig-start> <sig-end> <remaining-bytes>]
      * 
-     * This implementation uses a combination of regex pattern matching with
-     * collision detection to identify the signature dictionary's ByteRange entry.
-     * 
      * Process:
-     * 1. Search for /ByteRange placeholder pattern using regex with multiline flag
+     * 1. Search for /ByteRange placeholder pattern using regex with global flag
      *    - Global flag finds all matches (in case of multiple signatures)
-     *    - Multiline flag ensures ^ and $ match line boundaries
      * 2. Use the last match (most recently added signature in incremental updates)
      * 3. Locate /Contents field immediately following the ByteRange
      * 4. Calculate offsets:
@@ -690,11 +681,6 @@ export class SignatureHandler {
      *    - byteRange[1]: End of signature field start marker (signatureOffset - 1)
      *    - byteRange[2]: Start of data after hex signature (signatureEnd + 1)
      *    - byteRange[3]: Remaining bytes after hex signature
-     * 
-     * Collision Detection:
-     * - Regex pattern requires proper PDF object structure (/ByteRange preceded by whitespace)
-     * - Won't match if "/ByteRange [...]" appears in document content
-     * - Fallback to structured extraction via pdf-lib if regex fails
      * 
      * @private
      * @returns {Object} - {byteRange, signatureOffset, signatureLength}

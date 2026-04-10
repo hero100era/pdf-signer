@@ -1,7 +1,12 @@
 // src/index.js
 export { PdfSigner } from "./core/PdfSigner.js";
 export { SignatureHandler } from "./core/SignatureHandler.js";
+export { SignatureExtractor } from "./core/SignatureExtractor.js";
 export { AdvancedCMSBuilder } from "./core/AdvancedCMSBuilder.js";
+export { PdfFormHandler } from "./core/PdfFormHandler.js";
+export { SignatureAppearanceBuilder } from "./core/SignatureAppearanceBuilder.js";
+export { PdfIncrementalUpdater } from "./core/PdfIncrementalUpdater.js";
+export { ProviderPool, providerPool } from "./core/ProviderPool.js";
 export * from "./core/constants.js";
 
 // Config Schema
@@ -24,7 +29,17 @@ export { AzureKeyVaultProvider } from "./providers/AzureKeyVaultProvider.js";
 
 // Utilities
 export { TimestampProvider } from "./utils/TimestampProvider.js";
-export { CertificateUtils } from "./utils/CertificateUtils.js";
+export { RFC3161Protocol } from "./utils/RFC3161Protocol.js";
+export { HttpTimestampClient } from "./utils/HttpTimestampClient.js";
+export { 
+    CertificateUtils, 
+    CertificateFormatter, 
+    CertificateAttributes, 
+    CertificateChain 
+} from "./utils/CertificateUtils.js";
+export { BufferUtils } from "./utils/BufferUtils.js";
+export { BufferWriter } from "./utils/BufferWriter.js";
+export { OCSPBatcher } from "./utils/OCSPBatcher.js";
 export { OCSPChecker } from "./utils/OCSPChecker.js";
 
 /**
