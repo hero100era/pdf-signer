@@ -1,12 +1,29 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { PdfSigner, PemProvider } from "../src/index.js";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFDict, PDFArray } from "pdf-lib";
 
 async function createTestPdf() {
     const pdfDoc = await PDFDocument.create();
     const page = pdfDoc.addPage([612, 792]);
     page.drawText("Multi-signature test document", { x: 50, y: 740, size: 14 });
     return Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
+}
+
+async function getSignatureFieldNames(pdfBuffer) {
+    const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+    const acroFormRef = pdfDoc.catalog.get(PDFName.of("AcroForm"));
+    const acroForm = pdfDoc.context.lookup(acroFormRef, PDFDict);
+    const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
+
+    const names = [];
+    for (let index = 0; index < fields.size(); index++) {
+        const field = pdfDoc.context.lookup(fields.get(index), PDFDict);
+        if (field.get(PDFName.of("FT"))?.toString() === "/Sig") {
+            names.push(field.get(PDFName.of("T"))?.value);
+        }
+    }
+
+    return names;
 }
 
 describe("Multi-Signature Documents", () => {
@@ -102,9 +119,11 @@ describe("Multi-Signature Documents", () => {
     it("should handle signature field naming for multiple signatures", async () => {
         const signed1 = await signer.sign(testPdfBuffer, provider1);
         const signed2 = await signer.sign(signed1, provider2);
+        const fieldNames = await getSignatureFieldNames(signed2);
 
         // Verify second signature is valid
         const result = await signer.verify(signed2);
         expect(result.valid).toBe(true);
+        expect(fieldNames).toEqual(["Sig1", "Sig2"]);
     });
 });

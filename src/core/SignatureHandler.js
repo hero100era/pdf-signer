@@ -13,7 +13,6 @@ import {
 import { defaultLogger } from "../utils/Logger.js";
 import { StructureError, CryptoError } from "../utils/Errors.js";
 import { PdfIncrementalUpdater } from "./PdfIncrementalUpdater.js";
-import { SignatureExtractor } from "./SignatureExtractor.js";
 import { PdfFormHandler } from "./PdfFormHandler.js";
 import { SignatureAppearanceBuilder } from "./SignatureAppearanceBuilder.js";
 import {
@@ -38,7 +37,6 @@ export class SignatureHandler {
         };
         this.logger = options.logger || defaultLogger;
         this.incrementalUpdater = options.incrementalUpdater || new PdfIncrementalUpdater({ logger: this.logger });
-        this.extractor = options.extractor || new SignatureExtractor({ logger: this.logger });
         this.formHandler = options.formHandler || new PdfFormHandler({ 
             logger: this.logger,
             signaturePlaceholderSize: this.options.signaturePlaceholderSize 
@@ -71,6 +69,7 @@ export class SignatureHandler {
         }
 
         this.formHandler.getOrCreateAcroForm(pdfDoc);
+        const hasExistingSignatures = this.formHandler.hasSignedField(pdfDoc);
         const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
 
         let appearance = null;
@@ -97,41 +96,17 @@ export class SignatureHandler {
 
         signatureField.set(PDFName.of("V"), sigDictRef);
 
-        const hasSignatures = (await this.extractor.countSignatures(pdfBuffer)) > 0;
         let pdfBytes;
         
-        if (hasSignatures) {
+        if (hasExistingSignatures) {
             this.logger.info("[SignatureHandler] Using incremental update for additional signature.");
-            
-            const modifiedRefsSet = new Set();
-            modifiedRefsSet.add(pdfDoc.catalog.ref);
-            modifiedRefsSet.add(signatureFieldRef);
-            modifiedRefsSet.add(sigDictRef);
-            modifiedRefsSet.add(this._getPage(pdfDoc, signatureOptions).ref);
-            
-            if (appearance) {
-                if (appearance instanceof PDFRef) {
-                    modifiedRefsSet.add(appearance);
-                } else if (appearance.appearanceRef) {
-                    modifiedRefsSet.add(appearance.appearanceRef);
-                    if (appearance.imageRef) modifiedRefsSet.add(appearance.imageRef);
-                }
-            }
-
-            const acroFormRef = pdfDoc.catalog.get(PDFName.of("AcroForm"));
-            if (acroFormRef instanceof PDFRef) modifiedRefsSet.add(acroFormRef);
-            
-            const acroFormObj = pdfDoc.context.lookup(acroFormRef);
-            if (acroFormObj instanceof PDFDict) {
-                const fieldsRef = acroFormObj.get(PDFName.of("Fields"));
-                if (fieldsRef instanceof PDFRef) modifiedRefsSet.add(fieldsRef);
-            }
-
-            const page = this._getPage(pdfDoc, signatureOptions);
-            const annotsRef = page.node.get(PDFName.of("Annots"));
-            if (annotsRef instanceof PDFRef) modifiedRefsSet.add(annotsRef);
-
-            const finalModifiedRefs = Array.from(modifiedRefsSet);
+            const finalModifiedRefs = this._collectModifiedRefs(
+                pdfDoc,
+                signatureOptions,
+                signatureFieldRef,
+                sigDictRef,
+                appearance,
+            );
             this.logger.info(`[SignatureHandler] Total modifiedRefs: ${finalModifiedRefs.length}`);
             pdfBytes = await this.incrementalUpdater.saveIncremental(pdfDoc, pdfBuffer, finalModifiedRefs, originalLargestObjNum);
         } else {
@@ -261,6 +236,45 @@ export class SignatureHandler {
         const result = Buffer.from(pdfBytes);
         result.write(replacement, placeholderOffset, "latin1");
         return result;
+    }
+
+    _collectModifiedRefs(pdfDoc, signatureOptions, signatureFieldRef, sigDictRef, appearance) {
+        const modifiedRefsSet = new Set([
+            pdfDoc.catalog.ref,
+            signatureFieldRef,
+            sigDictRef,
+        ]);
+        const page = this._getPage(pdfDoc, signatureOptions);
+        modifiedRefsSet.add(page.ref);
+
+        if (appearance instanceof PDFRef) {
+            modifiedRefsSet.add(appearance);
+        } else if (appearance?.appearanceRef) {
+            modifiedRefsSet.add(appearance.appearanceRef);
+            if (appearance.imageRef) {
+                modifiedRefsSet.add(appearance.imageRef);
+            }
+        }
+
+        const acroFormRef = pdfDoc.catalog.get(PDFName.of("AcroForm"));
+        if (acroFormRef instanceof PDFRef) {
+            modifiedRefsSet.add(acroFormRef);
+        }
+
+        const acroFormObj = pdfDoc.context.lookup(acroFormRef);
+        if (acroFormObj instanceof PDFDict) {
+            const fieldsRef = acroFormObj.get(PDFName.of("Fields"));
+            if (fieldsRef instanceof PDFRef) {
+                modifiedRefsSet.add(fieldsRef);
+            }
+        }
+
+        const annotsRef = page.node.get(PDFName.of("Annots"));
+        if (annotsRef instanceof PDFRef) {
+            modifiedRefsSet.add(annotsRef);
+        }
+
+        return Array.from(modifiedRefsSet);
     }
 
     _resolveRect(page, options) {

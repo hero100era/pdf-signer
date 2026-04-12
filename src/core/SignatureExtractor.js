@@ -1,8 +1,7 @@
-import * as asn1js from "asn1js";
 import crypto from "crypto";
-import { PDFDocument, PDFName, PDFArray, PDFDict, PDFRef, PDFHexString, PDFString } from "pdf-lib";
+import { PDFDocument, PDFName, PDFArray } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
-import { StructureError } from "../utils/Errors.js";
+import { BufferUtils } from "../utils/BufferUtils.js";
 
 /**
  * Extracts digital signatures from PDF documents.
@@ -219,7 +218,7 @@ export class SignatureExtractor {
     }
 
     // Use unified trimming (was duplicated in 2 places!)
-    let signature = this._trimAsn1Padding(contentsBuffer);
+    let signature = BufferUtils.trimAsn1Padding(contentsBuffer);
 
     return { byteRange, signature };
   }
@@ -248,7 +247,7 @@ export class SignatureExtractor {
       // Try to find corresponding Contents. This is approximate in regex mode.
       if (contentsMatches[i]) {
         const sigBuffer = Buffer.from(contentsMatches[i][1], "hex");
-        const signature = this._trimAsn1Padding(sigBuffer);
+        const signature = BufferUtils.trimAsn1Padding(sigBuffer);
         results.push({ byteRange, signature, fieldName: `SigFallback${i}` });
       }
     }
@@ -258,40 +257,6 @@ export class SignatureExtractor {
     }
     
     return results;
-  }
-
-  /**
-   * UNIFIED padding trimmer
-   * 
-   * This method was previously duplicated in 2 places:
-   * - PdfSigner._extractSignatureFromDict (lines 345-354)
-   * - PdfSigner._extractSignatureInfoFallbackAll (lines 374-384)
-   * 
-   * Now consolidated here to DRY up the code.
-   * 
-   * Attempts to trim trailing padding from signature buffer:
-   * 1. Try ASN.1 parsing to find legitimate end of structure
-   * 2. Fall back to trimming null bytes if ASN.1 fails
-   * 
-   * @private
-   */
-  _trimAsn1Padding(buffer) {
-    try {
-      const asn1 = asn1js.fromBER(buffer.buffer.slice(
-        buffer.byteOffset,
-        buffer.byteOffset + buffer.byteLength
-      ));
-      if (asn1.offset > 0) {
-        return buffer.subarray(0, asn1.offset);
-      }
-    } catch (e) {
-      // Fallback to byte trimming below
-    }
-    
-    // Fallback: trim trailing null bytes
-    let end = buffer.length;
-    while (end > 0 && buffer[end - 1] === 0) end--;
-    return buffer.subarray(0, end);
   }
 
   /**

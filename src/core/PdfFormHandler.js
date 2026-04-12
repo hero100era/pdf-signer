@@ -73,6 +73,62 @@ export class PdfFormHandler {
     }
 
     /**
+     * Get all AcroForm fields as resolved PDF objects.
+     */
+    getFields(pdfDoc) {
+        const acroForm = this.getOrCreateAcroForm(pdfDoc);
+        const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
+        if (!(fields instanceof PDFArray)) {
+            return [];
+        }
+
+        const resolvedFields = [];
+        for (let index = 0; index < fields.size(); index++) {
+            const fieldRef = fields.get(index);
+            const field = pdfDoc.context.lookup(fieldRef);
+            if (field) {
+                resolvedFields.push(field);
+            }
+        }
+
+        return resolvedFields;
+    }
+
+    /**
+     * Return true when the document already contains at least one signature field
+     * with a value dictionary attached.
+     */
+    hasSignedField(pdfDoc) {
+        return this.getFields(pdfDoc).some((field) => {
+            const fieldTypeName = field.get(PDFName.of("FT"))?.toString();
+            return fieldTypeName === "/Sig" && !!field.get(PDFName.of("V"));
+        });
+    }
+
+    /**
+     * Generate a stable default field name based on existing signature fields.
+     */
+    generateSignatureFieldName(pdfDoc, requestedName) {
+        if (requestedName) {
+            return requestedName;
+        }
+
+        const existingNames = new Set(
+            this.getFields(pdfDoc)
+                .filter((field) => field.get(PDFName.of("FT"))?.toString() === "/Sig")
+                .map((field) => field.get(PDFName.of("T"))?.value)
+                .filter(Boolean)
+        );
+
+        let nextIndex = 1;
+        while (existingNames.has(`Sig${nextIndex}`)) {
+            nextIndex += 1;
+        }
+
+        return `Sig${nextIndex}`;
+    }
+
+    /**
      * Create signature dictionary
      */
     createSignatureDictionary(pdfDoc, options) {
@@ -104,12 +160,13 @@ export class PdfFormHandler {
     async createSignatureField(pdfDoc, options, appearanceRef, getPage, resolveRect) {
         const page = getPage(pdfDoc, options);
         const rect = options.invisible ? [0, 0, 0, 0] : resolveRect(page, options);
+        const fieldName = this.generateSignatureFieldName(pdfDoc, options.fieldName);
 
         const fieldProps = {
             Type: PDFName.of("Annot"),
             Subtype: PDFName.of("Widget"),
             FT: PDFName.of("Sig"),
-            T: PDFString.of(options.fieldName || `Sig${Math.floor(Math.random() * 1000000)}`),
+            T: PDFString.of(fieldName),
             Rect: pdfDoc.context.obj(rect),
             F: options.invisible ? 2 : 4,
             P: page.ref,
