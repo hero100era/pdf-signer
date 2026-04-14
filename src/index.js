@@ -20,7 +20,7 @@ export { AzureKeyVaultProvider } from "./providers/AzureKeyVaultProvider.js";
 export { TimestampProvider } from "./utils/TimestampProvider.js";
 
 // Certificate utilities
-export { CertificateUtils } from "./utils/CertificateUtils.js";
+export { CertificateUtils, ATTRIBUTE_OIDS, EXTENSION_OIDS } from "./utils/CertificateUtils.js";
 
 // Configuration constants
 export * from "./core/constants.js";
@@ -39,21 +39,13 @@ export { PdfIncrementalUpdater } from "./core/PdfIncrementalUpdater.js";
 
 // Provider configuration
 export { 
-    ProviderType, 
-    ProviderConfigSchema,
+    ProviderType,
     validateProviderConfig,
     createProviderConfig,
 } from "./core/ProviderConfigSchema.js";
 
 // Provider pooling (for high-performance scenarios)
 export { ProviderPool, providerPool } from "./core/ProviderPool.js";
-
-// Certificate internals
-export { 
-    CertificateFormatter,
-    CertificateAttributes,
-    CertificateChain 
-} from "./utils/CertificateUtils.js";
 
 // Buffer utilities
 export { BufferUtils } from "./utils/BufferUtils.js";

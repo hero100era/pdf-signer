@@ -3,7 +3,7 @@ import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import { defaultLogger } from "./Logger.js";
 import { BufferUtils } from "./BufferUtils.js";
-import { EXTENSION_OIDS } from "./CertificateAttributes.js";
+import { EXTENSION_OIDS } from "./CertificateUtils.js";
 
 export class OCSPChecker {
     constructor(options = {}) {

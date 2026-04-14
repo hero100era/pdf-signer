@@ -1,32 +1,5 @@
 // src/core/algorithms.js
 
-export const SUPPORTED_SIGNATURE_ALGORITHMS = new Set([
-    "SHA256withRSA",
-    "SHA384withRSA",
-    "SHA512withRSA",
-    "SHA256withECDSA",
-    "SHA384withECDSA",
-    "SHA512withECDSA",
-]);
-
-export const HASH_ALGORITHM_MAP = {
-    SHA256withRSA: "SHA-256",
-    SHA384withRSA: "SHA-384",
-    SHA512withRSA: "SHA-512",
-    SHA256withECDSA: "SHA-256",
-    SHA384withECDSA: "SHA-384",
-    SHA512withECDSA: "SHA-512",
-};
-
-export const SIGNATURE_SCHEME_MAP = {
-    SHA256withRSA: "rsa",
-    SHA384withRSA: "rsa",
-    SHA512withRSA: "rsa",
-    SHA256withECDSA: "ecdsa",
-    SHA384withECDSA: "ecdsa",
-    SHA512withECDSA: "ecdsa",
-};
-
 // OID Registry
 export const OIDS = {
     // Content Types
@@ -55,19 +28,74 @@ export const OIDS = {
     TIMESTAMP_TOKEN: "1.2.840.113549.1.9.16.2.14",
 };
 
+/**
+ * Unified algorithm configuration.
+ * Single source of truth for all algorithm mappings.
+ */
+export const ALGORITHMS = {
+    SHA256withRSA: {
+        hash: "SHA-256",
+        scheme: "rsa",
+        oid: "1.2.840.113549.1.1.11",
+        aws: "RSASSA_PKCS1_V1_5_SHA_256",
+        pkcs11: "CKM_SHA256_RSA_PKCS",
+        azure: "RS256",
+    },
+    SHA384withRSA: {
+        hash: "SHA-384",
+        scheme: "rsa",
+        oid: "1.2.840.113549.1.1.12",
+        aws: "RSASSA_PKCS1_V1_5_SHA_384",
+        pkcs11: "CKM_SHA384_RSA_PKCS",
+        azure: "RS384",
+    },
+    SHA512withRSA: {
+        hash: "SHA-512",
+        scheme: "rsa",
+        oid: "1.2.840.113549.1.1.13",
+        aws: "RSASSA_PKCS1_V1_5_SHA_512",
+        pkcs11: "CKM_SHA512_RSA_PKCS",
+        azure: "RS512",
+    },
+    SHA256withECDSA: {
+        hash: "SHA-256",
+        scheme: "ecdsa",
+        oid: "1.2.840.10045.4.3.2",
+        aws: "ECDSA_SHA_256",
+        pkcs11: "CKM_ECDSA_SHA256",
+        azure: "ES256",
+    },
+    SHA384withECDSA: {
+        hash: "SHA-384",
+        scheme: "ecdsa",
+        oid: "1.2.840.10045.4.3.3",
+        aws: "ECDSA_SHA_384",
+        pkcs11: "CKM_ECDSA_SHA384",
+        azure: "ES384",
+    },
+    SHA512withECDSA: {
+        hash: "SHA-512",
+        scheme: "ecdsa",
+        oid: "1.2.840.10045.4.3.4",
+        aws: "ECDSA_SHA_512",
+        pkcs11: "CKM_ECDSA_SHA512",
+        azure: "ES512",
+    },
+};
+
+export const SUPPORTED_SIGNATURE_ALGORITHMS = new Set(Object.keys(ALGORITHMS));
+
 export function assertSupportedSignatureAlgorithm(algorithm) {
     if (!SUPPORTED_SIGNATURE_ALGORITHMS.has(algorithm)) {
         throw new Error(
-            `Unsupported signature algorithm "${algorithm}". Supported algorithms: ${Array.from(
-                SUPPORTED_SIGNATURE_ALGORITHMS,
-            ).join(", ")}`,
+            `Unsupported signature algorithm "${algorithm}". Supported: ${Array.from(SUPPORTED_SIGNATURE_ALGORITHMS).join(", ")}`
         );
     }
 }
 
 export function getHashAlgorithm(algorithm) {
     assertSupportedSignatureAlgorithm(algorithm);
-    return HASH_ALGORITHM_MAP[algorithm];
+    return ALGORITHMS[algorithm].hash;
 }
 
 export function getNodeHashName(algorithm) {
@@ -76,89 +104,30 @@ export function getNodeHashName(algorithm) {
 
 export function getSignatureScheme(algorithm) {
     assertSupportedSignatureAlgorithm(algorithm);
-    return SIGNATURE_SCHEME_MAP[algorithm];
+    return ALGORITHMS[algorithm].scheme;
 }
 
 export function getHashOID(algorithmOrHash) {
-    const hash = HASH_ALGORITHM_MAP[algorithmOrHash] || algorithmOrHash;
+    const hash = ALGORITHMS[algorithmOrHash]?.hash || algorithmOrHash;
     return OIDS[hash] || OIDS["SHA-256"];
 }
 
 export function getSignatureAlgorithmOID(algorithm) {
-    return OIDS[algorithm];
+    return ALGORITHMS[algorithm]?.oid;
 }
 
-// ============================================================================
-// Provider-Specific Algorithm Mappings
-// ============================================================================
-
-/**
- * AWS KMS signing algorithm identifiers.
- * Maps standard algorithm names to AWS KMS SigningAlgorithm enum values.
- * @see https://docs.aws.amazon.com/kms/latest/developerguide/asymmetric-key-specs.html
- */
-export const AWS_KMS_ALGORITHM_MAP = {
-    SHA256withRSA: "RSASSA_PKCS1_V1_5_SHA_256",
-    SHA384withRSA: "RSASSA_PKCS1_V1_5_SHA_384",
-    SHA512withRSA: "RSASSA_PKCS1_V1_5_SHA_512",
-    SHA256withECDSA: "ECDSA_SHA_256",
-    SHA384withECDSA: "ECDSA_SHA_384",
-    SHA512withECDSA: "ECDSA_SHA_512",
-};
-
-/**
- * PKCS#11 mechanism identifiers for HSM signing.
- * Maps standard algorithm names to PKCS#11 CKM_* constants.
- */
-export const PKCS11_MECHANISM_MAP = {
-    SHA256withRSA: "CKM_SHA256_RSA_PKCS",
-    SHA384withRSA: "CKM_SHA384_RSA_PKCS",
-    SHA512withRSA: "CKM_SHA512_RSA_PKCS",
-    SHA256withECDSA: "CKM_ECDSA_SHA256",
-    SHA384withECDSA: "CKM_ECDSA_SHA384",
-    SHA512withECDSA: "CKM_ECDSA_SHA512",
-};
-
-/**
- * Azure Key Vault signing algorithm identifiers.
- * Maps standard algorithm names to Azure Key Vault algorithm names.
- * @see https://docs.microsoft.com/en-us/azure/key-vault/keys/about-keys-details
- */
-export const AZURE_KEYVAULT_ALGORITHM_MAP = {
-    SHA256withRSA: "RS256",
-    SHA384withRSA: "RS384",
-    SHA512withRSA: "RS512",
-    SHA256withECDSA: "ES256",
-    SHA384withECDSA: "ES384",
-    SHA512withECDSA: "ES512",
-};
-
-/**
- * Get AWS KMS algorithm identifier for a standard algorithm.
- * @param {string} algorithm - Standard algorithm name
- * @returns {string} AWS KMS SigningAlgorithm value
- */
+// Provider-specific getters
 export function getAWSKMSAlgorithm(algorithm) {
     assertSupportedSignatureAlgorithm(algorithm);
-    return AWS_KMS_ALGORITHM_MAP[algorithm];
+    return ALGORITHMS[algorithm].aws;
 }
 
-/**
- * Get PKCS#11 mechanism for a standard algorithm.
- * @param {string} algorithm - Standard algorithm name
- * @returns {string} PKCS#11 mechanism name
- */
 export function getPKCS11Mechanism(algorithm) {
     assertSupportedSignatureAlgorithm(algorithm);
-    return PKCS11_MECHANISM_MAP[algorithm];
+    return ALGORITHMS[algorithm].pkcs11;
 }
 
-/**
- * Get Azure Key Vault algorithm identifier for a standard algorithm.
- * @param {string} algorithm - Standard algorithm name
- * @returns {string} Azure Key Vault algorithm name
- */
 export function getAzureKeyVaultAlgorithm(algorithm) {
     assertSupportedSignatureAlgorithm(algorithm);
-    return AZURE_KEYVAULT_ALGORITHM_MAP[algorithm];
+    return ALGORITHMS[algorithm].azure;
 }

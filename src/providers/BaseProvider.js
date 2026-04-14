@@ -3,8 +3,7 @@
 import * as asn1js from "asn1js";
 import { PdfSignerError, ValidationError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";
-import { CertificateUtils } from "../utils/CertificateUtils.js";
-import { EXTENSION_OIDS } from "../utils/CertificateAttributes.js";
+import { CertificateUtils, EXTENSION_OIDS } from "../utils/CertificateUtils.js";
 
 /**
  * Abstract base class for all signing providers.
