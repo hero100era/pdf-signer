@@ -19,7 +19,7 @@
  * const pem = CertificateUtils.toPem(cert);
  */
 import { CertificateFormatter } from "./CertificateFormatter.js";
-import { CertificateAttributes } from "./CertificateAttributes.js";
+import { CertificateAttributes, ATTRIBUTE_OIDS, EXTENSION_OIDS } from "./CertificateAttributes.js";
 import { CertificateChain } from "./CertificateChain.js";
 
 export class CertificateUtils {
@@ -45,10 +45,6 @@ export class CertificateUtils {
     }
 
     // CertificateAttributes methods
-    static _getAttribute(cert, oid) {
-        return CertificateAttributes._getAttribute(cert, oid);
-    }
-
     static getAttribute(subject, oid) {
         return CertificateAttributes.getAttribute(subject, oid);
     }
@@ -79,6 +75,14 @@ export class CertificateUtils {
 
     static getInfo(cert) {
         return CertificateAttributes.getInfo(cert);
+    }
+
+    static getSubjectHex(cert) {
+        return CertificateAttributes.getSubjectHex(cert);
+    }
+
+    static getIssuerHex(cert) {
+        return CertificateAttributes.getIssuerHex(cert);
     }
 
     // CertificateChain methods

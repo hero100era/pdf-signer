@@ -11,6 +11,7 @@ import { defaultLogger } from "../utils/Logger.js";
 import {
     assertSupportedSignatureAlgorithm,
     getNodeHashName,
+    getAzureKeyVaultAlgorithm,
 } from "../core/algorithms.js";
 
 export class AzureKeyVaultProvider extends BaseProvider {
@@ -67,7 +68,7 @@ export class AzureKeyVaultProvider extends BaseProvider {
         assertSupportedSignatureAlgorithm(algorithm);
 
         try {
-            const azureAlgorithm = this._getAzureAlgorithm(algorithm);
+            const azureAlgorithm = getAzureKeyVaultAlgorithm(algorithm);
 
             // Azure signs the digest
             const digest = crypto
@@ -86,17 +87,5 @@ export class AzureKeyVaultProvider extends BaseProvider {
         this.cryptoClient = null;
         this.keyClient = null;
         await super.destroy();
-    }
-
-    _getAzureAlgorithm(algorithm) {
-        const map = {
-            SHA256withRSA: "RS256",
-            SHA384withRSA: "RS384",
-            SHA512withRSA: "RS512",
-            SHA256withECDSA: "ES256",
-            SHA384withECDSA: "ES384",
-            SHA512withECDSA: "ES512",
-        };
-        return map[algorithm];
     }
 }

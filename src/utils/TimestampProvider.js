@@ -1,6 +1,7 @@
 // src/utils/TimestampProvider.js
 import crypto from "crypto";
 import { defaultLogger } from "./Logger.js";
+import { CryptoError } from "./Errors.js";
 import { RFC3161Protocol } from "./RFC3161Protocol.js";
 import { HttpTimestampClient } from "./HttpTimestampClient.js";
 
@@ -49,7 +50,7 @@ export class TimestampProvider {
             return token;
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
-            throw new Error(`Timestamp request failed: ${msg}`);
+            throw new CryptoError(`Timestamp request failed: ${msg}`, "timestamp", error);
         }
     }
 }

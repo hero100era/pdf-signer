@@ -16,16 +16,12 @@ export class CertificateChain {
         const sorted = [];
         const remaining = [...certs];
 
-        // Map BER encodings for fast comparison
-        const getSubjectHex = (c) => Buffer.from(c.subject.toSchema().toBER(false)).toString("hex");
-        const getIssuerHex = (c) => Buffer.from(c.issuer.toSchema().toBER(false)).toString("hex");
-
-        // Find leaf
+        // Find leaf certificate
         let leaf = remaining.find(cert => !CertificateAttributes.isCA(cert));
         if (!leaf) {
             leaf = remaining.find(cert => {
-                const sHex = getSubjectHex(cert);
-                return !remaining.some(other => other !== cert && getIssuerHex(other) === sHex);
+                const sHex = CertificateAttributes.getSubjectHex(cert);
+                return !remaining.some(other => other !== cert && CertificateAttributes.getIssuerHex(other) === sHex);
             });
         }
         if (!leaf) leaf = remaining[0];
@@ -35,14 +31,14 @@ export class CertificateChain {
 
         while (remaining.length > 0) {
             const current = sorted[sorted.length - 1];
-            const iHex = getIssuerHex(current);
-            const nextIndex = remaining.findIndex(c => getSubjectHex(c) === iHex);
+            const iHex = CertificateAttributes.getIssuerHex(current);
+            const nextIndex = remaining.findIndex(c => CertificateAttributes.getSubjectHex(c) === iHex);
             if (nextIndex === -1) break;
-            
+
             const next = remaining[nextIndex];
             sorted.push(next);
             remaining.splice(nextIndex, 1);
-            
+
             if (CertificateAttributes.isSelfSigned(next)) break;
         }
 
@@ -64,14 +60,11 @@ export class CertificateChain {
             }
         }
 
-        const getSubjectHex = (c) => Buffer.from(c.subject.toSchema().toBER(false)).toString("hex");
-        const getIssuerHex = (c) => Buffer.from(c.issuer.toSchema().toBER(false)).toString("hex");
-
         for (let i = 0; i < chain.length - 1; i++) {
-            if (getIssuerHex(chain[i]) !== getSubjectHex(chain[i + 1])) {
-                return { 
-                    valid: false, 
-                    reason: `Chain broken between ${CertificateAttributes.getSubjectCN(chain[i])} and ${CertificateAttributes.getSubjectCN(chain[i+1])}` 
+            if (CertificateAttributes.getIssuerHex(chain[i]) !== CertificateAttributes.getSubjectHex(chain[i + 1])) {
+                return {
+                    valid: false,
+                    reason: `Chain broken between ${CertificateAttributes.getSubjectCN(chain[i])} and ${CertificateAttributes.getSubjectCN(chain[i+1])}`
                 };
             }
         }

@@ -1,5 +1,6 @@
 // src/utils/CertificateFormatter.js
 import * as pkijs from "pkijs";
+import { BufferUtils } from "./BufferUtils.js";
 
 /**
  * Handles PEM/DER certificate format conversions
@@ -13,7 +14,7 @@ export class CertificateFormatter {
     static fromPem(pem) {
         const b64 = pem.replace(/(-----(BEGIN|END) CERTIFICATE-----|[\s\r\n])/g, "");
         const der = Buffer.from(b64, "base64");
-        return pkijs.Certificate.fromBER(der.buffer.slice(der.byteOffset, der.byteOffset + der.byteLength));
+        return pkijs.Certificate.fromBER(BufferUtils.toArrayBuffer(der));
     }
 
     /**
@@ -34,7 +35,7 @@ export class CertificateFormatter {
      * @returns {pkijs.Certificate}
      */
     static fromDer(der) {
-        return pkijs.Certificate.fromBER(der.buffer.slice(der.byteOffset, der.byteOffset + der.byteLength));
+        return pkijs.Certificate.fromBER(BufferUtils.toArrayBuffer(der));
     }
 
     /**

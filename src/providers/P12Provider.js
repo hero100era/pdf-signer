@@ -64,8 +64,7 @@ export class P12Provider extends BaseProvider {
             this.initialized = true;
             this.logger.info(`P12Provider initialized with cert: ${CertificateUtils.getSubjectCN(sortedChain[0])}`);
         } catch (error) {
-            if (error instanceof ValidationError || error instanceof ProviderError) throw error;
-            throw new ProviderError(`P12Provider initialization failed: ${error.message}`, "P12Provider", error);
+            this._wrapError(error, "initialization");
         }
     }
 

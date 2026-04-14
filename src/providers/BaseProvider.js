@@ -4,6 +4,7 @@ import * as asn1js from "asn1js";
 import { PdfSignerError, ValidationError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
+import { EXTENSION_OIDS } from "../utils/CertificateAttributes.js";
 
 /**
  * Abstract base class for all signing providers.
@@ -113,7 +114,7 @@ export class BaseProvider {
      * Checks:
      * 1. Certificate is not a CA (end-entity only)
      * 2. Key Usage allows digital signatures
-     * 
+     *
      * @param {pkijs.Certificate} cert - The certificate to validate
      * @throws {ValidationError} If certificate is invalid for signing
      */
@@ -125,12 +126,12 @@ export class BaseProvider {
             );
         }
 
-        const ext = cert.extensions?.find(e => e.extnID === "2.5.29.15");
+        const ext = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.KEY_USAGE);
         if (ext) {
             try {
                 const kuAsn1 = asn1js.fromBER(ext.extnValue.valueBlock.valueHex);
                 if (kuAsn1.offset === -1) return;
-                
+
                 const ku = kuAsn1.result;
                 if (ku.valueBlock && ku.valueBlock.valueHex && ku.valueBlock.valueHex.byteLength > 0) {
                     const bits = new Uint8Array(ku.valueBlock.valueHex)[0];
@@ -158,5 +159,24 @@ export class BaseProvider {
             this.config.password = null;
             this.config.p12Buffer = null;
         }
+    }
+
+    /**
+     * Wrap provider operation errors consistently.
+     * Re-throws known error types, wraps unknown errors in ProviderError.
+     *
+     * @param {Error} error - The caught error
+     * @param {string} operation - Operation name for error context
+     * @throws {ProviderError|ValidationError|CryptoError}
+     */
+    _wrapError(error, operation) {
+        if (error instanceof ValidationError || error instanceof PdfSignerError) {
+            throw error;
+        }
+        throw new ProviderError(
+            `${this.constructor.name} ${operation} failed: ${error.message}`,
+            this.constructor.name,
+            error,
+        );
     }
 }

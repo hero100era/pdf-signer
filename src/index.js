@@ -42,7 +42,6 @@ export {
     ProviderType, 
     ProviderConfigSchema,
     validateProviderConfig,
-    normalizeProviderConfig,
     createProviderConfig,
 } from "./core/ProviderConfigSchema.js";
 
@@ -79,7 +78,7 @@ export { HttpTimestampClient } from "./utils/HttpTimestampClient.js";
  */
 export async function createProvider(type, config = {}) {
     const normalizedConfig = createProviderConfig(type, config);
-    
+
     const factories = {
         pem: async () => {
             const { PemProvider } = await import("./providers/PemProvider.js");

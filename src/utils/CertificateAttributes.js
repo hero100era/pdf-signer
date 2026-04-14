@@ -2,6 +2,26 @@
 import * as asn1js from "asn1js";
 
 /**
+ * Certificate attribute OIDs
+ */
+export const ATTRIBUTE_OIDS = {
+    COMMON_NAME: "2.5.4.3",
+    ORGANIZATION: "2.5.4.10",
+    ORGANIZATIONAL_UNIT: "2.5.4.11",
+    COUNTRY: "2.5.4.6",
+    EMAIL: "1.2.840.113549.1.9.1",
+};
+
+/**
+ * Extension OIDs
+ */
+export const EXTENSION_OIDS = {
+    BASIC_CONSTRAINTS: "2.5.29.19",
+    KEY_USAGE: "2.5.29.15",
+    AUTHORITY_INFO_ACCESS: "1.3.6.1.5.5.7.1.1",
+};
+
+/**
  * Handles certificate attribute extraction and inspection
  */
 export class CertificateAttributes {
@@ -28,7 +48,7 @@ export class CertificateAttributes {
      * @returns {string}
      */
     static getSubjectCN(cert) {
-        return this._getAttribute(cert, "2.5.4.3") || "Unknown";
+        return this._getAttribute(cert, ATTRIBUTE_OIDS.COMMON_NAME) || "Unknown";
     }
 
     /**
@@ -37,8 +57,26 @@ export class CertificateAttributes {
      * @returns {string}
      */
     static getIssuerCN(cert) {
-        const attribute = cert.issuer.typesAndValues.find(tv => tv.type === "2.5.4.3");
+        const attribute = cert.issuer.typesAndValues.find(tv => tv.type === ATTRIBUTE_OIDS.COMMON_NAME);
         return attribute?.value.valueBlock.value || "Unknown";
+    }
+
+    /**
+     * Get subject DN as hex string (for chain comparison)
+     * @param {pkijs.Certificate} cert
+     * @returns {string}
+     */
+    static getSubjectHex(cert) {
+        return Buffer.from(cert.subject.toSchema().toBER(false)).toString("hex");
+    }
+
+    /**
+     * Get issuer DN as hex string (for chain comparison)
+     * @param {pkijs.Certificate} cert
+     * @returns {string}
+     */
+    static getIssuerHex(cert) {
+        return Buffer.from(cert.issuer.toSchema().toBER(false)).toString("hex");
     }
 
     /**
@@ -47,7 +85,7 @@ export class CertificateAttributes {
      * @returns {boolean}
      */
     static isCA(cert) {
-        const ext = cert.extensions?.find(e => e.extnID === "2.5.29.19"); // Basic Constraints
+        const ext = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.BASIC_CONSTRAINTS);
         if (!ext) return false;
         try {
             const bc = asn1js.fromBER(ext.extnValue.valueBlock.valueHex).result;
@@ -77,9 +115,7 @@ export class CertificateAttributes {
      * @returns {boolean}
      */
     static isSelfSigned(cert) {
-        const issuer = Buffer.from(cert.issuer.toSchema().toBER(false)).toString("hex");
-        const subject = Buffer.from(cert.subject.toSchema().toBER(false)).toString("hex");
-        return issuer === subject;
+        return this.getSubjectHex(cert) === this.getIssuerHex(cert);
     }
 
     /**
@@ -98,16 +134,16 @@ export class CertificateAttributes {
         const getAttr = (oid) => this._getAttribute(cert, oid);
         return {
             subject: {
-                CN: getAttr("2.5.4.3"),
-                O: getAttr("2.5.4.10"),
-                OU: getAttr("2.5.4.11"),
-                C: getAttr("2.5.4.6"),
-                E: getAttr("1.2.840.113549.1.9.1"),
+                CN: getAttr(ATTRIBUTE_OIDS.COMMON_NAME),
+                O: getAttr(ATTRIBUTE_OIDS.ORGANIZATION),
+                OU: getAttr(ATTRIBUTE_OIDS.ORGANIZATIONAL_UNIT),
+                C: getAttr(ATTRIBUTE_OIDS.COUNTRY),
+                E: getAttr(ATTRIBUTE_OIDS.EMAIL),
             },
             issuer: {
                 CN: this.getIssuerCN(cert),
-                O: cert.issuer.typesAndValues.find(tv => tv.type === "2.5.4.10")?.value.valueBlock.value || "",
-                C: cert.issuer.typesAndValues.find(tv => tv.type === "2.5.4.6")?.value.valueBlock.value || "",
+                O: cert.issuer.typesAndValues.find(tv => tv.type === ATTRIBUTE_OIDS.ORGANIZATION)?.value.valueBlock.value || "",
+                C: cert.issuer.typesAndValues.find(tv => tv.type === ATTRIBUTE_OIDS.COUNTRY)?.value.valueBlock.value || "",
             },
             serialNumber: this.getSerialNumber(cert),
             validity: {

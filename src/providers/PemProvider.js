@@ -74,10 +74,7 @@ export class PemProvider extends BaseProvider {
             this.initialized = true;
             this.logger.info(`PemProvider initialized with cert: ${CertificateUtils.getSubjectCN(cert)}`);
         } catch (error) {
-            if (error instanceof ValidationError || error instanceof ProviderError || error instanceof CryptoError) {
-                throw error;
-            }
-            throw new ProviderError(`PemProvider initialization failed: ${error.message}`, "PemProvider", error);
+            this._wrapError(error, "initialization");
         }
     }
 

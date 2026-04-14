@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { CryptoError } from "./Errors.js";
 
 /**
  * RFC 3161 Timestamp Authority protocol handler
@@ -157,7 +158,7 @@ export class RFC3161Protocol {
 
             return token;
         } catch (error) {
-            throw new Error(`Failed to parse TSA response: ${error.message}`);
+            throw new CryptoError(`Failed to parse TSA response: ${error.message}`, "tsa_parse", error);
         }
     }
 
@@ -172,7 +173,7 @@ export class RFC3161Protocol {
         if (algo === 'sha256') {
             hash = crypto.createHash('sha256').update(data).digest();
         } else {
-            throw new Error(`Unsupported algorithm: ${algo}`);
+            throw new CryptoError(`Unsupported algorithm: ${algo}`, "digest");
         }
 
         // SHA-256 OID: 2.16.840.1.101.3.4.2.1

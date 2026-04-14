@@ -21,7 +21,7 @@ export const ProviderConfigSchema = {
                 atLeastOne: true,
             },
             key: {
-                type: "object", 
+                type: "object",
                 props: ["path", "pem"],
                 atLeastOne: true,
             },
@@ -107,69 +107,6 @@ export function validateProviderConfig(type, config) {
     }
 
     return true;
-}
-
-export function normalizeProviderConfig(type, config) {
-    const normalized = { ...config };
-
-    switch (type) {
-        case ProviderType.PEM:
-            normalized.cert = normalizeCertConfig(config.cert);
-            normalized.key = normalizeKeyConfig(config.key);
-            if (config.chain) {
-                normalized.chain = normalizeChainConfig(config.chain);
-            }
-            break;
-        case ProviderType.P12:
-            normalized.p12 = normalizeP12Config(config.p12);
-            break;
-    }
-
-    return normalized;
-}
-
-function normalizeCertConfig(cert) {
-    if (!cert) return null;
-    if (typeof cert === "string") {
-        if (cert.includes("-----BEGIN")) {
-            return { pem: cert };
-        }
-        return { path: cert };
-    }
-    return cert;
-}
-
-function normalizeKeyConfig(key) {
-    if (!key) return null;
-    if (typeof key === "string") {
-        if (key.includes("-----BEGIN")) {
-            return { pem: key };
-        }
-        return { path: key };
-    }
-    return key;
-}
-
-function normalizeChainConfig(chain) {
-    if (!chain) return null;
-    if (typeof chain === "string") {
-        return { path: chain };
-    }
-    if (Array.isArray(chain)) {
-        return { pem: chain };
-    }
-    return chain;
-}
-
-function normalizeP12Config(p12) {
-    if (!p12) return null;
-    if (typeof p12 === "string") {
-        return { path: p12 };
-    }
-    if (Buffer.isBuffer(p12)) {
-        return { buffer: p12 };
-    }
-    return p12;
 }
 
 export function createProviderConfig(type, options = {}) {

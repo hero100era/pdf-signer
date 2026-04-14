@@ -2,6 +2,8 @@
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import { defaultLogger } from "./Logger.js";
+import { BufferUtils } from "./BufferUtils.js";
+import { EXTENSION_OIDS } from "./CertificateAttributes.js";
 
 export class OCSPChecker {
     constructor(options = {}) {
@@ -55,7 +57,7 @@ export class OCSPChecker {
 
                 const arrayBuffer = await response.arrayBuffer();
                 const responseBuffer = Buffer.from(arrayBuffer);
-                const ocspRes = pkijs.OCSPResponse.fromBER(responseBuffer.buffer.slice(responseBuffer.byteOffset, responseBuffer.byteOffset + responseBuffer.byteLength));
+                const ocspRes = pkijs.OCSPResponse.fromBER(BufferUtils.toArrayBuffer(responseBuffer));
 
                 const status = await ocspRes.getCertificateStatus(cert, issuerCert);
                 this.logger.trace(`OCSP status result: ${JSON.stringify(status)}`);
@@ -138,14 +140,14 @@ export class OCSPChecker {
     }
 
     _getOCSPUrl(cert) {
-        const aia = cert.extensions?.find(ext => ext.extnID === "1.3.6.1.5.5.7.1.1");
+        const aia = cert.extensions?.find(ext => ext.extnID === EXTENSION_OIDS.AUTHORITY_INFO_ACCESS);
         if (!aia) return null;
 
         try {
             const aiaAsn1 = asn1js.fromBER(aia.extnValue.valueBlock.valueHex).result;
             for (const desc of aiaAsn1.valueBlock.value) {
                 const method = desc.valueBlock.value[0].valueBlock.toString();
-                if (method === "1.3.6.1.5.5.7.48.1") {
+                if (method === "1.3.6.1.5.5.7.48.1") { // OCSP access method OID
                     const location = desc.valueBlock.value[1];
                     if (location.idBlock.tagNumber === 6) {
                         return Buffer.from(location.valueBlock.valueHex).toString();

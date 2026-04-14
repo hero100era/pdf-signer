@@ -120,6 +120,20 @@ export const PKCS11_MECHANISM_MAP = {
 };
 
 /**
+ * Azure Key Vault signing algorithm identifiers.
+ * Maps standard algorithm names to Azure Key Vault algorithm names.
+ * @see https://docs.microsoft.com/en-us/azure/key-vault/keys/about-keys-details
+ */
+export const AZURE_KEYVAULT_ALGORITHM_MAP = {
+    SHA256withRSA: "RS256",
+    SHA384withRSA: "RS384",
+    SHA512withRSA: "RS512",
+    SHA256withECDSA: "ES256",
+    SHA384withECDSA: "ES384",
+    SHA512withECDSA: "ES512",
+};
+
+/**
  * Get AWS KMS algorithm identifier for a standard algorithm.
  * @param {string} algorithm - Standard algorithm name
  * @returns {string} AWS KMS SigningAlgorithm value
@@ -137,4 +151,14 @@ export function getAWSKMSAlgorithm(algorithm) {
 export function getPKCS11Mechanism(algorithm) {
     assertSupportedSignatureAlgorithm(algorithm);
     return PKCS11_MECHANISM_MAP[algorithm];
+}
+
+/**
+ * Get Azure Key Vault algorithm identifier for a standard algorithm.
+ * @param {string} algorithm - Standard algorithm name
+ * @returns {string} Azure Key Vault algorithm name
+ */
+export function getAzureKeyVaultAlgorithm(algorithm) {
+    assertSupportedSignatureAlgorithm(algorithm);
+    return AZURE_KEYVAULT_ALGORITHM_MAP[algorithm];
 }

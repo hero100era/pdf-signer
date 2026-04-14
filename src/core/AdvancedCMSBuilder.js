@@ -2,6 +2,7 @@ import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import crypto from "crypto";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
+import { BufferUtils } from "../utils/BufferUtils.js";
 import {
     getHashAlgorithm,
     getHashOID,
@@ -53,7 +54,7 @@ export class AdvancedCMSBuilder {
             }),
             new pkijs.Attribute({
                 type: OIDS.MESSAGE_DIGEST,
-                values: [new asn1js.OctetString({ valueHex: contentDigest.buffer.slice(contentDigest.byteOffset, contentDigest.byteOffset + contentDigest.byteLength) })],
+                values: [new asn1js.OctetString({ valueHex: BufferUtils.toArrayBuffer(contentDigest) })],
             }),
             new pkijs.Attribute({
                 type: OIDS.SIGNING_TIME,
@@ -69,7 +70,7 @@ export class AdvancedCMSBuilder {
                 value: [
                     new asn1js.Sequence({
                         value: [
-                            new asn1js.OctetString({ valueHex: certHash.buffer.slice(certHash.byteOffset, certHash.byteOffset + certHash.byteLength) }),
+                            new asn1js.OctetString({ valueHex: BufferUtils.toArrayBuffer(certHash) }),
                         ],
                     }),
                 ],
@@ -121,7 +122,7 @@ export class AdvancedCMSBuilder {
                     signatureAlgorithm: new pkijs.AlgorithmIdentifier({
                         algorithmId: getSignatureAlgorithmOID(signatureAlgorithm),
                     }),
-                    signature: new asn1js.OctetString({ valueHex: signature.buffer.slice(signature.byteOffset, signature.byteOffset + signature.byteLength) }),
+                    signature: new asn1js.OctetString({ valueHex: BufferUtils.toArrayBuffer(signature) }),
                     signedAttrs: new pkijs.SignedAndUnsignedAttributes({
                         type: 0,
                         attributes: attributes
@@ -138,7 +139,7 @@ export class AdvancedCMSBuilder {
                 attributes: [
                     new pkijs.Attribute({
                         type: OIDS.TIMESTAMP_TOKEN,
-                        values: [asn1js.fromBER(tsaResponse.buffer.slice(tsaResponse.byteOffset, tsaResponse.byteOffset + tsaResponse.byteLength)).result],
+                        values: [asn1js.fromBER(BufferUtils.toArrayBuffer(tsaResponse)).result],
                     })
                 ]
             });

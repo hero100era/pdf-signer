@@ -10,6 +10,7 @@ import { defaultLogger } from "../utils/Logger.js";
 import { ValidationError, CryptoError, StructureError } from "../utils/Errors.js";
 import { setupPkijs } from "../utils/pkijs-setup.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
+import { BufferUtils } from "../utils/BufferUtils.js";
 import {
     assertSupportedSignatureAlgorithm,
     getHashAlgorithm,
@@ -236,13 +237,13 @@ export class PdfSigner {
             for (const sigInfo of sigInfos) {
                 try {
                     const bytesToVerify = this.signatureHandler.extractBytesToSign(pdfBuffer, sigInfo.byteRange);
-                    const cms = pkijs.ContentInfo.fromBER(sigInfo.signature.buffer.slice(sigInfo.signature.byteOffset, sigInfo.signature.byteOffset + sigInfo.signature.byteLength));
+                    const cms = pkijs.ContentInfo.fromBER(BufferUtils.toArrayBuffer(sigInfo.signature));
                     const signedData = new pkijs.SignedData({ schema: cms.content });
 
                     const checkChain = this.options.verifyChain;
                     const result = await signedData.verify({
                         signer: 0,
-                        data: bytesToVerify.buffer.slice(bytesToVerify.byteOffset, bytesToVerify.byteOffset + bytesToVerify.byteLength),
+                        data: BufferUtils.toArrayBuffer(bytesToVerify),
                         checkChain,
                     });
 
