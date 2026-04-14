@@ -87,3 +87,54 @@ export function getHashOID(algorithmOrHash) {
 export function getSignatureAlgorithmOID(algorithm) {
     return OIDS[algorithm];
 }
+
+// ============================================================================
+// Provider-Specific Algorithm Mappings
+// ============================================================================
+
+/**
+ * AWS KMS signing algorithm identifiers.
+ * Maps standard algorithm names to AWS KMS SigningAlgorithm enum values.
+ * @see https://docs.aws.amazon.com/kms/latest/developerguide/asymmetric-key-specs.html
+ */
+export const AWS_KMS_ALGORITHM_MAP = {
+    SHA256withRSA: "RSASSA_PKCS1_V1_5_SHA_256",
+    SHA384withRSA: "RSASSA_PKCS1_V1_5_SHA_384",
+    SHA512withRSA: "RSASSA_PKCS1_V1_5_SHA_512",
+    SHA256withECDSA: "ECDSA_SHA_256",
+    SHA384withECDSA: "ECDSA_SHA_384",
+    SHA512withECDSA: "ECDSA_SHA_512",
+};
+
+/**
+ * PKCS#11 mechanism identifiers for HSM signing.
+ * Maps standard algorithm names to PKCS#11 CKM_* constants.
+ */
+export const PKCS11_MECHANISM_MAP = {
+    SHA256withRSA: "CKM_SHA256_RSA_PKCS",
+    SHA384withRSA: "CKM_SHA384_RSA_PKCS",
+    SHA512withRSA: "CKM_SHA512_RSA_PKCS",
+    SHA256withECDSA: "CKM_ECDSA_SHA256",
+    SHA384withECDSA: "CKM_ECDSA_SHA384",
+    SHA512withECDSA: "CKM_ECDSA_SHA512",
+};
+
+/**
+ * Get AWS KMS algorithm identifier for a standard algorithm.
+ * @param {string} algorithm - Standard algorithm name
+ * @returns {string} AWS KMS SigningAlgorithm value
+ */
+export function getAWSKMSAlgorithm(algorithm) {
+    assertSupportedSignatureAlgorithm(algorithm);
+    return AWS_KMS_ALGORITHM_MAP[algorithm];
+}
+
+/**
+ * Get PKCS#11 mechanism for a standard algorithm.
+ * @param {string} algorithm - Standard algorithm name
+ * @returns {string} PKCS#11 mechanism name
+ */
+export function getPKCS11Mechanism(algorithm) {
+    assertSupportedSignatureAlgorithm(algorithm);
+    return PKCS11_MECHANISM_MAP[algorithm];
+}

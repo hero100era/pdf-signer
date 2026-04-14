@@ -5,6 +5,7 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { ProviderError } from "../utils/Errors.js";
 import {
     assertSupportedSignatureAlgorithm,
+    getPKCS11Mechanism,
 } from "../core/algorithms.js";
 
 const require = createRequire(import.meta.url);
@@ -91,7 +92,8 @@ export class SoftHSMProvider extends BaseProvider {
 
         try {
             const Pkcs11js = require("pkcs11js");
-            const mechanism = this._getMechanism(Pkcs11js, algorithm);
+            const mechanismName = getPKCS11Mechanism(algorithm);
+            const mechanism = { mechanism: Pkcs11js[mechanismName] };
 
             this.pkcs11.C_SignInit(
                 this.session,
@@ -185,18 +187,6 @@ export class SoftHSMProvider extends BaseProvider {
             CertificateUtils.toPem(sortedChain[0]),
             sortedChain.map(c => CertificateUtils.toPem(c))
         );
-    }
-
-    _getMechanism(Pkcs11js, algorithm) {
-        const mechanismMap = {
-            SHA256withRSA: { mechanism: Pkcs11js.CKM_SHA256_RSA_PKCS },
-            SHA384withRSA: { mechanism: Pkcs11js.CKM_SHA384_RSA_PKCS },
-            SHA512withRSA: { mechanism: Pkcs11js.CKM_SHA512_RSA_PKCS },
-            SHA256withECDSA: { mechanism: Pkcs11js.CKM_ECDSA_SHA256 },
-            SHA384withECDSA: { mechanism: Pkcs11js.CKM_ECDSA_SHA384 },
-            SHA512withECDSA: { mechanism: Pkcs11js.CKM_ECDSA_SHA512 },
-        };
-        return mechanismMap[algorithm];
     }
 
     _getMaxSignatureSize(algorithm) {

@@ -1,7 +1,5 @@
 // src/utils/CertificateChain.js
-import * as asn1js from "asn1js";
 import { CertificateAttributes } from "./CertificateAttributes.js";
-import { ValidationError } from "./Errors.js";
 
 /**
  * Handles certificate chain validation and sorting
@@ -79,45 +77,5 @@ export class CertificateChain {
         }
 
         return { valid: true };
-    }
-
-    /**
-     * Validate that the signing certificate is suitable for PDF signing.
-     * Checks:
-     * 1. Certificate is not a CA (end-entity only)
-     * 2. Key Usage allows digital signatures
-     * 
-     * @param {pkijs.Certificate} signingCert - The certificate to validate
-     * @param {pkijs.Certificate[]} chainCerts - The full certificate chain (optional)
-     * @throws {ValidationError} If certificate is invalid for signing
-     */
-    static validateSigningCert(signingCert, chainCerts = []) {
-        if (CertificateAttributes.isCA(signingCert)) {
-            throw new ValidationError(
-                "The leaf certificate is marked as a CA certificate. " +
-                "PDF signing requires an end-entity certificate.",
-            );
-        }
-
-        const ext = signingCert.extensions?.find(e => e.extnID === "2.5.29.15");
-        if (ext) {
-            try {
-                const kuAsn1 = asn1js.fromBER(ext.extnValue.valueBlock.valueHex);
-                if (kuAsn1.offset === -1) return;
-                
-                const ku = kuAsn1.result;
-                if (ku.valueBlock && ku.valueBlock.valueHex && ku.valueBlock.valueHex.byteLength > 0) {
-                    const bits = new Uint8Array(ku.valueBlock.valueHex)[0];
-                    if (!(bits & 0x80) && !(bits & 0x40)) {
-                        throw new ValidationError(
-                            "The certificate key usage does not allow digital signatures. " +
-                            "Expected digitalSignature or nonRepudiation/contentCommitment.",
-                        );
-                    }
-                }
-            } catch (e) {
-                if (e instanceof ValidationError) throw e;
-            }
-        }
     }
 }

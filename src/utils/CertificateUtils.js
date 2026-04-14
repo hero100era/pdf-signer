@@ -1,6 +1,22 @@
 /**
- * Facade for certificate utilities
- * Maintains backward compatibility by re-exporting all methods from the three specialized classes
+ * Facade for certificate utilities.
+ * 
+ * Provides a unified interface for certificate operations while delegating
+ * to specialized classes:
+ * - CertificateFormatter: PEM/DER format conversions
+ * - CertificateAttributes: Attribute extraction and inspection
+ * - CertificateChain: Chain validation and sorting
+ * 
+ * @example
+ * // Parse a PEM certificate
+ * const cert = CertificateUtils.fromPem(pemString);
+ * 
+ * // Get certificate info
+ * const cn = CertificateUtils.getSubjectCN(cert);
+ * const isExpired = CertificateUtils.isExpired(cert);
+ * 
+ * // Convert back to PEM
+ * const pem = CertificateUtils.toPem(cert);
  */
 import { CertificateFormatter } from "./CertificateFormatter.js";
 import { CertificateAttributes } from "./CertificateAttributes.js";

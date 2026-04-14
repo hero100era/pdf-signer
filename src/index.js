@@ -1,24 +1,13 @@
 // src/index.js
+
+// ============================================================================
+// PUBLIC API
+// ============================================================================
+
+// Main signer class
 export { PdfSigner } from "./core/PdfSigner.js";
-export { SignatureHandler } from "./core/SignatureHandler.js";
-export { SignatureExtractor } from "./core/SignatureExtractor.js";
-export { AdvancedCMSBuilder } from "./core/AdvancedCMSBuilder.js";
-export { PdfFormHandler } from "./core/PdfFormHandler.js";
-export { SignatureAppearanceBuilder } from "./core/SignatureAppearanceBuilder.js";
-export { PdfIncrementalUpdater } from "./core/PdfIncrementalUpdater.js";
-export { ProviderPool, providerPool } from "./core/ProviderPool.js";
-export * from "./core/constants.js";
 
-// Config Schema
-export { 
-    ProviderType, 
-    ProviderConfigSchema,
-    validateProviderConfig,
-    normalizeProviderConfig,
-    createProviderConfig,
-} from "./core/ProviderConfigSchema.js";
-
-// Providers
+// Signature providers
 export { BaseProvider } from "./providers/BaseProvider.js";
 export { P12Provider } from "./providers/P12Provider.js";
 export { PemProvider } from "./providers/PemProvider.js";
@@ -27,20 +16,60 @@ export { CloudKMSProvider } from "./providers/CloudKMSProvider.js";
 export { AWSKMSProvider } from "./providers/AWSKMSProvider.js";
 export { AzureKeyVaultProvider } from "./providers/AzureKeyVaultProvider.js";
 
-// Utilities
+// Timestamp support
 export { TimestampProvider } from "./utils/TimestampProvider.js";
-export { RFC3161Protocol } from "./utils/RFC3161Protocol.js";
-export { HttpTimestampClient } from "./utils/HttpTimestampClient.js";
+
+// Certificate utilities
+export { CertificateUtils } from "./utils/CertificateUtils.js";
+
+// Configuration constants
+export * from "./core/constants.js";
+
+// ============================================================================
+// ADVANCED/INTERNAL API
+// ============================================================================
+
+// Signature internals (for advanced customization)
+export { SignatureHandler } from "./core/SignatureHandler.js";
+export { SignatureExtractor } from "./core/SignatureExtractor.js";
+export { AdvancedCMSBuilder } from "./core/AdvancedCMSBuilder.js";
+export { PdfFormHandler } from "./core/PdfFormHandler.js";
+export { SignatureAppearanceBuilder } from "./core/SignatureAppearanceBuilder.js";
+export { PdfIncrementalUpdater } from "./core/PdfIncrementalUpdater.js";
+
+// Provider configuration
 export { 
-    CertificateUtils, 
-    CertificateFormatter, 
-    CertificateAttributes, 
+    ProviderType, 
+    ProviderConfigSchema,
+    validateProviderConfig,
+    normalizeProviderConfig,
+    createProviderConfig,
+} from "./core/ProviderConfigSchema.js";
+
+// Provider pooling (for high-performance scenarios)
+export { ProviderPool, providerPool } from "./core/ProviderPool.js";
+
+// Certificate internals
+export { 
+    CertificateFormatter,
+    CertificateAttributes,
     CertificateChain 
 } from "./utils/CertificateUtils.js";
+
+// Buffer utilities
 export { BufferUtils } from "./utils/BufferUtils.js";
-export { BufferWriter } from "./utils/BufferWriter.js";
+
+// OCSP utilities
 export { OCSPBatcher } from "./utils/OCSPBatcher.js";
 export { OCSPChecker } from "./utils/OCSPChecker.js";
+
+// Timestamp internals
+export { RFC3161Protocol } from "./utils/RFC3161Protocol.js";
+export { HttpTimestampClient } from "./utils/HttpTimestampClient.js";
+
+// ============================================================================
+// FACTORY FUNCTION
+// ============================================================================
 
 /**
  * Factory - lazily imports provider to avoid loading unused dependencies

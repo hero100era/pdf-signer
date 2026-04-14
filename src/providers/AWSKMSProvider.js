@@ -11,6 +11,7 @@ import { defaultLogger } from "../utils/Logger.js";
 import {
     assertSupportedSignatureAlgorithm,
     getNodeHashName,
+    getAWSKMSAlgorithm,
 } from "../core/algorithms.js";
 
 export class AWSKMSProvider extends BaseProvider {
@@ -58,7 +59,7 @@ export class AWSKMSProvider extends BaseProvider {
         assertSupportedSignatureAlgorithm(algorithm);
 
         try {
-            const signingAlgorithm = this._getAWSAlgorithm(algorithm);
+            const signingAlgorithm = getAWSKMSAlgorithm(algorithm);
             const message = crypto
                 .createHash(getNodeHashName(algorithm))
                 .update(dataToSign)
@@ -85,17 +86,5 @@ export class AWSKMSProvider extends BaseProvider {
             this.kmsClient = null;
         }
         await super.destroy();
-    }
-
-    _getAWSAlgorithm(algorithm) {
-        const map = {
-            SHA256withRSA: "RSASSA_PKCS1_V1_5_SHA_256",
-            SHA384withRSA: "RSASSA_PKCS1_V1_5_SHA_384",
-            SHA512withRSA: "RSASSA_PKCS1_V1_5_SHA_512",
-            SHA256withECDSA: "ECDSA_SHA_256",
-            SHA384withECDSA: "ECDSA_SHA_384",
-            SHA512withECDSA: "ECDSA_SHA_512",
-        };
-        return map[algorithm];
     }
 }

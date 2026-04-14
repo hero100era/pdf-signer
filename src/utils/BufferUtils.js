@@ -8,6 +8,32 @@ import * as asn1js from "asn1js";
  */
 export class BufferUtils {
   /**
+   * Convert Node.js Buffer to ArrayBuffer for WebCrypto/pkijs compatibility.
+   * 
+   * This pattern was duplicated in 10+ locations. Centralizing it here ensures
+   * correct handling of Buffer's byteOffset.
+   * 
+   * @param {Buffer} buffer - Node.js Buffer to convert
+   * @returns {ArrayBuffer} - ArrayBuffer view of the same data
+   */
+  static toArrayBuffer(buffer) {
+    return buffer.buffer.slice(
+      buffer.byteOffset,
+      buffer.byteOffset + buffer.byteLength
+    );
+  }
+
+  /**
+   * Convert ArrayBuffer to Node.js Buffer.
+   * 
+   * @param {ArrayBuffer} arrayBuffer - ArrayBuffer to convert
+   * @returns {Buffer} - Node.js Buffer
+   */
+  static fromArrayBuffer(arrayBuffer) {
+    return Buffer.from(arrayBuffer);
+  }
+
+  /**
    * Trim ASN.1 padding from signature buffer
    * 
    * This method consolidates padding-trimming logic that was previously duplicated:

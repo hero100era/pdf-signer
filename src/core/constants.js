@@ -9,5 +9,3 @@ export const MIN_SIGNATURE_HEX = 100;
 export const MAX_SIGNATURE_HEX = 200000;
 
 export const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
-
-export const DEFAULT_SIGNATURE_BUFFER_SIZE = 1024;

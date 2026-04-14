@@ -6,7 +6,30 @@ import { defaultLogger } from "../utils/Logger.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 
 /**
- * Abstract base class for all signing providers
+ * Abstract base class for all signing providers.
+ * 
+ * Provides the interface for different signing backends:
+ * - PemProvider: PEM-formatted certificates and keys
+ * - P12Provider: PKCS#12 (.p12/.pfx) files
+ * - SoftHSMProvider: PKCS#11 HSM integration
+ * - AWSKMSProvider: AWS Key Management Service
+ * - CloudKMSProvider: Google Cloud KMS
+ * - AzureKeyVaultProvider: Azure Key Vault
+ * 
+ * @abstract
+ * @example
+ * class MyProvider extends BaseProvider {
+ *     async initialize() {
+ *         // Load certificates and keys
+ *         this.setCertificates(leafPem, chainPems);
+ *         this.initialized = true;
+ *     }
+ *     
+ *     async sign(dataToSign, algorithm) {
+ *         this.ensureInitialized();
+ *         // Return signature as Buffer
+ *     }
+ * }
  */
 export class BaseProvider {
     constructor(config = {}) {

@@ -4,6 +4,13 @@ import { defaultLogger } from "../utils/Logger.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
 
 /**
+ * Shared global signature cache for all SignatureExtractor instances.
+ * Enables cache reuse across multiple PdfSigner instances in server contexts.
+ * @type {Map<string, {signatures: Array, timestamp: number}>}
+ */
+const globalSignatureCache = new Map();
+
+/**
  * Extracts digital signatures from PDF documents.
  * Consolidates extraction logic previously split between PdfSigner and SignatureHandler.
  * 
@@ -16,12 +23,22 @@ import { BufferUtils } from "../utils/BufferUtils.js";
  * OPTIMIZATION: Caches extracted signatures by PDF hash for 30-50% faster verification
  */
 export class SignatureExtractor {
+  /**
+   * Create a SignatureExtractor instance.
+   * 
+   * @param {Object} options - Configuration options
+   * @param {import("../utils/Logger.js").Logger} [options.logger] - Logger instance
+   * @param {number} [options.minSignatureHex=32] - Minimum signature hex length
+   * @param {number} [options.cacheTTL=1800000] - Cache TTL in milliseconds (default 30 min)
+   * @param {boolean} [options.useGlobalCache=true] - Use shared global cache
+   */
   constructor(options = {}) {
     this.logger = options.logger || defaultLogger;
     this.minSignatureHex = options.minSignatureHex || 32;
     
-    // Signature caching (Phase 3 optimization)
-    this.cache = new Map(); // pdfHash → { signatures, timestamp }
+    // Use global cache by default for server scenarios
+    this.useGlobalCache = options.useGlobalCache !== false;
+    this.cache = this.useGlobalCache ? globalSignatureCache : new Map();
     this.cacheTTL = options.cacheTTL || 30 * 60 * 1000; // 30 minutes
   }
 
@@ -312,6 +329,13 @@ export class SignatureExtractor {
   }
 
   /**
+   * Clear the global signature cache (affects all instances using global cache)
+   */
+  static clearGlobalCache() {
+    globalSignatureCache.clear();
+  }
+
+  /**
    * Get cache statistics
    */
   getCacheStats() {
@@ -319,6 +343,7 @@ export class SignatureExtractor {
       size: this.cache.size,
       maxSize: 100,
       ttl: this.cacheTTL,
+      isGlobal: this.useGlobalCache,
     };
   }
 }

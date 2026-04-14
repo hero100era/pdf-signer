@@ -6,7 +6,7 @@ import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
 import { SignatureExtractor } from "./SignatureExtractor.js";
 import { TimestampProvider } from "../utils/TimestampProvider.js";
 import { OCSPChecker } from "../utils/OCSPChecker.js";
-import { Logger, defaultLogger } from "../utils/Logger.js";
+import { defaultLogger } from "../utils/Logger.js";
 import { ValidationError, CryptoError, StructureError } from "../utils/Errors.js";
 import { setupPkijs } from "../utils/pkijs-setup.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
@@ -21,21 +21,50 @@ import {
 
 setupPkijs();
 
+/**
+ * Main class for signing and verifying PDF documents.
+ * 
+ * Supports multiple signature providers (PEM, P12, HSM, cloud KMS) and
+ * optional RFC 3161 timestamping for long-term validation.
+ * 
+ * @example
+ * const signer = new PdfSigner({ algorithm: "SHA256withRSA" });
+ * const signedPdf = await signer.sign(pdfBuffer, provider, {
+ *     reason: "Document Approval",
+ *     location: "New York",
+ *     pageIndex: 0,
+ *     rect: [50, 50, 250, 150],
+ * });
+ */
 export class PdfSigner {
     /**
-     * @param {Object} options - Signer configuration options
-     * @param {Object} deps - Optional dependency injection for testing/customization
-     * @param {SignatureHandler} deps.signatureHandler - Custom signature handler
-     * @param {AdvancedCMSBuilder} deps.cmsBuilder - Custom CMS builder
-     * @param {SignatureExtractor} deps.extractor - Custom signature extractor
-     * @param {TimestampProvider} deps.timestampProvider - Custom timestamp provider
-     * @param {OCSPChecker} deps.ocspChecker - Custom OCSP checker
+     * Create a new PdfSigner instance.
+     * 
+     * @param {Object} [options] - Signer configuration options
+     * @param {string} [options.algorithm="SHA256withRSA"] - Signature algorithm
+     *   (SHA256withRSA, SHA384withRSA, SHA512withRSA, SHA256withECDSA, SHA384withECDSA, SHA512withECDSA)
+     * @param {boolean} [options.includeTimestamp=false] - Include RFC 3161 timestamp
+     * @param {string} [options.tsaUrl] - Time Stamping Authority URL (or set TSA_URL env var)
+     * @param {string} [options.tsaUsername] - TSA authentication username
+     * @param {string} [options.tsaPassword] - TSA authentication password
+     * @param {number} [options.signaturePlaceholderSize] - Bytes reserved for signature
+     * @param {boolean} [options.includeLTV=false] - Include LTV (Long-Term Validation) data
+     * @param {boolean} [options.verifyChain=true] - Verify certificate chain during verification
+     * @param {import("../utils/Logger.js").Logger} [options.logger] - Custom logger instance
+     * @param {Object} [deps] - Dependency injection for testing/customization
+     * @param {SignatureHandler} [deps.signatureHandler] - Custom signature handler
+     * @param {AdvancedCMSBuilder} [deps.cmsBuilder] - Custom CMS builder
+     * @param {SignatureExtractor} [deps.extractor] - Custom signature extractor
+     * @param {TimestampProvider} [deps.timestampProvider] - Custom timestamp provider
+     * @param {OCSPChecker} [deps.ocspChecker] - Custom OCSP checker
      */
     constructor(options = {}, deps = {}) {
         const includeTimestamp = options.includeTimestamp ?? !!(options.tsaUrl || process.env.TSA_URL);
         const verifyChain = options.verifyChain !== undefined ? options.verifyChain : true;
 
-        this.logger = options.logger instanceof Logger ? options.logger : defaultLogger;
+        this.logger = (options.logger && typeof options.logger.info === 'function' && typeof options.logger.error === 'function')
+            ? options.logger
+            : defaultLogger;
         
         this.options = {
             algorithm: "SHA256withRSA",
@@ -72,6 +101,24 @@ export class PdfSigner {
         }
     }
 
+    /**
+     * Sign a PDF document.
+     * 
+     * @param {Buffer} pdfBuffer - The PDF document to sign
+     * @param {import("../providers/BaseProvider.js").BaseProvider} provider - Initialized signature provider
+     * @param {Object} [signatureMetadata] - Signature appearance and metadata
+     * @param {string} [signatureMetadata.reason] - Reason for signing
+     * @param {string} [signatureMetadata.location] - Location of signing
+     * @param {string} [signatureMetadata.contactInfo] - Contact information
+     * @param {number} [signatureMetadata.pageIndex=0] - Page for signature field (0-indexed)
+     * @param {number[]} [signatureMetadata.rect] - Signature field coordinates [x1, y1, x2, y2]
+     * @param {string} [signatureMetadata.fieldName] - Custom signature field name
+     * @param {Date} [signatureMetadata.signingTime] - Custom signing time
+     * @param {boolean} [signatureMetadata.invisible] - Create invisible signature
+     * @returns {Promise<Buffer>} The signed PDF document
+     * @throws {ValidationError} If input validation fails
+     * @throws {CryptoError} If cryptographic operations fail
+     */
     async sign(pdfBuffer, provider, signatureMetadata = {}) {
         if (!pdfBuffer || !Buffer.isBuffer(pdfBuffer)) {
             throw new ValidationError("pdfBuffer must be a Buffer");
@@ -161,11 +208,25 @@ export class PdfSigner {
         return { certs, ocsps };
     }
 
+    /**
+     * Verify the most recent signature in a PDF document.
+     * 
+     * @param {Buffer} pdfBuffer - The signed PDF document to verify
+     * @returns {Promise<{valid: boolean, reason?: string, signerInfo?: Object, fieldName?: string}>}
+     *   Verification result with validity status and signer info
+     */
     async verify(pdfBuffer) {
         const results = await this.verifyAll(pdfBuffer);
         return results[results.length - 1] || { valid: false, reason: "No signature found" };
     }
 
+    /**
+     * Verify all signatures in a PDF document.
+     * 
+     * @param {Buffer} pdfBuffer - The signed PDF document to verify
+     * @returns {Promise<Array<{valid: boolean, reason?: string, signerInfo?: Object, fieldName?: string}>>}
+     *   Array of verification results, one per signature
+     */
     async verifyAll(pdfBuffer) {
         try {
             const sigInfos = await this.extractor.extractAll(pdfBuffer);
