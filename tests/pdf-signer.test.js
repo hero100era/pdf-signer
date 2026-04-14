@@ -3,7 +3,8 @@ import { describe, it, expect, beforeAll, afterAll, vi, beforeEach } from "vites
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import { PDFDocument } from "pdf-lib";
-import { PdfSigner, PemProvider } from "../src/index.js";
+import { readFile } from "fs/promises";
+import { PdfSigner, PemProvider, CertificateUtils } from "../src/index.js";
 import { OCSPChecker } from "../src/utils/OCSPChecker.js";
 import crypto from "crypto";
 
@@ -70,14 +71,80 @@ describe("PdfSigner", () => {
 });
 
 describe("OCSPChecker", () => {
-    it("distinguishes revoked and good statuses", async () => {
-        const checker = new OCSPChecker();
-        
-        // Mock axios.post to return test data directly
-        // For now, just verify that the checker can be instantiated and called
-        // Full OCSP response building is complex due to ASN.1 encoding quirks
-        
+    let checker;
+
+    beforeEach(() => {
+        checker = new OCSPChecker();
+    });
+
+    it("should be instantiated with default options", () => {
         expect(checker).toBeDefined();
         expect(typeof checker.check).toBe("function");
+        expect(checker.options.timeout).toBe(10000);
+    });
+
+    it("should handle certificate without OCSP URL", async () => {
+        const cert = CertificateUtils.fromPem(await readFile("./certs/cert.pem", "utf-8"));
+        const issuerCert = cert; // Self-signed for test
+
+        const result = await checker.check(cert, issuerCert);
+
+        // Should return unknown status when no OCSP URL is present
+        expect(result.status).toBe("unknown");
+        expect(result.reason).toBeDefined();
+    });
+
+    it("should select SHA-256 for modern RSA certificates", async () => {
+        const cert = CertificateUtils.fromPem(await readFile("./certs/cert.pem", "utf-8"));
+        
+        // Mock issuer cert with SHA-256 signature algorithm
+        const mockIssuerCert = {
+            signatureAlgorithm: {
+                algorithmId: "1.2.840.113549.1.1.11", // sha256WithRSAEncryption
+            },
+        };
+
+        const hashAlgo = checker._selectOCSPHashAlgorithm(mockIssuerCert);
+        expect(hashAlgo).toBe("SHA-256");
+    });
+
+    it("should select SHA-256 for ECDSA certificates", async () => {
+        const mockIssuerCert = {
+            signatureAlgorithm: {
+                algorithmId: "1.2.840.10045.4.3.2", // ecdsa-with-SHA256
+            },
+        };
+
+        const hashAlgo = checker._selectOCSPHashAlgorithm(mockIssuerCert);
+        expect(hashAlgo).toBe("SHA-256");
+    });
+
+    it("should fall back to SHA-1 for legacy certificates", async () => {
+        const mockIssuerCert = {
+            signatureAlgorithm: {
+                algorithmId: "1.2.840.113549.1.1.4", // md5WithRSAEncryption (legacy)
+            },
+        };
+
+        const hashAlgo = checker._selectOCSPHashAlgorithm(mockIssuerCert);
+        expect(hashAlgo).toBe("SHA-1");
+    });
+
+    it("should default to SHA-256 when issuer cert is missing", async () => {
+        const hashAlgo = checker._selectOCSPHashAlgorithm(null);
+        expect(hashAlgo).toBe("SHA-256");
+    });
+
+    it("should handle network timeout gracefully", async () => {
+        const cert = CertificateUtils.fromPem(await readFile("./certs/cert.pem", "utf-8"));
+        const issuerCert = cert;
+
+        // Create checker with very short timeout
+        const shortTimeoutChecker = new OCSPChecker({ timeout: 1 });
+        
+        const result = await shortTimeoutChecker.check(cert, issuerCert);
+        
+        // Should return unknown status on timeout/error
+        expect(result.status).toBe("unknown");
     });
 });
