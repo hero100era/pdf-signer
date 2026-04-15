@@ -97,6 +97,7 @@ export class PdfSigner {
             tsaPassword: options.tsaPassword || process.env.TSA_PASSWORD || null,
             signaturePlaceholderSize: options.signaturePlaceholderSize || (includeTimestamp ? SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP : SIGNATURE_PLACEHOLDER_SIZE_DEFAULT),
             includeLTV,
+            strictLTV: options.strictLTV ?? false,
             eidasLevel: eidasParams.level,
             subFilter: options.subFilter || eidasParams.subFilter,
         };
@@ -212,31 +213,10 @@ export class PdfSigner {
 
         const signedPdf = this.signatureHandler.insertSignature(pdfBytes, cmsSignature, signatureOffset, signatureLength);
 
-        // Add VRI for PAdES-LT compliance if LTV is enabled
-        if (this.options.includeLTV && ltvData) {
-            this.logger.info("[PdfSigner] Adding VRI entry for PAdES-LT...");
-            const sigHash = crypto.createHash("sha1").update(cmsSignature).digest("hex");
-            
-            const pdfDoc = await PDFDocument.load(signedPdf, { ignoreEncryption: true });
-            this.signatureHandler.formHandler.addVRI(pdfDoc, sigHash, ltvData);
-            
-            const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
-            // The signature is already in the buffer, so we just append the DSS/VRI update
-            // We need to resolve which refs were modified (Catalog and new DSS/VRI objects)
-            const dssRef = pdfDoc.catalog.get(PDFName.of("DSS"));
-            const modifiedRefs = [pdfDoc.catalog.ref];
-            if (dssRef instanceof PDFRef) modifiedRefs.push(dssRef);
-
-            const ltvPdf = await this.signatureHandler.incrementalUpdater.saveIncremental(pdfDoc, signedPdf, modifiedRefs, originalLargestObjNum);
-
-            // Level LTA requires a Document Timestamp (id-aa-ets-archiveTimestampV3) 
-            // but in PDF this is done via a /Type/DocTimeStamp signature entry
-            if (this.options.eidasLevel === EIDAS_LEVELS.LTA) {
-                this.logger.info("[PdfSigner] Appending Document Timestamp for PAdES-LTA...");
-                return this.addDocumentTimestamp(ltvPdf);
-            }
-
-            return ltvPdf;
+        // Level LTA requires a final Document Timestamp covering the signature and DSS
+        if (this.options.eidasLevel === EIDAS_LEVELS.LTA) {
+            this.logger.info("[PdfSigner] Appending Document Timestamp for PAdES-LTA...");
+            return this.addDocumentTimestamp(signedPdf);
         }
 
         return signedPdf;
@@ -290,7 +270,11 @@ export class PdfSigner {
                         }
                     })
                     .catch(e => {
-                        this.logger.warn(`Revocation check failed for cert ${i}: ${e.message}`);
+                        const msg = `Revocation check failed for cert ${i}: ${e.message}`;
+                        this.logger.warn(msg);
+                        if (this.options.strictLTV) {
+                            throw new ProviderError(msg, "RevocationCheck", e);
+                        }
                     })
             );
         }
@@ -375,7 +359,7 @@ export class PdfSigner {
                             const sigHash = crypto.createHash(hashAlg).update(sigValue).digest();
                             
                             // Validate MessageImprint and nonce in timestamp
-                            RFC3161Protocol.validateToken(tspToken, sigHash);
+                            await RFC3161Protocol.validateToken(tspToken, sigHash);
                             timestampValid = true;
                         } catch (e) {
                             this.logger.warn(`Timestamp validation failed for ${sigInfo.fieldName}: ${e.message}`);
@@ -387,7 +371,7 @@ export class PdfSigner {
                             const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
                             const sigHash = crypto.createHash(hashAlg).update(bytesToVerify).digest();
                             
-                            RFC3161Protocol.validateToken(tspToken, sigHash);
+                            await RFC3161Protocol.validateToken(tspToken, sigHash);
                             timestampValid = true;
                         } catch (e) {
                             this.logger.warn(`DocTimeStamp validation failed for ${sigInfo.fieldName}: ${e.message}`);

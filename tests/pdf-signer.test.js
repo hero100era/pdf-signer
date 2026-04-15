@@ -51,7 +51,11 @@ describe("PdfSigner", () => {
     let pdfBuffer;
 
     beforeAll(async () => {
-        provider = new PemProvider({ certPath: "./certs/cert.pem", keyPath: "./certs/key.pem" });
+        provider = new PemProvider({
+            certPath: "./certs/cert.pem",
+            keyPath: "./certs/key.pem",
+            verifyChain: false,
+        });
         await provider.initialize();
         signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
         pdfBuffer = await createTestPdf();

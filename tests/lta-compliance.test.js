@@ -20,6 +20,7 @@ describe("PAdES-LTA Level Compliance", () => {
         provider = new PemProvider({
             certPath: "./certs/cert.pem",
             keyPath: "./certs/key.pem",
+            verifyChain: false,
         });
         await provider.initialize();
         testPdfBuffer = await createTestPdf();

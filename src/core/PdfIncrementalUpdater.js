@@ -84,7 +84,8 @@ export class PdfIncrementalUpdater {
         const sortedObjectNumbers = Object.keys(objectOffsets).map(Number).sort((a, b) => a - b);
         
         const xrefOffset = currentOffset;
-        const xrefLines = ["xref\n"];
+        // Ensure xref starts on a clean line with standard CRLF
+        const xrefLines = ["\r\nxref\r\n"];
         
         if (sortedObjectNumbers.length > 0) {
             let start = sortedObjectNumbers[0];
@@ -122,10 +123,11 @@ export class PdfIncrementalUpdater {
             throw new StructureError("Could not find PDF Root catalog for incremental update");
         }
         
-        const rootStr = rootRef instanceof PDFRef ? rootRef.toString() : rootRef.toString();
+        const rootStr = rootRef.toString();
 
         // Construct trailer manually to ensure all required fields are present and properly formatted
         // Prev points to the previous XRef table for backward chaining.
+        // All fields separated by single spaces, dictionary wrapped in standard delimiters.
         let trailerString = `<< /Size ${pdfDoc.context.largestObjectNumber + 1} /Root ${rootStr} /Prev ${prevXrefOffset}`;
         
         // Try to preserve ID if it exists in original trailer for consistency
@@ -134,12 +136,17 @@ export class PdfIncrementalUpdater {
             trailerString += ` /ID ${originalTrailerInfo.rawID}`;
         }
         
+        // Include Info if it exists to maintain metadata tree
+        if (originalTrailerInfo && originalTrailerInfo.rawInfo) {
+            trailerString += ` /Info ${originalTrailerInfo.rawInfo}`;
+        }
+        
         trailerString += " >>";
         
         const trailerBuffer = Buffer.concat([
-            Buffer.from("trailer\n"),
+            Buffer.from("trailer\r\n"),
             Buffer.from(trailerString, "latin1"),
-            Buffer.from(`\nstartxref\n${xrefOffset}\n%%EOF\n`)
+            Buffer.from(`\r\nstartxref\r\n${xrefOffset}\r\n%%EOF\r\n`)
         ]);
         incrementalPart.push(trailerBuffer);
 
@@ -152,12 +159,14 @@ export class PdfIncrementalUpdater {
      * @private
      */
     _appendXrefSubsection(lines, start, count, offsets) {
-        lines.push(`${start} ${count}\n`);
+        lines.push(`${start} ${count}\r\n`);
         for (let i = 0; i < count; i++) {
             const offset = offsets[start + i];
             // PDF 32000-1:2008, 7.5.4 Cross-Reference Table:
             // "Each entry shall be 20 bytes long, including EOL."
-            // Format: 10-digit offset, space, 5-digit gen, space, f/n, EOL (\r\n)
+            // Format: 10-digit offset (10) + space (1) + 5-digit gen (5) + space (1) + 'n' (1) + space (1) + LF (1) = 20
+            // OR: 10-digit offset (10) + space (1) + 5-digit gen (5) + space (1) + 'n' (1) + 2-char EOL (2) = 20
+            // We'll use the latter with standard \r\n (CRLF).
             lines.push(offset.toString().padStart(10, "0") + " 00000 n\r\n");
         }
     }
@@ -195,6 +204,11 @@ export class PdfIncrementalUpdater {
         const result = {};
         if (idMatch) {
             result.rawID = idMatch[1];
+        }
+
+        const infoMatch = trailerPart.match(/\/Info\s+(\d+\s+\d+\s+R)/);
+        if (infoMatch) {
+            result.rawInfo = infoMatch[1];
         }
         
         return result;

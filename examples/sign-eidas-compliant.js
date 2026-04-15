@@ -21,6 +21,7 @@ async function signEIDASBaseline() {
     const provider = new PemProvider({
         certPath: "./certs/cert.pem",
         keyPath: "./certs/key.pem",
+        verifyChain: false, // Set to true in production with real certificates
     });
     await provider.initialize();
 
@@ -63,6 +64,7 @@ async function signEIDASWithTimestamp() {
     const provider = new PemProvider({
         certPath: "./certs/cert.pem",
         keyPath: "./certs/key.pem",
+        verifyChain: false, // Set to true in production
     });
     await provider.initialize();
 
@@ -97,6 +99,7 @@ async function signEIDASWithLTV() {
     const provider = new PemProvider({
         certPath: "./certs/cert.pem",
         keyPath: "./certs/key.pem",
+        verifyChain: false, // Set to true in production
     });
     await provider.initialize();
 
@@ -126,6 +129,45 @@ async function signEIDASWithLTV() {
     await provider.destroy();
 }
 
+async function signEIDASWithArchive() {
+    console.log("\n=== PAdES-LTA Signature (eIDAS Archival Level) ===");
+
+    const tsaUrl = process.env.TSA_URL || "http://timestamp.digicert.com";
+
+    const provider = new PemProvider({
+        certPath: "./certs/cert.pem",
+        keyPath: "./certs/key.pem",
+        verifyChain: false,
+    });
+    await provider.initialize();
+
+    // Create PAdES-LTA signature (Long Term Archival)
+    // This adds baseline signature + LTV (DSS) + Archive Timestamp
+    const signer = new PdfSigner({
+        algorithm: "SHA256withRSA",
+        eidasLevel: EIDAS_LEVELS.LTA, // or "lta-level"
+        tsaUrl: tsaUrl,
+        includeLTV: true,
+        verifyChain: false,
+    });
+
+    const pdfBuffer = await readFile("./output/test.pdf");
+
+    const signedPdf = await signer.sign(pdfBuffer, provider, {
+        reason: "Archival Quality Signature",
+        location: "Luxembourg City, Luxembourg",
+        pageIndex: 0,
+        rect: [50, 50, 250, 150],
+    });
+
+    await writeFile("./output/test-signed-eidas-lta.pdf", signedPdf);
+    console.log(`✅ PAdES-LTA signed PDF saved: ${signedPdf.length} bytes`);
+    console.log("   Includes: Baseline + DSS + Archive Timestamp");
+    console.log("   Benefit: Maximum longevity and proof of existence");
+
+    await provider.destroy();
+}
+
 async function compareEIDASLevels() {
     console.log("\n=== eIDAS Compliance Levels Comparison ===");
     console.log("");
@@ -148,6 +190,7 @@ async function main() {
         await signEIDASBaseline();
         await signEIDASWithTimestamp();
         await signEIDASWithLTV();
+        await signEIDASWithArchive();
         await compareEIDASLevels();
 
         console.log("\n✅ All eIDAS examples completed successfully!");

@@ -188,6 +188,57 @@ export class CertificateUtils {
         return cert.serialNumber.valueBlock.toHexString();
     }
 
+    /**
+     * Get public key information (algorithm and bit length)
+     * @param {pkijs.Certificate} cert 
+     * @returns {Object} { algorithm, bitLength, curve }
+     */
+    static getPublicKeyInfo(cert) {
+        const spki = cert.subjectPublicKeyInfo;
+        const algOid = spki.algorithm.algorithmId;
+        
+        let algorithm = "unknown";
+        let bitLength = 0;
+        let curve = null;
+
+        if (algOid === "1.2.840.113549.1.1.1") { // rsaEncryption
+            algorithm = "RSA";
+            try {
+                const rsaKey = asn1js.fromBER(spki.subjectPublicKey.valueBlock.valueHex);
+                // RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }
+                const modulus = rsaKey.result.valueBlock.value[0];
+                bitLength = (modulus.valueBlock.valueHex.byteLength * 8);
+                // Handle cases where the first byte is 0x00 (leading zero for twos complement positive)
+                if (new Uint8Array(modulus.valueBlock.valueHex)[0] === 0) {
+                    bitLength -= 8;
+                }
+            } catch {
+                bitLength = 0;
+            }
+        } else if (algOid === "1.2.840.10045.2.1") { // id-ecPublicKey
+            algorithm = "ECDSA";
+            const params = spki.algorithm.algorithmParams;
+            if (params instanceof asn1js.ObjectIdentifier) {
+                const curveOid = params.valueBlock.toString();
+                // Map OID to curve name/length
+                const curves = {
+                    "1.2.840.10045.3.1.7": { name: "P-256", length: 256 },
+                    "1.3.132.0.34": { name: "P-384", length: 384 },
+                    "1.3.132.0.35": { name: "P-521", length: 521 },
+                    "1.3.101.112": { name: "Ed25519", length: 256 },
+                };
+                if (curves[curveOid]) {
+                    bitLength = curves[curveOid].length;
+                    curve = curves[curveOid].name;
+                } else {
+                    curve = curveOid;
+                }
+            }
+        }
+
+        return { algorithm, bitLength, curve };
+    }
+
     static getInfo(cert) {
         const qc = this.getQCStatements(cert);
         return {
@@ -260,11 +311,20 @@ export class CertificateUtils {
         return sorted;
     }
 
-    static validateChain(chain) {
+    /**
+     * Validate a certificate chain
+     * @param {pkijs.Certificate[]} chain 
+     * @param {Object} options 
+     * @param {boolean} [options.verifySignatures=true] - Perform cryptographic signature checks
+     * @param {pkijs.Certificate[]} [options.trustedRoots=[]] - Trusted root certificates
+     * @returns {Promise<Object>} { valid, reason }
+     */
+    static async validateChain(chain, options = { verifySignatures: true, trustedRoots: [] }) {
         if (!chain || chain.length === 0) {
             return { valid: false, reason: "Empty certificate chain" };
         }
 
+        // Basic sanity checks
         for (const cert of chain) {
             if (this.isExpired(cert)) {
                 return { valid: false, reason: `Certificate expired: ${this.getSubjectCN(cert)}` };
@@ -277,6 +337,54 @@ export class CertificateUtils {
                     valid: false,
                     reason: `Chain broken between ${this.getSubjectCN(chain[i])} and ${this.getSubjectCN(chain[i + 1])}`
                 };
+            }
+        }
+
+        // Cryptographic verification
+        if (options.verifySignatures) {
+            try {
+                const engine = new pkijs.CertificateChainValidationEngine({
+                    checkDate: new Date(),
+                    certs: chain,
+                    trustedCerts: options.trustedRoots || [],
+                });
+
+                // PKI.js engine naturally handles basic constraints and path length 
+                // when a trust anchor is present. For internal chain validation 
+                // without a trust anchor, we manually check path length here 
+                // while pkijs validates the signatures.
+                const result = await engine.verify();
+                if (!result.result) {
+                    return { 
+                        valid: false, 
+                        reason: `Chain signature verification failed: ${result.resultMessage}` 
+                    };
+                }
+
+                // Manual Path Length Constraint Check (High Priority Gap)
+                for (let i = 1; i < chain.length; i++) {
+                    const cert = chain[i];
+                    const bcExt = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.BASIC_CONSTRAINTS);
+                    if (bcExt) {
+                        try {
+                            const bc = asn1js.fromBER(bcExt.extnValue.valueBlock.valueHex).result;
+                            // pathLenConstraint INTEGER OPTIONAL
+                            if (bc.valueBlock.value.length > 1) {
+                                const pathLen = bc.valueBlock.value[1].valueBlock.valueDec;
+                                const distanceToLeaf = i - 1;
+                                if (distanceToLeaf > pathLen) {
+                                    return {
+                                        valid: false,
+                                        reason: `Path length constraint exceeded at ${this.getSubjectCN(cert)}. ` +
+                                                `Limit: ${pathLen}, Current: ${distanceToLeaf}`
+                                    };
+                                }
+                            }
+                        } catch {}
+                    }
+                }
+            } catch (e) {
+                return { valid: false, reason: `Verification engine error: ${e.message}` };
             }
         }
 

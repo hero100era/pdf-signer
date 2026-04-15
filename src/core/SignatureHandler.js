@@ -69,14 +69,26 @@ export class SignatureHandler {
         }
 
         this.formHandler.getOrCreateAcroForm(pdfDoc);
-        const hasExistingSignatures = this.formHandler.hasSignedField(pdfDoc);
         const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
+        const appearanceRef = signatureOptions.appearance instanceof PDFRef ? signatureOptions.appearance : signatureOptions.appearance?.appearanceRef;
+
+        const finalSignatureOptions = {
+            ...signatureOptions,
+            subFilter: signatureOptions.subFilter || "adbe.pkcs7.detached",
+        };
+
+        if (signatureOptions.ltvData) {
+            this.logger.info("[SignatureHandler] Embedding DSS for integrated LTV...");
+            this.formHandler.addVRI(pdfDoc, null, signatureOptions.ltvData);
+        }
+
+        const hasExistingSignatures = this.formHandler.hasSignedField(pdfDoc);
 
         let appearance = null;
         if (!signatureOptions.invisible) {
             appearance = await this.appearanceBuilder.createAppearance(
                 pdfDoc, 
-                signatureOptions, 
+                finalSignatureOptions, 
                 this._getPage.bind(this), 
                 this._resolveRect.bind(this)
             );
@@ -84,7 +96,7 @@ export class SignatureHandler {
 
         const signatureFieldResult = await this.formHandler.createSignatureField(
             pdfDoc, 
-            signatureOptions, 
+            finalSignatureOptions, 
             appearance instanceof PDFRef ? appearance : appearance?.appearanceRef, 
             this._getPage.bind(this), 
             this._resolveRect.bind(this)
@@ -92,7 +104,7 @@ export class SignatureHandler {
         
         const signatureField = signatureFieldResult.fieldDict;
         const signatureFieldRef = signatureFieldResult.fieldRef;
-        const { sigDictRef } = this.formHandler.createSignatureDictionary(pdfDoc, signatureOptions);
+        const { sigDictRef } = this.formHandler.createSignatureDictionary(pdfDoc, finalSignatureOptions);
 
         signatureField.set(PDFName.of("V"), sigDictRef);
 
@@ -102,10 +114,10 @@ export class SignatureHandler {
             this.logger.info("[SignatureHandler] Using incremental update for additional signature.");
             const finalModifiedRefs = this._collectModifiedRefs(
                 pdfDoc,
-                signatureOptions,
                 signatureFieldRef,
                 sigDictRef,
                 appearance,
+                signatureFieldResult.modifiedPageRefs
             );
             this.logger.info(`[SignatureHandler] Total modifiedRefs: ${finalModifiedRefs.length}`);
             pdfBytes = await this.incrementalUpdater.saveIncremental(pdfDoc, pdfBuffer, finalModifiedRefs, originalLargestObjNum);
@@ -134,11 +146,14 @@ export class SignatureHandler {
 
         this.formHandler.getOrCreateAcroForm(pdfDoc);
         
-        // Document timestamps are always invisible/widgetless per recommended ETSI practice
-        // but they still need a field entry in /Fields
+        if (options.ltvData) {
+            this.formHandler.addDSS(pdfDoc, options.ltvData);
+            this.formHandler.addVRI(pdfDoc, null, options.ltvData);
+        }
+
         const signatureFieldResult = await this.formHandler.createSignatureField(
             pdfDoc, 
-            { ...options, invisible: true }, 
+            { ...options, invisible: true, isDocumentTimestamp: true }, 
             null, 
             this._getPage.bind(this), 
             this._resolveRect.bind(this)
@@ -152,10 +167,10 @@ export class SignatureHandler {
 
         const modifiedRefs = this._collectModifiedRefs(
             pdfDoc, 
-            { ...options, invisible: true }, 
             signatureFieldRef, 
             sigDictRef, 
-            null
+            null,
+            signatureFieldResult.modifiedPageRefs
         );
 
         const pdfBytes = await this.incrementalUpdater.saveIncremental(pdfDoc, pdfBuffer, modifiedRefs, originalLargestObjNum);
@@ -294,14 +309,16 @@ export class SignatureHandler {
         return result;
     }
 
-    _collectModifiedRefs(pdfDoc, signatureOptions, signatureFieldRef, sigDictRef, appearance) {
+    _collectModifiedRefs(pdfDoc, signatureFieldRef, sigDictRef, appearance, modifiedPageRefs = []) {
         const modifiedRefsSet = new Set([
             pdfDoc.catalog.ref,
             signatureFieldRef,
             sigDictRef,
         ]);
-        const page = this._getPage(pdfDoc, signatureOptions);
-        modifiedRefsSet.add(page.ref);
+        
+        for (const ref of modifiedPageRefs) {
+            modifiedRefsSet.add(ref);
+        }
 
         if (appearance instanceof PDFRef) {
             modifiedRefsSet.add(appearance);
@@ -317,6 +334,11 @@ export class SignatureHandler {
             modifiedRefsSet.add(acroFormRef);
         }
 
+        const dssRef = pdfDoc.catalog.get(PDFName.of("DSS"));
+        if (dssRef instanceof PDFRef) {
+            modifiedRefsSet.add(dssRef);
+        }
+
         const acroFormObj = pdfDoc.context.lookup(acroFormRef);
         if (acroFormObj instanceof PDFDict) {
             const fieldsRef = acroFormObj.get(PDFName.of("Fields"));
@@ -325,10 +347,7 @@ export class SignatureHandler {
             }
         }
 
-        const annotsRef = page.node.get(PDFName.of("Annots"));
-        if (annotsRef instanceof PDFRef) {
-            modifiedRefsSet.add(annotsRef);
-        }
+
 
         return Array.from(modifiedRefsSet);
     }

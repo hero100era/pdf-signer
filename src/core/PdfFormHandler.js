@@ -114,7 +114,11 @@ export class PdfFormHandler {
             vriEntry.set(PDFName.of("CRL"), crlArray);
         }
 
-        vriDict.set(PDFName.of(sigHashHex.toUpperCase()), vriEntry);
+        if (sigHashHex) {
+            vriDict.set(PDFName.of(sigHashHex.toUpperCase()), vriEntry);
+        } else {
+            this.logger.trace("[PdfFormHandler] Skipping VRI entry mapping (no signature hash provided for one-pass sign)");
+        }
     }
 
     /**
@@ -222,31 +226,57 @@ export class PdfFormHandler {
      * Create signature field
      */
     async createSignatureField(pdfDoc, options, appearanceRef, getPage, resolveRect) {
-        const page = getPage(pdfDoc, options);
-        const rect = options.invisible ? [0, 0, 0, 0] : resolveRect(page, options);
+        let page = null;
+        let rect = [0, 0, 0, 0];
+        
+        if (!options.isDocumentTimestamp) {
+            page = getPage(pdfDoc, options);
+            rect = options.invisible ? [0, 0, 0, 0] : resolveRect(page, options);
+        }
+        
         const fieldName = this.generateSignatureFieldName(pdfDoc, options.fieldName);
 
         const fieldProps = {
-            Type: PDFName.of("Annot"),
-            Subtype: PDFName.of("Widget"),
             FT: PDFName.of("Sig"),
             T: PDFString.of(fieldName),
-            Rect: pdfDoc.context.obj(rect),
-            F: options.invisible ? 2 : 4,
-            P: page.ref,
         };
 
-        if (appearanceRef) fieldProps.AP = pdfDoc.context.obj({ N: appearanceRef });
+        if (!options.isDocumentTimestamp) {
+            fieldProps.Type = PDFName.of("Annot");
+            fieldProps.Subtype = PDFName.of("Widget");
+            fieldProps.Rect = pdfDoc.context.obj(rect);
+            fieldProps.F = options.invisible ? 2 : 4;
+            fieldProps.P = page.ref;
+            if (appearanceRef) fieldProps.AP = pdfDoc.context.obj({ N: appearanceRef });
+        }
 
         const fieldDict = pdfDoc.context.obj(fieldProps);
         const fieldRef = pdfDoc.context.register(fieldDict);
 
-        page.node.addAnnot(fieldRef);
+        const modifiedPageRefs = [];
+        if (!options.isDocumentTimestamp) {
+            const annotsRaw = page.node.dict.get(PDFName.of("Annots"));
+            if (annotsRaw instanceof PDFRef) {
+                const annotsArray = pdfDoc.context.lookup(annotsRaw);
+                annotsArray.push(fieldRef);
+                modifiedPageRefs.push(annotsRaw);
+            } else if (annotsRaw instanceof PDFArray) {
+                annotsRaw.push(fieldRef);
+                modifiedPageRefs.push(page.ref);
+            } else {
+                const newAnnotsArray = pdfDoc.context.obj([fieldRef]);
+                const newAnnotsRef = pdfDoc.context.register(newAnnotsArray);
+                page.node.dict.set(PDFName.of("Annots"), newAnnotsRef);
+                modifiedPageRefs.push(page.ref);
+                modifiedPageRefs.push(newAnnotsRef);
+            }
+        }
+        
         const acroForm = pdfDoc.catalog.lookup(PDFName.of("AcroForm"), PDFDict);
         const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
         fields.push(fieldRef);
 
-        return { fieldDict, fieldRef };
+        return { fieldDict, fieldRef, modifiedPageRefs };
     }
 
     /**

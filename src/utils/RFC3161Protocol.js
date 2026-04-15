@@ -119,8 +119,13 @@ export class RFC3161Protocol {
      * @param {Buffer} token - DER encoded TimeStampToken (ContentInfo)
      * @param {Buffer} expectedHash - The original data hash (MessageImprint)
      * @param {Buffer} expectedNonce - The original request nonce
+     * @param {Object} [options] - Validation options
+     * @param {boolean} [options.verifySignature=false] - Verify TSA signature
+     * @param {pkijs.Certificate[]} [options.trustedCerts=[]] - Trusted TSA certificates
+     * @param {string} [options.expectedPolicy] - Expected TSA policy OID
+     * @param {number} [options.maxAccuracySeconds] - Maximum allowed accuracy in seconds
      */
-    static validateToken(token, expectedHash, expectedNonce) {
+    static async validateToken(token, expectedHash, expectedNonce, options = { verifySignature: false }) {
         try {
             const asn1 = asn1js.fromBER(BufferUtils.toArrayBuffer(token));
             if (asn1.offset === -1) throw new Error("ASN.1 parsing failed");
@@ -131,9 +136,43 @@ export class RFC3161Protocol {
             }
 
             const signedData = new pkijs.SignedData({ schema: contentInfo.content });
+            
             const encap = signedData.encapContentInfo;
             if (encap.eContentType !== "1.2.840.113549.1.9.16.1.4") { // id-ct-TSTInfo
                 throw new Error("Encapsulated content is not TSTInfo");
+            }
+
+            // 0. Cryptographic Signature Verification (Opt-in for eIDAS compliance)
+            if (options.verifySignature) {
+                try {
+                    const verificationResult = await signedData.verify({
+                        signer: 0,
+                        trustedCerts: options.trustedCerts || [],
+                        checkChain: !!(options.trustedCerts && options.trustedCerts.length > 0)
+                    });
+                    
+                    const isValid = verificationResult === true || (typeof verificationResult === 'object' && verificationResult.signatureVerify === true);
+                    
+                    if (!isValid) {
+                        // Retry with explicit data if possible (handles some detached/sequence eContent cases)
+                        if (encap.eContent) {
+                            const retryResult = await signedData.verify({
+                                signer: 0,
+                                data: [encap.eContent.valueBlock.valueHex],
+                                trustedCerts: options.trustedCerts || [],
+                                checkChain: !!(options.trustedCerts && options.trustedCerts.length > 0)
+                            });
+                            if (!retryResult || retryResult.signatureVerify === false) {
+                                throw new Error("TSA signature verification failed");
+                            }
+                        } else {
+                            throw new Error("TSA signature verification failed");
+                        }
+                    }
+                } catch (e) {
+                    // Fail only if we strictly requested signature verification
+                    throw new Error(`TSA cryptographic verification failed: ${e.message}`);
+                }
             }
 
             if (!encap.eContent) throw new Error("Missing TSTInfo content");
@@ -151,9 +190,7 @@ export class RFC3161Protocol {
             if (expectedNonce) {
                 const actualNonce = Buffer.from(tstInfo.nonce.valueBlock.valueHex);
                 // Nonce in ASN.1 might have leading zeros if negative or for padding
-                // We compare the raw hex values
                 if (expectedNonce.toString('hex') !== actualNonce.toString('hex').replace(/^00/, '')) {
-                    // Check again with leading zero removal or exact match
                     if (actualNonce.length > expectedNonce.length && actualNonce[0] === 0) {
                         if (!expectedNonce.equals(actualNonce.slice(1))) {
                             throw new Error("Nonce mismatch: possible replay or wrong response");
@@ -161,6 +198,19 @@ export class RFC3161Protocol {
                     } else if (!expectedNonce.equals(actualNonce)) {
                          throw new Error("Nonce mismatch: possible replay or wrong response");
                     }
+                }
+            }
+
+            // 3. Verify TSA Policy
+            if (options.expectedPolicy && tstInfo.policy !== options.expectedPolicy) {
+                throw new Error(`TSA policy mismatch: expected ${options.expectedPolicy}, got ${tstInfo.policy}`);
+            }
+
+            // 4. Verify Accuracy
+            if (options.maxAccuracySeconds !== undefined && tstInfo.accuracy) {
+                const accuracySeconds = tstInfo.accuracy.seconds || 0;
+                if (accuracySeconds > options.maxAccuracySeconds) {
+                    throw new Error(`TSA accuracy (${accuracySeconds}s) exceeds maximum allowed (${options.maxAccuracySeconds}s)`);
                 }
             }
 

@@ -6,6 +6,7 @@ async function signWithP12() {
     const provider = new P12Provider({
         p12Path: "./certs/test.p12",
         password: process.env.P12_PASSWORD,
+        verifyChain: false,
     });
 
     await provider.initialize();

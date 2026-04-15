@@ -68,6 +68,16 @@ export class PemProvider extends BaseProvider {
                 chainPems = certs.map(c => CertificateUtils.toPem(c));
             }
 
+            const certsInChain = CertificateUtils.parsePemChain([certPem, ...chainPems].join("\n"));
+            const verifyChain = this.config.verifyChain !== false;
+            const chainResult = await CertificateUtils.validateChain(certsInChain, {
+                verifySignatures: verifyChain,
+                trustedRoots: CertificateUtils.parsePemChain(this.config.trustedRoots || "")
+            });
+            if (!chainResult.valid) {
+                throw new ValidationError(`Certificate chain validation failed: ${chainResult.reason}`);
+            }
+
             this.setCertificates(certPem, chainPems);
 
             this.clearSensitiveData();

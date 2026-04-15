@@ -28,6 +28,7 @@ describe("Encrypted PDFs and Edge Cases", () => {
         provider = new PemProvider({
             certPath: "./certs/cert.pem",
             keyPath: "./certs/key.pem",
+            verifyChain: false,
         });
         await provider.initialize();
 

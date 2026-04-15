@@ -184,6 +184,27 @@ export class BaseProvider {
                 this.logger.warn(`Failed to parse Certificate Policies: ${e.message}`);
             }
         }
+
+        // Check Key Size and Algorithm (eIDAS Requirement: ETSI TS 119 312)
+        const keyInfo = CertificateUtils.getPublicKeyInfo(cert);
+        if (keyInfo.algorithm === "RSA") {
+            if (keyInfo.bitLength < 2048) {
+                throw new ValidationError(
+                    `Insecure RSA key size (${keyInfo.bitLength} bits). ` +
+                    "eIDAS requires a minimum of 2048 bits for compliant signatures.",
+                );
+            }
+        } else if (keyInfo.algorithm === "ECDSA") {
+            const allowedCurves = ["P-256", "P-384", "P-521", "Ed25519"];
+            if (!allowedCurves.includes(keyInfo.curve)) {
+                throw new ValidationError(
+                    `Unsupported or insecure EC curve (${keyInfo.curve || "unknown"}). ` +
+                    "eIDAS requires P-256, P-384, or P-521.",
+                );
+            }
+        } else {
+            this.logger.warn(`Unknown public key algorithm: ${keyInfo.algorithm}. Proceeding with caution.`);
+        }
     }
 
     /**

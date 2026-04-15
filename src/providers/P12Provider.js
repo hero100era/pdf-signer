@@ -55,6 +55,15 @@ export class P12Provider extends BaseProvider {
             const sortedChain = CertificateUtils.sortChain(certs);
             this.validateSigningCertificate(sortedChain[0]);
 
+            const verifyChain = this.config.verifyChain !== false;
+            const chainResult = await CertificateUtils.validateChain(sortedChain, {
+                verifySignatures: verifyChain,
+                trustedRoots: CertificateUtils.parsePemChain(this.config.trustedRoots || "")
+            });
+            if (!chainResult.valid) {
+                 throw new ValidationError(`P12 certificate chain validation failed: ${chainResult.reason}`);
+            }
+
             this.setCertificates(
                 CertificateUtils.toPem(sortedChain[0]),
                 sortedChain.map(c => CertificateUtils.toPem(c))

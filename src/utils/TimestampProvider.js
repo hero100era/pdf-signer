@@ -47,7 +47,7 @@ export class TimestampProvider {
 
             // eIDAS Mandatory Validation: Verify hash and nonce
             this.logger.trace(`[TSA] Validating token for integrity...`);
-            RFC3161Protocol.validateToken(token, hash, nonce);
+            await RFC3161Protocol.validateToken(token, hash, nonce);
 
             this.logger.trace(`[TSA] Token extracted and validated: ${token.length} bytes`);
             return token;
