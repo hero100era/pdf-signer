@@ -83,9 +83,11 @@ export class PdfIncrementalUpdater {
         // 3. Create incremental XRef table
         const sortedObjectNumbers = Object.keys(objectOffsets).map(Number).sort((a, b) => a - b);
         
-        const xrefOffset = currentOffset;
         // Ensure xref starts on a clean line with standard CRLF
-        const xrefLines = ["\r\nxref\r\n"];
+        // The xrefOffset MUST point exactly to the 'x' word.
+        const xrefHeader = "\r\nxref\r\n";
+        const xrefOffset = currentOffset + 2; // +2 for the leading \r\n
+        const xrefLines = [xrefHeader];
         
         if (sortedObjectNumbers.length > 0) {
             let start = sortedObjectNumbers[0];
@@ -102,7 +104,7 @@ export class PdfIncrementalUpdater {
             this._appendXrefSubsection(xrefLines, start, count, objectOffsets);
         }
         
-        const xrefBuffer = Buffer.from(xrefLines.join(""));
+        const xrefBuffer = Buffer.from(xrefLines.join(""), "latin1");
         incrementalPart.push(xrefBuffer);
 
         // 4. Create new trailer
@@ -125,10 +127,15 @@ export class PdfIncrementalUpdater {
         
         const rootStr = rootRef.toString();
 
+        let maxObjNum = pdfDoc.context.largestObjectNumber;
+        if (sortedObjectNumbers.length > 0) {
+            maxObjNum = Math.max(maxObjNum, sortedObjectNumbers[sortedObjectNumbers.length - 1]);
+        }
+
         // Construct trailer manually to ensure all required fields are present and properly formatted
         // Prev points to the previous XRef table for backward chaining.
         // All fields separated by single spaces, dictionary wrapped in standard delimiters.
-        let trailerString = `<< /Size ${pdfDoc.context.largestObjectNumber + 1} /Root ${rootStr} /Prev ${prevXrefOffset}`;
+        let trailerString = `<< /Size ${maxObjNum + 1} /Root ${rootStr} /Prev ${prevXrefOffset}`;
         
         // Try to preserve ID if it exists in original trailer for consistency
         const originalTrailerInfo = this._extractTrailer(originalBuffer);

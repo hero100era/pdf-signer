@@ -10,7 +10,7 @@ import { OCSPChecker } from "../utils/OCSPChecker.js";
 import { CRLChecker } from "../utils/CRLChecker.js";
 import { RFC3161Protocol } from "../utils/RFC3161Protocol.js";
 import { defaultLogger } from "../utils/Logger.js";
-import { ValidationError, CryptoError, StructureError } from "../utils/Errors.js";
+import { ValidationError, CryptoError, StructureError, ProviderError } from "../utils/Errors.js";
 import { setupPkijs } from "../utils/pkijs-setup.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
@@ -191,7 +191,7 @@ export class PdfSigner {
         let tsaToken = null;
         if (this.timestampProvider) {
             this.logger.info("[PdfSigner] Timestamping...");
-            tsaToken = await this.timestampProvider.getTimestamp(rawSignature, this.options.hashAlgorithm);
+            tsaToken = await this.timestampProvider.getTimestamp(rawSignature, hashAlgorithm);
         }
 
         this.logger.info("[PdfSigner] Building CMS...");
@@ -213,7 +213,33 @@ export class PdfSigner {
 
         const signedPdf = this.signatureHandler.insertSignature(pdfBytes, cmsSignature, signatureOffset, signatureLength);
 
-        // Level LTA requires a final Document Timestamp covering the signature and DSS
+        // Write per-signature VRI entry now that we have the final CMS bytes and signature hash.
+        // This must happen after insertSignature so the signature bytes are known.
+        if (this.options.includeLTV && ltvData) {
+            this.logger.info("[PdfSigner] Adding VRI entry for PAdES-LT...");
+            const sigHash = crypto.createHash("sha1").update(cmsSignature).digest("hex");
+
+            const pdfDoc = await PDFDocument.load(signedPdf, { ignoreEncryption: true });
+            const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
+            
+            this.signatureHandler.formHandler.addVRI(pdfDoc, sigHash, ltvData);
+            const dssRef = pdfDoc.catalog.get(PDFName.of("DSS"));
+            const modifiedRefs = [pdfDoc.catalog.ref];
+            if (dssRef instanceof PDFRef) modifiedRefs.push(dssRef);
+
+            const ltvPdf = await this.signatureHandler.incrementalUpdater.saveIncremental(pdfDoc, signedPdf, modifiedRefs, originalLargestObjNum);
+
+            // Level LTA requires a Document Timestamp covering the entire document
+            // including the signature, DSS dictionary, and VRI entries.
+            if (this.options.eidasLevel === EIDAS_LEVELS.LTA) {
+                this.logger.info("[PdfSigner] Appending Document Timestamp for PAdES-LTA...");
+                return this.addDocumentTimestamp(ltvPdf);
+            }
+
+            return ltvPdf;
+        }
+
+        // Level LTA without explicit includeLTV — still needs a Document Timestamp
         if (this.options.eidasLevel === EIDAS_LEVELS.LTA) {
             this.logger.info("[PdfSigner] Appending Document Timestamp for PAdES-LTA...");
             return this.addDocumentTimestamp(signedPdf);
@@ -237,7 +263,8 @@ export class PdfSigner {
         const bytesToSign = this.signatureHandler.extractBytesToSign(pdfBytes, byteRange);
         
         // Document Timestamps contain a raw RFC 3161 TimeStampToken in /Contents
-        const timestampToken = await this.timestampProvider.getTimestamp(bytesToSign, this.options.hashAlgorithm);
+        const hashAlgorithm = getHashAlgorithm(this.options.algorithm);
+        const timestampToken = await this.timestampProvider.getTimestamp(bytesToSign, hashAlgorithm);
 
         return this.signatureHandler.insertSignature(pdfBytes, timestampToken, signatureOffset, signatureLength);
     }

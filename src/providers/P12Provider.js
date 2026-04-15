@@ -43,6 +43,16 @@ export class P12Provider extends BaseProvider {
 
             const keyBag = p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag]?.[0];
             if (!keyBag) throw new ProviderError("No private key found in P12 file", "P12Provider");
+
+            // node-forge only supports RSA. EC keys lack the RSA modulus property (n).
+            // Reject early to avoid silent signing failures with EC keys.
+            if (!keyBag.key?.n) {
+                throw new ValidationError(
+                    "P12Provider only supports RSA keys. " +
+                    "For ECDSA signing use PemProvider or a KMS/HSM provider."
+                );
+            }
+
             this.privateKey = keyBag.key;
 
             const certs = (p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || []).map(b => {
@@ -80,6 +90,12 @@ export class P12Provider extends BaseProvider {
     async sign(dataToSign, algorithm = "SHA256withRSA") {
         this.ensureInitialized();
         assertSupportedSignatureAlgorithm(algorithm);
+
+        if (algorithm.includes("ECDSA")) {
+            throw new ValidationError(
+                `P12Provider does not support ECDSA signing. Use PemProvider or a KMS/HSM provider.`
+            );
+        }
 
         try {
             const md = forge.md[getNodeHashName(algorithm)].create();

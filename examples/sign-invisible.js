@@ -30,6 +30,7 @@ async function main() {
         const provider = new P12Provider({
             p12Buffer,
             password,
+            verifyChain: false,
         });
         await provider.initialize();
 

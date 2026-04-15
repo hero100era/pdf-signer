@@ -22,8 +22,8 @@ export class OCSPBatcher {
 
     /**
      * Get OCSP responses for multiple certificates
-     * @param {object[]} certificates - Array of { cert: Buffer, ocspUrl: string }
-     * @returns {Promise<object[]>} Array of { cert: Buffer, ocspResponse: Buffer }
+     * @param {object[]} certificates - Array of { cert: pkijs.Certificate, issuerCert: pkijs.Certificate }
+     * @returns {Promise<object[]>} Array of { cert, issuerCert, ocspResponse: Buffer }
      */
     async getResponses(certificates) {
         if (!certificates || certificates.length === 0) {
@@ -111,7 +111,7 @@ export class OCSPBatcher {
 
             // Use injected OCSPChecker if available, otherwise mock
             if (this.ocspChecker && typeof this.ocspChecker.check === 'function') {
-                ocspResponse = await this.ocspChecker.check(certData.cert);
+                ocspResponse = await this.ocspChecker.check(certData.cert, certData.issuerCert);
             } else {
                 // Fallback: return empty buffer (for testing without real OCSP server)
                 ocspResponse = Buffer.alloc(0);

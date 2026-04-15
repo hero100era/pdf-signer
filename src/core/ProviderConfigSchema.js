@@ -44,14 +44,22 @@ export function createProviderConfig(type, options = {}) {
             credentials: options.credentials,
         }),
         [ProviderType.CLOUD_KMS]: () => ({
-            keyName: options.keyName,
             projectId: options.projectId,
-            location: options.location,
-            keyRing: options.keyRing,
+            locationId: options.locationId,
+            keyRingId: options.keyRingId,
+            keyId: options.keyId,
+            keyVersionId: options.keyVersionId,
+            credentials: options.credentials,
+            certificatePem: options.certificatePem,
+            certificateChainPems: options.certificateChainPems,
         }),
         [ProviderType.AZURE_KV]: () => ({
-            keyUrl: options.keyUrl,
-            credential: options.credential,
+            vaultUrl: options.vaultUrl,
+            keyName: options.keyName,
+            keyVersion: options.keyVersion,
+            credentials: options.credentials,
+            certificatePem: options.certificatePem,
+            certificateChainPems: options.certificateChainPems,
         }),
     };
 
@@ -70,10 +78,12 @@ export function createProviderConfig(type, options = {}) {
  */
 export function validateProviderConfig(type, config) {
     const requiredFields = {
+        [ProviderType.PEM]: [],
+        [ProviderType.P12]: [],
         [ProviderType.SOFTHSM]: ["pin"],
         [ProviderType.AWS_KMS]: ["keyId"],
-        [ProviderType.CLOUD_KMS]: ["keyName"],
-        [ProviderType.AZURE_KV]: ["keyUrl"],
+        [ProviderType.CLOUD_KMS]: ["projectId", "locationId", "keyRingId", "keyId"],
+        [ProviderType.AZURE_KV]: ["vaultUrl", "keyName"],
     };
 
     const required = requiredFields[type];
