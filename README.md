@@ -21,7 +21,7 @@ A powerful and flexible Node.js library for digitally signing and verifying PDF 
 ## Installation
 
 ```bash
-npm install @pdf-signer/core
+npm install pdf-signer
 ```
 
 ## Quick Start
@@ -30,7 +30,7 @@ npm install @pdf-signer/core
 
 ```javascript
 import { readFile, writeFile } from "fs/promises";
-import { PdfSigner, PemProvider } from "@pdf-signer/core";
+import { PdfSigner, PemProvider } from "pdf-signer";
 
 async function main() {
     // 1. Initialize the provider
@@ -72,7 +72,7 @@ main().catch(console.error);
 
 ```javascript
 import { readFile, writeFile } from "fs/promises";
-import { PdfSigner, P12Provider } from "@pdf-signer/core";
+import { PdfSigner, P12Provider } from "pdf-signer";
 
 async function main() {
     // 1. Initialize the provider
@@ -113,7 +113,7 @@ main().catch(console.error);
 ### Sign with AWS KMS
 
 ```javascript
-import { PdfSigner, createProvider } from "@pdf-signer/core";
+import { PdfSigner, createProvider } from "pdf-signer";
 
 const provider = await createProvider("aws-kms", {
     keyId: "your-kms-key-id",
@@ -131,7 +131,7 @@ await provider.initialize();
 ### Sign with SoftHSM (PKCS#11)
 
 ```javascript
-import { PdfSigner, SoftHSMProvider } from "@pdf-signer/core";
+import { PdfSigner, SoftHSMProvider } from "pdf-signer";
 
 const provider = new SoftHSMProvider({
     libraryPath: "/usr/lib/softhsm/libsofthsm2.so",
@@ -233,7 +233,7 @@ This library supports creating PAdES signatures compliant with EU Regulation 910
 ### eIDAS Example
 
 ```javascript
-import { PdfSigner, PemProvider, EIDAS_LEVELS } from "@pdf-signer/core";
+import { PdfSigner, PemProvider, EIDAS_LEVELS } from "pdf-signer";
 
 const provider = new PemProvider({
     certPath: "./certificate.pem",
