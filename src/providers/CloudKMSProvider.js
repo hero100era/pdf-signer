@@ -1,14 +1,17 @@
 // src/providers/CloudKMSProvider.js
-import { BaseProvider } from "./BaseProvider.js";
-import crypto from "crypto";
+import { BaseKMSProvider } from "./BaseKMSProvider.js";
 import { ProviderError, ValidationError } from "../utils/Errors.js";
-import { defaultLogger } from "../utils/Logger.js";
-import {
-    assertSupportedSignatureAlgorithm,
-    getNodeHashName,
-} from "../core/algorithms.js";
+import { getNodeHashName } from "../core/algorithms.js";
 
-export class CloudKMSProvider extends BaseProvider {
+/**
+ * Google Cloud KMS provider for PDF signing.
+ * 
+ * Uses Google Cloud Key Management Service to perform remote signing.
+ * The private key is managed by GCP and never leaves the platform.
+ * 
+ * @extends {BaseKMSProvider}
+ */
+export class CloudKMSProvider extends BaseKMSProvider {
     constructor(config) {
         super(config);
         this.kmsClient = null;
@@ -42,47 +45,36 @@ export class CloudKMSProvider extends BaseProvider {
                 throw new ValidationError(`KMS key version state: ${keyVersion.state}`);
             }
 
-            if (!this.config.certificatePem) {
-                throw new ValidationError("CloudKMSProvider requires certificatePem");
-            }
-
-            this.setCertificates(
-                this.config.certificatePem,
-                this.config.certificateChainPems || [this.config.certificatePem]
-            );
+            // Initialize certificates using base class method
+            this.initializeCertificates();
 
             this.initialized = true;
             this.logger.info("CloudKMSProvider initialized");
         } catch (error) {
-            if (error instanceof ValidationError || error instanceof ProviderError) throw error;
-            throw new ProviderError(`CloudKMSProvider init failed: ${error.message}`, "CloudKMSProvider", error);
+            this.handleInitError(error);
         }
     }
 
-    async sign(dataToSign, algorithm = "SHA256withRSA") {
-        this.ensureInitialized();
-        assertSupportedSignatureAlgorithm(algorithm);
+    /**
+     * Perform remote signing operation using Google Cloud KMS.
+     * 
+     * @param {Buffer} dataToSign - Data to sign (will be hashed)
+     * @param {string} algorithm - Signature algorithm
+     * @returns {Promise<Buffer>} Signature
+     */
+    async performSign(dataToSign, algorithm) {
+        const digest = this.computeDigest(dataToSign, algorithm);
 
-        try {
-            // Compute digest synchronously using crypto
-            const digest = crypto
-                .createHash(getNodeHashName(algorithm))
-                .update(dataToSign)
-                .digest();
+        const digestPayload = {
+            [getNodeHashName(algorithm)]: digest,
+        };
 
-            const digestPayload = {
-                [getNodeHashName(algorithm)]: digest,
-            };
+        const [signResponse] = await this.kmsClient.asymmetricSign({
+            name: this.keyVersionName,
+            digest: digestPayload,
+        });
 
-            const [signResponse] = await this.kmsClient.asymmetricSign({
-                name: this.keyVersionName,
-                digest: digestPayload,
-            });
-
-            return Buffer.from(signResponse.signature);
-        } catch (error) {
-            throw new ProviderError(`CloudKMS signing failed: ${error.message}`, "CloudKMSProvider", error);
-        }
+        return Buffer.from(signResponse.signature);
     }
 
     async destroy() {

@@ -29,9 +29,11 @@ import {
     requiresTimestamp,
     requiresValidationData,
     isPAdESBaselineCompliant,
-    OID_SIGNING_CERTIFICATE_V2,
-    OID_ARCHIVE_TIMESTAMP_V2,
 } from "./eidas.js";
+import {
+    CMS_ATTRIBUTES,
+    HASH_ALGORITHMS,
+} from "./oids.js";
 
 setupPkijs();
 
@@ -402,11 +404,11 @@ export class PdfSigner {
                     const signedAttrs = signerInfo.signedAttrs?.attributes || [];
                     const unsignedAttrs = signerInfo.unsignedAttrs?.attributes || [];
 
-                    const hasSigningCertificateV2 = signedAttrs.some(attr => attr.type === OID_SIGNING_CERTIFICATE_V2);
-                    const hasContentType = signedAttrs.some(attr => attr.type === "1.2.840.113549.1.9.3");
-                    const hasMessageDigest = signedAttrs.some(attr => attr.type === "1.2.840.113549.1.9.4");
+                    const hasSigningCertificateV2 = signedAttrs.some(attr => attr.type === CMS_ATTRIBUTES.SIGNING_CERTIFICATE_V2);
+                    const hasContentType = signedAttrs.some(attr => attr.type === CMS_ATTRIBUTES.CONTENT_TYPE);
+                    const hasMessageDigest = signedAttrs.some(attr => attr.type === CMS_ATTRIBUTES.MESSAGE_DIGEST);
                     
-                    const tspAttr = unsignedAttrs.find(attr => attr.type === "1.2.840.113549.1.9.16.2.14");
+                    const tspAttr = unsignedAttrs.find(attr => attr.type === CMS_ATTRIBUTES.TIMESTAMP_TOKEN);
                     const hasTimestamp = !!tspAttr;
                     let timestampValid = false;
                     let timestampError = null;
@@ -535,10 +537,10 @@ export class PdfSigner {
 
             // Map OID to Node.js hash algorithm name
             const oidToHash = {
-                "1.3.14.3.2.26": "sha1",
-                "2.16.840.1.101.3.4.2.1": "sha256",
-                "2.16.840.1.101.3.4.2.2": "sha384",
-                "2.16.840.1.101.3.4.2.3": "sha512",
+                [HASH_ALGORITHMS.SHA1]: "sha1",
+                [HASH_ALGORITHMS.SHA256]: "sha256",
+                [HASH_ALGORITHMS.SHA384]: "sha384",
+                [HASH_ALGORITHMS.SHA512]: "sha512",
             };
 
             return oidToHash[hashAlgOid] || "sha256";

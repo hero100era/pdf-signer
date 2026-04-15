@@ -9,8 +9,12 @@ import {
     getSignatureAlgorithmOID,
     assertSupportedSignatureAlgorithm,
     getSignatureScheme,
-    OIDS,
 } from "./algorithms.js";
+import {
+    CMS_CONTENT_TYPES,
+    CMS_ATTRIBUTES,
+    OCSP_OIDS,
+} from "./oids.js";
 import {
     buildSigningCertificateV2Attribute,
     EIDAS_LEVELS,
@@ -61,11 +65,11 @@ export class AdvancedCMSBuilder {
 
         const attributes = [
             new pkijs.Attribute({
-                type: OIDS.CONTENT_TYPE,
-                values: [new asn1js.ObjectIdentifier({ value: OIDS.PKCS7_DATA })],
+                type: CMS_ATTRIBUTES.CONTENT_TYPE,
+                values: [new asn1js.ObjectIdentifier({ value: CMS_CONTENT_TYPES.DATA })],
             }),
             new pkijs.Attribute({
-                type: OIDS.MESSAGE_DIGEST,
+                type: CMS_ATTRIBUTES.MESSAGE_DIGEST,
                 values: [new asn1js.OctetString({ valueHex: BufferUtils.toArrayBuffer(contentDigest) })],
             }),
         ];
@@ -74,7 +78,7 @@ export class AdvancedCMSBuilder {
         // but recommended for general use
         if (signingTime) {
             attributes.push(new pkijs.Attribute({
-                type: OIDS.SIGNING_TIME,
+                type: CMS_ATTRIBUTES.SIGNING_TIME,
                 values: [new asn1js.UTCTime({ valueDate: signingTime })],
             }));
         }
@@ -140,7 +144,7 @@ export class AdvancedCMSBuilder {
         const cmsSignedData = new pkijs.SignedData({
             version: 1,
             encapContentInfo: new pkijs.EncapsulatedContentInfo({
-                eContentType: OIDS.PKCS7_DATA,
+                eContentType: CMS_CONTENT_TYPES.DATA,
             }),
             signerInfos: [signerInfo],
             certificates: certChainPems.map(pem => CertificateUtils.fromPem(pem)),
@@ -161,7 +165,7 @@ export class AdvancedCMSBuilder {
             if (ltvData.ocsps) {
                 for (const ocspBuffer of ltvData.ocsps) {
                     const otherRevInfo = new pkijs.OtherRevocationInfoFormat({
-                        otherRevInfoFormat: "1.3.6.1.5.5.7.48.1.1", // id-pkix-ocsp-basic
+                        otherRevInfoFormat: OCSP_OIDS.BASIC_RESPONSE_FORMAT, // id-pkix-ocsp-basic
                         otherRevInfo: asn1js.fromBER(BufferUtils.toArrayBuffer(ocspBuffer)).result,
                     });
                     crls.push(otherRevInfo);
@@ -179,7 +183,7 @@ export class AdvancedCMSBuilder {
                 type: 1,
                 attributes: [
                     new pkijs.Attribute({
-                        type: OIDS.TIMESTAMP_TOKEN,
+                        type: CMS_ATTRIBUTES.TIMESTAMP_TOKEN,
                         values: [asn1js.fromBER(BufferUtils.toArrayBuffer(tsaResponse)).result],
                     })
                 ]
@@ -187,7 +191,7 @@ export class AdvancedCMSBuilder {
         }
 
         const cmsContentInfo = new pkijs.ContentInfo({
-            contentType: OIDS.PKCS7_SIGNED_DATA,
+            contentType: CMS_CONTENT_TYPES.SIGNED_DATA,
             content: cmsSignedData.toSchema(true),
         });
 

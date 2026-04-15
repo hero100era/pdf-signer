@@ -4,6 +4,7 @@ import * as pkijs from "pkijs";
 import { CryptoError } from "./Errors.js";
 import { BufferUtils } from "./BufferUtils.js";
 import { getHashOID } from "../core/algorithms.js";
+import { CMS_CONTENT_TYPES, TST_CONTENT_TYPES, HASH_ALGORITHMS } from "../core/oids.js";
 
 /**
  * RFC 3161 Timestamp Authority protocol handler
@@ -131,14 +132,14 @@ export class RFC3161Protocol {
             if (asn1.offset === -1) throw new Error("ASN.1 parsing failed");
 
             const contentInfo = new pkijs.ContentInfo({ schema: asn1.result });
-            if (contentInfo.contentType !== "1.2.840.113549.1.7.2") { // id-signedData
+            if (contentInfo.contentType !== CMS_CONTENT_TYPES.SIGNED_DATA) { // id-signedData
                 throw new Error("TimeStampToken is not a SignedData structure");
             }
 
             const signedData = new pkijs.SignedData({ schema: contentInfo.content });
             
             const encap = signedData.encapContentInfo;
-            if (encap.eContentType !== "1.2.840.113549.1.9.16.1.4") { // id-ct-TSTInfo
+            if (encap.eContentType !== TST_CONTENT_TYPES.TST_INFO) { // id-ct-TSTInfo
                 throw new Error("Encapsulated content is not TSTInfo");
             }
 
@@ -217,7 +218,7 @@ export class RFC3161Protocol {
 
     static createDigestInfo(data, algo = 'sha256') {
         const hash = crypto.createHash(algo).update(data).digest();
-        const sha256OidDer = RFC3161Protocol._encodeOID("2.16.840.1.101.3.4.2.1");
+        const sha256OidDer = RFC3161Protocol._encodeOID(HASH_ALGORITHMS.SHA256);
         const algorithmIdentifier = RFC3161Protocol._encodeSequence(
             Buffer.concat([sha256OidDer, RFC3161Protocol._encodeNull()]),
         );

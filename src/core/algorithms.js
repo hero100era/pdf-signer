@@ -1,36 +1,11 @@
 // src/core/algorithms.js
 
-// OID Registry
-export const OIDS = {
-    // Content Types
-    PKCS7_DATA: "1.2.840.113549.1.7.1",
-    PKCS7_SIGNED_DATA: "1.2.840.113549.1.7.2",
-
-    // Hash Algorithms
-    "SHA-1": "1.3.14.3.2.26",
-    "SHA-256": "2.16.840.1.101.3.4.2.1",
-    "SHA-384": "2.16.840.1.101.3.4.2.2",
-    "SHA-512": "2.16.840.1.101.3.4.2.3",
-
-    // Signature Algorithms
-    SHA256withRSA: "1.2.840.113549.1.1.11",
-    SHA384withRSA: "1.2.840.113549.1.1.12",
-    SHA512withRSA: "1.2.840.113549.1.1.13",
-    SHA256withECDSA: "1.2.840.10045.4.3.2",
-    SHA384withECDSA: "1.2.840.10045.4.3.3",
-    SHA512withECDSA: "1.2.840.10045.4.3.4",
-
-    // RSA-PSS (RSASSA-PSS)
-    RSASSA_PSS: "1.2.840.113549.1.1.10",
-    MGF1: "1.2.840.113549.1.1.8",
-
-    // Attributes
-    CONTENT_TYPE: "1.2.840.113549.1.9.3",
-    MESSAGE_DIGEST: "1.2.840.113549.1.9.4",
-    SIGNING_TIME: "1.2.840.113549.1.9.5",
-    SIGNING_CERTIFICATE_V2: "1.2.840.113549.1.9.16.2.47",
-    TIMESTAMP_TOKEN: "1.2.840.113549.1.9.16.2.14",
-};
+import {
+    CMS_CONTENT_TYPES,
+    HASH_ALGORITHMS,
+    SIGNATURE_ALGORITHMS,
+    CMS_ATTRIBUTES,
+} from "./oids.js";
 
 /**
  * Unified algorithm configuration.
@@ -137,7 +112,7 @@ export function getSignatureScheme(algorithm) {
 
 export function getHashOID(algorithmOrHash) {
     const hash = ALGORITHMS[algorithmOrHash]?.hash || algorithmOrHash;
-    return OIDS[hash] || OIDS["SHA-256"];
+    return HASH_ALGORITHMS[hash] || HASH_ALGORITHMS.SHA256;
 }
 
 export function getSignatureAlgorithmOID(algorithm) {

@@ -4,17 +4,19 @@ import {
     DefaultAzureCredential,
     ClientSecretCredential,
 } from "@azure/identity";
-import { BaseProvider } from "./BaseProvider.js";
-import crypto from "crypto";
-import { ProviderError, ValidationError } from "../utils/Errors.js";
-import { defaultLogger } from "../utils/Logger.js";
-import {
-    assertSupportedSignatureAlgorithm,
-    getNodeHashName,
-    getAzureKeyVaultAlgorithm,
-} from "../core/algorithms.js";
+import { BaseKMSProvider } from "./BaseKMSProvider.js";
+import { ProviderError } from "../utils/Errors.js";
+import { getAzureKeyVaultAlgorithm } from "../core/algorithms.js";
 
-export class AzureKeyVaultProvider extends BaseProvider {
+/**
+ * Azure Key Vault provider for PDF signing.
+ * 
+ * Uses Azure Key Vault to perform remote signing operations.
+ * Private keys are managed by Azure and never leave the service.
+ * 
+ * @extends {BaseKMSProvider}
+ */
+export class AzureKeyVaultProvider extends BaseKMSProvider {
     constructor(config) {
         super(config);
         this.cryptoClient = null;
@@ -45,42 +47,29 @@ export class AzureKeyVaultProvider extends BaseProvider {
             });
             this.cryptoClient = new CryptographyClient(keyUrl, credential);
 
-            // Load certificates
-            if (!this.config.certificatePem) {
-                throw new ValidationError("AzureKeyVaultProvider requires certificatePem");
-            }
-
-            this.setCertificates(
-                this.config.certificatePem,
-                this.config.certificateChainPems || [this.config.certificatePem]
-            );
+            // Initialize certificates using base class method
+            this.initializeCertificates();
 
             this.initialized = true;
             this.logger.info("AzureKeyVaultProvider initialized successfully");
         } catch (error) {
-            if (error instanceof ValidationError || error instanceof ProviderError) throw error;
-            throw new ProviderError(`AzureKeyVaultProvider initialization failed: ${error.message}`, "AzureKeyVaultProvider", error);
+            this.handleInitError(error);
         }
     }
 
-    async sign(dataToSign, algorithm = "SHA256withRSA") {
-        this.ensureInitialized();
-        assertSupportedSignatureAlgorithm(algorithm);
+    /**
+     * Perform remote signing operation using Azure Key Vault.
+     * 
+     * @param {Buffer} dataToSign - Data to sign (will be hashed)
+     * @param {string} algorithm - Signature algorithm
+     * @returns {Promise<Buffer>} Signature
+     */
+    async performSign(dataToSign, algorithm) {
+        const azureAlgorithm = getAzureKeyVaultAlgorithm(algorithm);
+        const digest = this.computeDigest(dataToSign, algorithm);
 
-        try {
-            const azureAlgorithm = getAzureKeyVaultAlgorithm(algorithm);
-
-            // Azure signs the digest
-            const digest = crypto
-                .createHash(getNodeHashName(algorithm))
-                .update(dataToSign)
-                .digest();
-
-            const result = await this.cryptoClient.sign(azureAlgorithm, digest);
-            return Buffer.from(result.result);
-        } catch (error) {
-            throw new ProviderError(`Azure Key Vault signing failed: ${error.message}`, "AzureKeyVaultProvider", error);
-        }
+        const result = await this.cryptoClient.sign(azureAlgorithm, digest);
+        return Buffer.from(result.result);
     }
 
     async destroy() {

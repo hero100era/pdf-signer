@@ -4,6 +4,7 @@ import * as asn1js from "asn1js";
 import { PdfSignerError, ValidationError, ProviderError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { CertificateUtils, EXTENSION_OIDS, EKU_OIDS, POLICY_OIDS } from "../utils/CertificateUtils.js";
+import { DEPRECATED_ALGORITHMS } from "../core/oids.js";
 
 /**
  * Abstract base class for all signing providers.
@@ -227,9 +228,9 @@ export class BaseProvider {
         // The certificate should not be signed with deprecated algorithms
         const certSigAlg = cert.signatureAlgorithm?.algorithmId;
         const deprecatedAlgorithms = [
-            "1.2.840.113549.1.1.4",  // md5WithRSAEncryption
-            "1.2.840.113549.1.1.2",  // md2WithRSAEncryption
-            "1.3.14.3.2.29",         // sha1WithRSAEncryption (deprecated but still accepted by some)
+            DEPRECATED_ALGORITHMS.MD5_WITH_RSA,
+            DEPRECATED_ALGORITHMS.MD2_WITH_RSA,
+            DEPRECATED_ALGORITHMS.SHA1_WITH_RSA,
         ];
         
         if (deprecatedAlgorithms.includes(certSigAlg)) {

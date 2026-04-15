@@ -4,6 +4,7 @@ import * as asn1js from "asn1js";
 import { defaultLogger } from "./Logger.js";
 import { BufferUtils } from "./BufferUtils.js";
 import { EXTENSION_OIDS } from "./CertificateUtils.js";
+import { SIGNATURE_ALGORITHMS, OCSP_OIDS } from "../core/oids.js";
 
 export class OCSPChecker {
     constructor(options = {}) {
@@ -111,15 +112,15 @@ export class OCSPChecker {
         // Maps signature algorithm OIDs to OCSP hash preference
         const OID_ALGORITHM_MAP = {
             // RSA signatures - prefer SHA-256 for modern algorithms
-            "1.2.840.113549.1.1.11": "SHA-256", // sha256WithRSAEncryption
-            "1.2.840.113549.1.1.12": "SHA-256", // sha384WithRSAEncryption
-            "1.2.840.113549.1.1.13": "SHA-256", // sha512WithRSAEncryption
+            [SIGNATURE_ALGORITHMS.SHA256_WITH_RSA]: "SHA-256",
+            [SIGNATURE_ALGORITHMS.SHA384_WITH_RSA]: "SHA-256",
+            [SIGNATURE_ALGORITHMS.SHA512_WITH_RSA]: "SHA-256",
             "1.2.840.113549.1.1.5":  "SHA-256", // sha1WithRSAEncryption (legacy but SHA-256 capable)
             
             // ECDSA signatures - prefer SHA-256 for modern algorithms
-            "1.2.840.10045.4.3.2":   "SHA-256", // ecdsa-with-SHA256
-            "1.2.840.10045.4.3.3":   "SHA-256", // ecdsa-with-SHA384
-            "1.2.840.10045.4.3.4":   "SHA-256", // ecdsa-with-SHA512
+            [SIGNATURE_ALGORITHMS.SHA256_WITH_ECDSA]: "SHA-256",
+            [SIGNATURE_ALGORITHMS.SHA384_WITH_ECDSA]: "SHA-256",
+            [SIGNATURE_ALGORITHMS.SHA512_WITH_ECDSA]: "SHA-256",
         };
 
         try {
@@ -147,7 +148,7 @@ export class OCSPChecker {
             const aiaAsn1 = asn1js.fromBER(aia.extnValue.valueBlock.valueHex).result;
             for (const desc of aiaAsn1.valueBlock.value) {
                 const method = desc.valueBlock.value[0].valueBlock.toString();
-                if (method === "1.3.6.1.5.5.7.48.1") { // OCSP access method OID
+                if (method === OCSP_OIDS.ACCESS_METHOD) { // OCSP access method OID
                     const location = desc.valueBlock.value[1];
                     if (location.idBlock.tagNumber === 6) {
                         return Buffer.from(location.valueBlock.valueHex).toString();
