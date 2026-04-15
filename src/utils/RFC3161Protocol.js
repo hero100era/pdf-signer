@@ -145,8 +145,16 @@ export class RFC3161Protocol {
             // 0. Cryptographic Signature Verification (Opt-in for eIDAS compliance)
             if (options.verifySignature) {
                 try {
+                    // TSA responses are self-contained - they include TSA certificates
+                    // We need to verify against the encapsulated TSTInfo content
+                    const tstInfoBuffer = encap.eContent?.valueBlock.valueHex;
+                    if (!tstInfoBuffer) {
+                        throw new Error("Missing TSTInfo content for verification");
+                    }
+
                     const verificationResult = await signedData.verify({
                         signer: 0,
+                        data: tstInfoBuffer,
                         trustedCerts: options.trustedCerts || [],
                         checkChain: !!(options.trustedCerts && options.trustedCerts.length > 0)
                     });
@@ -154,20 +162,7 @@ export class RFC3161Protocol {
                     const isValid = verificationResult === true || (typeof verificationResult === 'object' && verificationResult.signatureVerify === true);
                     
                     if (!isValid) {
-                        // Retry with explicit data if possible (handles some detached/sequence eContent cases)
-                        if (encap.eContent) {
-                            const retryResult = await signedData.verify({
-                                signer: 0,
-                                data: [encap.eContent.valueBlock.valueHex],
-                                trustedCerts: options.trustedCerts || [],
-                                checkChain: !!(options.trustedCerts && options.trustedCerts.length > 0)
-                            });
-                            if (!retryResult || retryResult.signatureVerify === false) {
-                                throw new Error("TSA signature verification failed");
-                            }
-                        } else {
-                            throw new Error("TSA signature verification failed");
-                        }
+                        throw new Error("TSA signature verification failed");
                     }
                 } catch (e) {
                     // Fail only if we strictly requested signature verification

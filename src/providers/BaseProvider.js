@@ -1,7 +1,7 @@
 // src/providers/BaseProvider.js
 
 import * as asn1js from "asn1js";
-import { PdfSignerError, ValidationError } from "../utils/Errors.js";
+import { PdfSignerError, ValidationError, ProviderError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { CertificateUtils, EXTENSION_OIDS, EKU_OIDS, POLICY_OIDS } from "../utils/CertificateUtils.js";
 
@@ -126,6 +126,23 @@ export class BaseProvider {
             );
         }
 
+        // Check certificate validity period (eIDAS requirement)
+        if (CertificateUtils.isExpired(cert)) {
+            throw new ValidationError(
+                "The certificate has expired. " +
+                "eIDAS requires a valid certificate within its validity period.",
+            );
+        }
+
+        // Check certificate not yet valid
+        const now = new Date();
+        if (now < cert.notBefore.value) {
+            throw new ValidationError(
+                "The certificate is not yet valid. " +
+                "eIDAS requires a certificate within its validity period.",
+            );
+        }
+
         // Check Key Usage
         const kuExt = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.KEY_USAGE);
         if (kuExt) {
@@ -204,6 +221,22 @@ export class BaseProvider {
             }
         } else {
             this.logger.warn(`Unknown public key algorithm: ${keyInfo.algorithm}. Proceeding with caution.`);
+        }
+
+        // Check certificate signature algorithm (eIDAS Requirement: ETSI TS 119 312)
+        // The certificate should not be signed with deprecated algorithms
+        const certSigAlg = cert.signatureAlgorithm?.algorithmId;
+        const deprecatedAlgorithms = [
+            "1.2.840.113549.1.1.4",  // md5WithRSAEncryption
+            "1.2.840.113549.1.1.2",  // md2WithRSAEncryption
+            "1.3.14.3.2.29",         // sha1WithRSAEncryption (deprecated but still accepted by some)
+        ];
+        
+        if (deprecatedAlgorithms.includes(certSigAlg)) {
+            this.logger.warn(
+                `Certificate is signed with deprecated algorithm (${certSigAlg}). ` +
+                "This may not be compliant with eIDAS requirements per ETSI TS 119 312."
+            );
         }
     }
 

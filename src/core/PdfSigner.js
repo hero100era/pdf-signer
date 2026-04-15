@@ -157,6 +157,15 @@ export class PdfSigner {
         const signerName = CertificateUtils.getSubjectCN(leafCert);
         const signingTime = signatureMetadata.signingTime || new Date();
 
+        // eIDAS: Validate signing time is within certificate validity period
+        if (signingTime < leafCert.notBefore.value || signingTime > leafCert.notAfter.value) {
+            throw new ValidationError(
+                `Signing time ${signingTime.toISOString()} is outside certificate validity period ` +
+                `(${leafCert.notBefore.value.toISOString()} - ${leafCert.notAfter.value.toISOString()}). ` +
+                "eIDAS requires signatures to be created within the certificate's validity period."
+            );
+        }
+
         let ltvData = null;
         if (this.options.includeLTV) {
             this.logger.info("[PdfSigner] Fetching LTV data...");
@@ -275,6 +284,7 @@ export class PdfSigner {
         
         const ocsps = [];
         const crls = [];
+        const failedChecks = [];
 
         // Parallelize revocation data fetching
         const revocationPromises = [];
@@ -287,17 +297,37 @@ export class PdfSigner {
                     .then(async (res) => {
                         if (res && res.status === "good" && res.responseBytes) {
                             ocsps.push(res.responseBytes);
+                        } else if (res && res.status === "revoked") {
+                            const msg = `Certificate ${i} (${CertificateUtils.getSubjectCN(cert)}) is REVOKED`;
+                            this.logger.error(msg);
+                            throw new ValidationError(msg);
                         } else {
                             // Fallback to CRL
                             this.logger.info(`OCSP not available or failed for cert ${i}, trying CRL...`);
                             const crlRes = await this.crlChecker.check(cert, issuer);
                             if (crlRes && crlRes.status === "good" && crlRes.responseBytes) {
                                 crls.push(crlRes.responseBytes);
+                            } else if (crlRes && crlRes.status === "revoked") {
+                                const msg = `Certificate ${i} (${CertificateUtils.getSubjectCN(cert)}) is REVOKED (CRL)`;
+                                this.logger.error(msg);
+                                throw new ValidationError(msg);
+                            } else {
+                                // Both OCSP and CRL failed
+                                const cn = CertificateUtils.getSubjectCN(cert);
+                                const msg = `Revocation check failed for cert ${i} (${cn}): OCSP=${res?.reason || 'failed'}, CRL=${crlRes?.reason || 'failed'}`;
+                                failedChecks.push({ certIndex: i, cn, reason: msg });
+                                if (this.options.strictLTV) {
+                                    throw new ValidationError(msg);
+                                }
                             }
                         }
                     })
                     .catch(e => {
+                        // Re-throw ValidationErrors (revoked certs)
+                        if (e instanceof ValidationError) throw e;
+                        
                         const msg = `Revocation check failed for cert ${i}: ${e.message}`;
+                        failedChecks.push({ certIndex: i, reason: msg });
                         this.logger.warn(msg);
                         if (this.options.strictLTV) {
                             throw new ProviderError(msg, "RevocationCheck", e);
@@ -307,6 +337,14 @@ export class PdfSigner {
         }
 
         await Promise.all(revocationPromises);
+
+        // Log warnings for failed checks (non-strict mode)
+        if (failedChecks.length > 0 && !this.options.strictLTV) {
+            this.logger.warn(
+                `[PdfSigner] LTV data incomplete: ${failedChecks.length} certificate(s) failed revocation check. ` +
+                "Signature may not remain verifiable long-term."
+            );
+        }
 
         return { certs, ocsps, crls };
     }
@@ -371,6 +409,7 @@ export class PdfSigner {
                     const tspAttr = unsignedAttrs.find(attr => attr.type === "1.2.840.113549.1.9.16.2.14");
                     const hasTimestamp = !!tspAttr;
                     let timestampValid = false;
+                    let timestampError = null;
 
                     const subFilterStr = sigInfo.subFilter?.toString() || "";
                     const subFilter = subFilterStr.startsWith("/") ? subFilterStr.slice(1) : subFilterStr;
@@ -389,7 +428,8 @@ export class PdfSigner {
                             await RFC3161Protocol.validateToken(tspToken, sigHash);
                             timestampValid = true;
                         } catch (e) {
-                            this.logger.warn(`Timestamp validation failed for ${sigInfo.fieldName}: ${e.message}`);
+                            timestampError = `Timestamp validation failed for ${sigInfo.fieldName}: ${e.message}`;
+                            this.logger.warn(timestampError);
                         }
                     } else if (isDocTimeStamp) {
                         // For Document Timestamps, the entire signature IS the timestamp token
@@ -401,7 +441,8 @@ export class PdfSigner {
                             await RFC3161Protocol.validateToken(tspToken, sigHash);
                             timestampValid = true;
                         } catch (e) {
-                            this.logger.warn(`DocTimeStamp validation failed for ${sigInfo.fieldName}: ${e.message}`);
+                            timestampError = `DocTimeStamp validation failed for ${sigInfo.fieldName}: ${e.message}`;
+                            this.logger.warn(timestampError);
                         }
                     }
 
@@ -421,6 +462,7 @@ export class PdfSigner {
                         }),
                         hasTimestamp: hasTimestamp || isDocTimeStamp,
                         timestampValid,
+                        timestampError,
                         hasLTV,
                         eidasLevel: "B-Baseline",
                         isQSCD: this._detectQSCDFromCerts(signedData),
@@ -433,6 +475,24 @@ export class PdfSigner {
                         eidasCompliance.eidasLevel = "LT";
                     } else if (hasTimestamp && timestampValid) {
                         eidasCompliance.eidasLevel = "T";
+                    } else if (hasTimestamp && !timestampValid) {
+                        // Timestamp present but invalid - still mark as T-level attempt
+                        eidasCompliance.eidasLevel = "T";
+                    }
+
+                    // eIDAS: For T-level and above, timestamp MUST be valid
+                    if (eidasCompliance.eidasLevel === "T" || 
+                        eidasCompliance.eidasLevel === "LT" || 
+                        eidasCompliance.eidasLevel === "LTA") {
+                        if (!timestampValid) {
+                            results.push({
+                                valid: false,
+                                reason: timestampError || "Timestamp validation failed for T-level or above",
+                                fieldName: sigInfo.fieldName,
+                                eidasCompliance,
+                            });
+                            continue;
+                        }
                     }
 
                     results.push({
