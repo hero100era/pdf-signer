@@ -17,6 +17,34 @@ export const EXTENSION_OIDS = {
     BASIC_CONSTRAINTS: "2.5.29.19",
     KEY_USAGE: "2.5.29.15",
     AUTHORITY_INFO_ACCESS: "1.3.6.1.5.5.7.1.1",
+    QC_STATEMENTS: "1.3.6.1.5.5.7.1.3",
+    EXTENDED_KEY_USAGE: "2.5.29.37",
+    CERTIFICATE_POLICIES: "2.5.29.32",
+};
+
+// Extended Key Usage OIDs
+export const EKU_OIDS = {
+    PDF_SIGNING: "1.2.840.113583.1.1.5",
+    DOCUMENT_SIGNING: "1.3.6.1.5.5.7.3.36",
+    EMAIL_PROTECTION: "1.3.6.1.5.5.7.3.4",
+};
+
+// eIDAS Certificate Policy OIDs (per ETSI EN 319 411-1/2)
+export const POLICY_OIDS = {
+    QCP_PUBLIC: "0.4.0.194112.1.2",
+    QCP_PUBLIC_SSCD: "0.4.0.194112.1.1",
+    QCP_NATURAL: "0.4.0.194112.1.0",
+    QCP_NATURAL_SSCD: "0.4.0.194112.1.1", // Simplified mapping
+};
+
+// QC Statement OIDs (per ETSI EN 319 412-5)
+export const QC_STATEMENT_OIDS = {
+    QC_COMPLIANCE: "0.4.0.1862.1.1",
+    QC_LIMIT_VALUE: "0.4.0.1862.1.2",
+    QC_RETENTION_PERIOD: "0.4.0.1862.1.3",
+    QC_SSCD: "0.4.0.1862.1.4",
+    QC_PDS: "0.4.0.1862.1.5",
+    QC_TYPE: "0.4.0.1862.1.6",
 };
 
 /**
@@ -97,6 +125,61 @@ export class CertificateUtils {
         return now < cert.notBefore.value || now > cert.notAfter.value;
     }
 
+    static isQualified(cert) {
+        const stats = this.getQCStatements(cert);
+        return stats.isQualified;
+    }
+
+    static getQCStatements(cert) {
+        const ext = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.QC_STATEMENTS);
+        const result = {
+            isQualified: false,
+            onQSCD: false,
+            pdsUrls: [],
+            types: [],
+        };
+
+        if (!ext) return result;
+
+        try {
+            const asn1 = asn1js.fromBER(ext.extnValue.valueBlock.valueHex);
+            if (asn1.offset === -1) return result;
+
+            // qcStatements ::= SEQUENCE OF QC-STATEMENT
+            const statements = asn1.result.valueBlock.value;
+            for (const statement of statements) {
+                const oid = statement.valueBlock.value[0].valueBlock.toString();
+                
+                if (oid === QC_STATEMENT_OIDS.QC_COMPLIANCE) {
+                    result.isQualified = true;
+                } else if (oid === QC_STATEMENT_OIDS.QC_SSCD) {
+                    result.onQSCD = true;
+                } else if (oid === QC_STATEMENT_OIDS.QC_PDS) {
+                    // Parse PDS URLs
+                    try {
+                        const pdsSeq = statement.valueBlock.value[1].valueBlock.value;
+                        for (const pdsEntry of pdsSeq) {
+                            const url = pdsEntry.valueBlock.value[0].valueBlock.value;
+                            result.pdsUrls.push(url);
+                        }
+                    } catch {}
+                } else if (oid === QC_STATEMENT_OIDS.QC_TYPE) {
+                    // Parse QC Types
+                    try {
+                        const typeSeq = statement.valueBlock.value[1].valueBlock.value;
+                        for (const typeItem of typeSeq) {
+                            result.types.push(typeItem.valueBlock.toString());
+                        }
+                    } catch {}
+                }
+            }
+        } catch (e) {
+            // Silently fail if parsing fails for non-critical info
+        }
+
+        return result;
+    }
+
     static isSelfSigned(cert) {
         return this.getSubjectHex(cert) === this.getIssuerHex(cert);
     }
@@ -106,6 +189,7 @@ export class CertificateUtils {
     }
 
     static getInfo(cert) {
+        const qc = this.getQCStatements(cert);
         return {
             subject: {
                 CN: this.getAttribute(cert, ATTRIBUTE_OIDS.COMMON_NAME),
@@ -127,6 +211,12 @@ export class CertificateUtils {
             isCA: this.isCA(cert),
             isSelfSigned: this.isSelfSigned(cert),
             isExpired: this.isExpired(cert),
+            eidas: {
+                isQualified: qc.isQualified,
+                onQSCD: qc.onQSCD,
+                pdsUrls: qc.pdsUrls,
+                types: qc.types,
+            }
         };
     }
 

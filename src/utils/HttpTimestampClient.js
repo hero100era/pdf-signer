@@ -38,6 +38,10 @@ export class HttpTimestampClient {
 
             clearTimeout(timeoutId);
 
+            if (!response) {
+                throw new Error("No response received from TSA server");
+            }
+
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}: ${response.statusText}`);
             }

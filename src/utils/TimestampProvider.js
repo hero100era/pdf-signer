@@ -21,13 +21,15 @@ export class TimestampProvider {
 
     /**
      * Get a timestamp token for the given data
-     * @param {Buffer} data - The signature bytes to timestamp
-     * @returns {Promise<Buffer>} - DER encoded TimeStampToken
+     * @param {Buffer} data - Data to timestamp (usually the signature field)
+     * @param {string} [algorithm="SHA-256"] - Hash algorithm to use for the request
+     * @returns {Promise<Buffer>} TimeStampToken
      */
-    async getTimestamp(data) {
+    async getTimestamp(data, algorithm = "SHA-256") {
         try {
-            const hash = crypto.createHash("sha256").update(data).digest();
-            const tsaRequest = RFC3161Protocol.buildRequest(hash);
+            const hashAlg = algorithm.toLowerCase().replace("-", "");
+            const hash = crypto.createHash(hashAlg).update(data).digest();
+            const { der: tsaRequest, nonce } = RFC3161Protocol.buildRequest(hash, null, algorithm);
 
             this.logger.info(`[TSA] Sending request to ${this.config.url}`);
 
@@ -41,12 +43,13 @@ export class TimestampProvider {
                 },
             );
 
-            this.logger.trace(`[TSA] Response status: 200`);
-            this.logger.trace(`[TSA] PKIStatus: 0`);
-
             const token = RFC3161Protocol.extractToken(tsaResponse);
 
-            this.logger.trace(`[TSA] Token extracted: ${token.length} bytes`);
+            // eIDAS Mandatory Validation: Verify hash and nonce
+            this.logger.trace(`[TSA] Validating token for integrity...`);
+            RFC3161Protocol.validateToken(token, hash, nonce);
+
+            this.logger.trace(`[TSA] Token extracted and validated: ${token.length} bytes`);
             return token;
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);

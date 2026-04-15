@@ -104,6 +104,10 @@ export class SignatureExtractor {
    * @private
    */
   _extractFromDict(pdfDoc, sigDict) {
+    const subFilter = sigDict.get(PDFName.of("SubFilter"))?.toString();
+    // Extract /Type to distinguish /Sig from /DocTimeStamp (needed for PAdES-LTA detection)
+    const type = sigDict.get(PDFName.of("Type"))?.toString()?.replace("/", "") || null;
+
     const byteRangeRef = sigDict.get(PDFName.of("ByteRange"));
     if (!byteRangeRef) return null;
 
@@ -134,7 +138,7 @@ export class SignatureExtractor {
     }
 
     const signature = BufferUtils.trimAsn1Padding(contentsBuffer);
-    return { byteRange, signature };
+    return { byteRange, signature, subFilter, type };
   }
 
   /**

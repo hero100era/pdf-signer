@@ -1,11 +1,14 @@
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
-import { PDFDocument, PDFName, PDFArray } from "pdf-lib";
+import crypto from "crypto";
+import { PDFDocument, PDFName, PDFArray, PDFRef } from "pdf-lib";
 import { SignatureHandler } from "./SignatureHandler.js";
 import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
 import { SignatureExtractor } from "./SignatureExtractor.js";
 import { TimestampProvider } from "../utils/TimestampProvider.js";
 import { OCSPChecker } from "../utils/OCSPChecker.js";
+import { CRLChecker } from "../utils/CRLChecker.js";
+import { RFC3161Protocol } from "../utils/RFC3161Protocol.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { ValidationError, CryptoError, StructureError } from "../utils/Errors.js";
 import { setupPkijs } from "../utils/pkijs-setup.js";
@@ -19,6 +22,16 @@ import {
     SIGNATURE_PLACEHOLDER_SIZE_DEFAULT,
     SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP,
 } from "./constants.js";
+import {
+    EIDAS_LEVELS,
+    createEIDASParameters,
+    getPAdESSubFilter,
+    requiresTimestamp,
+    requiresValidationData,
+    isPAdESBaselineCompliant,
+    OID_SIGNING_CERTIFICATE_V2,
+    OID_ARCHIVE_TIMESTAMP_V2,
+} from "./eidas.js";
 
 setupPkijs();
 
@@ -40,7 +53,7 @@ setupPkijs();
 export class PdfSigner {
     /**
      * Create a new PdfSigner instance.
-     * 
+     *
      * @param {Object} [options] - Signer configuration options
      * @param {string} [options.algorithm="SHA256withRSA"] - Signature algorithm
      *   (SHA256withRSA, SHA384withRSA, SHA512withRSA, SHA256withECDSA, SHA384withECDSA, SHA512withECDSA)
@@ -52,6 +65,8 @@ export class PdfSigner {
      * @param {boolean} [options.includeLTV=false] - Include LTV (Long-Term Validation) data
      * @param {boolean} [options.verifyChain=true] - Verify certificate chain during verification
      * @param {import("../utils/Logger.js").Logger} [options.logger] - Custom logger instance
+     * @param {string} [options.eidasLevel="baseline"] - eIDAS compliance level
+     *   (legacy, baseline, t-level, lt-level, lta-level)
      * @param {Object} [deps] - Dependency injection for testing/customization
      * @param {SignatureHandler} [deps.signatureHandler] - Custom signature handler
      * @param {AdvancedCMSBuilder} [deps.cmsBuilder] - Custom CMS builder
@@ -60,26 +75,34 @@ export class PdfSigner {
      * @param {OCSPChecker} [deps.ocspChecker] - Custom OCSP checker
      */
     constructor(options = {}, deps = {}) {
-        const includeTimestamp = options.includeTimestamp ?? !!(options.tsaUrl || process.env.TSA_URL);
+        const eidasParams = createEIDASParameters({
+            level: options.eidasLevel || EIDAS_LEVELS.BASELINE,
+            includeTimestamp: options.includeTimestamp,
+        });
+
+        const includeTimestamp = options.includeTimestamp ?? (eidasParams.includeTimestamp || !!(options.tsaUrl || process.env.TSA_URL));
+        const includeLTV = options.includeLTV ?? eidasParams.includeValidationData ?? false;
         const verifyChain = options.verifyChain !== undefined ? options.verifyChain : true;
 
         this.logger = (options.logger && typeof options.logger.info === 'function' && typeof options.logger.error === 'function')
             ? options.logger
             : defaultLogger;
-        
+
         this.options = {
-            algorithm: "SHA256withRSA",
+            algorithm: options.algorithm || "SHA256withRSA",
             includeTimestamp,
             verifyChain,
             tsaUrl: options.tsaUrl || process.env.TSA_URL || null,
             tsaUsername: options.tsaUsername || process.env.TSA_USERNAME || null,
             tsaPassword: options.tsaPassword || process.env.TSA_PASSWORD || null,
             signaturePlaceholderSize: options.signaturePlaceholderSize || (includeTimestamp ? SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP : SIGNATURE_PLACEHOLDER_SIZE_DEFAULT),
-            includeLTV: options.includeLTV || false,
+            includeLTV,
+            eidasLevel: eidasParams.level,
+            subFilter: options.subFilter || eidasParams.subFilter,
         };
 
         assertSupportedSignatureAlgorithm(this.options.algorithm);
-        
+
         // Dependency injection - use provided deps or create defaults
         this.signatureHandler = deps.signatureHandler || new SignatureHandler({
             signaturePlaceholderSize: this.options.signaturePlaceholderSize,
@@ -99,6 +122,7 @@ export class PdfSigner {
 
         if (this.options.includeLTV) {
             this.ocspChecker = deps.ocspChecker || new OCSPChecker({ logger: this.logger });
+            this.crlChecker = deps.crlChecker || new CRLChecker({ logger: this.logger });
         }
     }
 
@@ -145,6 +169,8 @@ export class PdfSigner {
                 signerName,
                 signingTime,
                 ltvData,
+                subFilter: this.options.subFilter,
+                includeTimestamp: this.options.includeTimestamp,
             });
 
         const bytesToSign = this.signatureHandler.extractBytesToSign(pdfBytes, byteRange);
@@ -155,6 +181,7 @@ export class PdfSigner {
             hashAlgorithm,
             signingTime,
             signerCert: leafCert,
+            eidasLevel: this.options.eidasLevel,
         });
 
         this.logger.info("[PdfSigner] Signing...");
@@ -163,7 +190,7 @@ export class PdfSigner {
         let tsaToken = null;
         if (this.timestampProvider) {
             this.logger.info("[PdfSigner] Timestamping...");
-            tsaToken = await this.timestampProvider.getTimestamp(rawSignature);
+            tsaToken = await this.timestampProvider.getTimestamp(rawSignature, this.options.hashAlgorithm);
         }
 
         this.logger.info("[PdfSigner] Building CMS...");
@@ -175,38 +202,102 @@ export class PdfSigner {
             hashAlgorithm,
             signingTime,
             tsaResponse: tsaToken,
+            ltvData,
+            eidasLevel: this.options.eidasLevel,
         });
 
         if (cmsSignature.length * 2 > signatureLength) {
             throw new CryptoError(`CMS size exceeds placeholder. Increase signaturePlaceholderSize.`, "cms_too_large");
         }
 
-        return this.signatureHandler.insertSignature(pdfBytes, cmsSignature, signatureOffset, signatureLength);
+        const signedPdf = this.signatureHandler.insertSignature(pdfBytes, cmsSignature, signatureOffset, signatureLength);
+
+        // Add VRI for PAdES-LT compliance if LTV is enabled
+        if (this.options.includeLTV && ltvData) {
+            this.logger.info("[PdfSigner] Adding VRI entry for PAdES-LT...");
+            const sigHash = crypto.createHash("sha1").update(cmsSignature).digest("hex");
+            
+            const pdfDoc = await PDFDocument.load(signedPdf, { ignoreEncryption: true });
+            this.signatureHandler.formHandler.addVRI(pdfDoc, sigHash, ltvData);
+            
+            const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
+            // The signature is already in the buffer, so we just append the DSS/VRI update
+            // We need to resolve which refs were modified (Catalog and new DSS/VRI objects)
+            const dssRef = pdfDoc.catalog.get(PDFName.of("DSS"));
+            const modifiedRefs = [pdfDoc.catalog.ref];
+            if (dssRef instanceof PDFRef) modifiedRefs.push(dssRef);
+
+            const ltvPdf = await this.signatureHandler.incrementalUpdater.saveIncremental(pdfDoc, signedPdf, modifiedRefs, originalLargestObjNum);
+
+            // Level LTA requires a Document Timestamp (id-aa-ets-archiveTimestampV3) 
+            // but in PDF this is done via a /Type/DocTimeStamp signature entry
+            if (this.options.eidasLevel === EIDAS_LEVELS.LTA) {
+                this.logger.info("[PdfSigner] Appending Document Timestamp for PAdES-LTA...");
+                return this.addDocumentTimestamp(ltvPdf);
+            }
+
+            return ltvPdf;
+        }
+
+        return signedPdf;
+    }
+
+    /**
+     * Add a Document Timestamp (PAdES-LTA)
+     * This covers the entire document including previous signatures and DSS.
+     */
+    async addDocumentTimestamp(pdfBuffer) {
+        if (!this.timestampProvider) {
+            throw new ValidationError("LTA level requires timestampProvider");
+        }
+
+        const { pdfBytes, byteRange, signatureOffset, signatureLength } = 
+            await this.signatureHandler.prepareDocumentTimestamp(pdfBuffer, this.options);
+
+        const bytesToSign = this.signatureHandler.extractBytesToSign(pdfBytes, byteRange);
+        
+        // Document Timestamps contain a raw RFC 3161 TimeStampToken in /Contents
+        const timestampToken = await this.timestampProvider.getTimestamp(bytesToSign, this.options.hashAlgorithm);
+
+        return this.signatureHandler.insertSignature(pdfBytes, timestampToken, signatureOffset, signatureLength);
     }
 
     async _fetchLTVData(certChainPems) {
         const pkijsChain = certChainPems.map(pem => CertificateUtils.fromPem(pem));
         const certs = pkijsChain.map(cert => CertificateUtils.toDer(cert));
         
-        // Parallelize OCSP requests
-        const ocspPromises = [];
+        const ocsps = [];
+        const crls = [];
+
+        // Parallelize revocation data fetching
+        const revocationPromises = [];
         for (let i = 0; i < pkijsChain.length - 1; i++) {
             const cert = pkijsChain[i];
             const issuer = pkijsChain[i + 1];
-            ocspPromises.push(
+            
+            revocationPromises.push(
                 this.ocspChecker.check(cert, issuer)
-                    .then(res => res?.responseBytes)
+                    .then(async (res) => {
+                        if (res && res.status === "good" && res.responseBytes) {
+                            ocsps.push(res.responseBytes);
+                        } else {
+                            // Fallback to CRL
+                            this.logger.info(`OCSP not available or failed for cert ${i}, trying CRL...`);
+                            const crlRes = await this.crlChecker.check(cert, issuer);
+                            if (crlRes && crlRes.status === "good" && crlRes.responseBytes) {
+                                crls.push(crlRes.responseBytes);
+                            }
+                        }
+                    })
                     .catch(e => {
-                        this.logger.warn(`OCSP failed for cert ${i}: ${e.message}`);
-                        return null;
+                        this.logger.warn(`Revocation check failed for cert ${i}: ${e.message}`);
                     })
             );
         }
 
-        const ocspResults = await Promise.all(ocspPromises);
-        const ocsps = ocspResults.filter(Boolean);
+        await Promise.all(revocationPromises);
 
-        return { certs, ocsps };
+        return { certs, ocsps, crls };
     }
 
     /**
@@ -233,6 +324,14 @@ export class PdfSigner {
             const sigInfos = await this.extractor.extractAll(pdfBuffer);
             if (sigInfos.length === 0) return [{ valid: false, reason: "No signature found" }];
 
+            // Load pdfDoc once for DSS/LTV detection across all signatures
+            let pdfDoc;
+            try {
+                pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+            } catch (e) {
+                this.logger.warn(`Failed to load PDF for LTV detection: ${e.message}`);
+            }
+
             const results = [];
             for (const sigInfo of sigInfos) {
                 try {
@@ -248,10 +347,88 @@ export class PdfSigner {
                     });
 
                     const isValid = result === true || result?.signatureVerify === true;
+
+                    // eIDAS Compliance Verification
+                    const signerInfo = signedData.signerInfos[0];
+                    const signedAttrs = signerInfo.signedAttrs?.attributes || [];
+                    const unsignedAttrs = signerInfo.unsignedAttrs?.attributes || [];
+
+                    const hasSigningCertificateV2 = signedAttrs.some(attr => attr.type === OID_SIGNING_CERTIFICATE_V2);
+                    const hasContentType = signedAttrs.some(attr => attr.type === "1.2.840.113549.1.9.3");
+                    const hasMessageDigest = signedAttrs.some(attr => attr.type === "1.2.840.113549.1.9.4");
+                    
+                    const tspAttr = unsignedAttrs.find(attr => attr.type === "1.2.840.113549.1.9.16.2.14");
+                    const hasTimestamp = !!tspAttr;
+                    let timestampValid = false;
+
+                    const subFilterStr = sigInfo.subFilter?.toString() || "";
+                    const subFilter = subFilterStr.startsWith("/") ? subFilterStr.slice(1) : subFilterStr;
+                    const isDocTimeStamp = sigInfo.type === "DocTimeStamp" || subFilter === "ETSI.RFC3161";
+
+                    if (hasTimestamp) {
+                        try {
+                            const tspToken = Buffer.from(tspAttr.values[0].toBER(false));
+                            const sigValue = Buffer.from(signerInfo.signature.valueBlock.valueHex);
+
+                            // Extract hash algorithm from TSTInfo's MessageImprint
+                            const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
+                            const sigHash = crypto.createHash(hashAlg).update(sigValue).digest();
+                            
+                            // Validate MessageImprint and nonce in timestamp
+                            RFC3161Protocol.validateToken(tspToken, sigHash);
+                            timestampValid = true;
+                        } catch (e) {
+                            this.logger.warn(`Timestamp validation failed for ${sigInfo.fieldName}: ${e.message}`);
+                        }
+                    } else if (isDocTimeStamp) {
+                        // For Document Timestamps, the entire signature IS the timestamp token
+                        try {
+                            const tspToken = sigInfo.signature;
+                            const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
+                            const sigHash = crypto.createHash(hashAlg).update(bytesToVerify).digest();
+                            
+                            RFC3161Protocol.validateToken(tspToken, sigHash);
+                            timestampValid = true;
+                        } catch (e) {
+                            this.logger.warn(`DocTimeStamp validation failed for ${sigInfo.fieldName}: ${e.message}`);
+                        }
+                    }
+
+                    let hasLTV = false;
+                    try {
+                        if (pdfDoc) {
+                            hasLTV = !!pdfDoc.catalog.get(PDFName.of("DSS"));
+                        }
+                    } catch {}
+
+                    const eidasCompliance = {
+                        padesBaseline: isDocTimeStamp ? false : isPAdESBaselineCompliant({
+                            subFilter,
+                            hasSigningCertificateV2,
+                            hasContentType,
+                            hasMessageDigest,
+                        }),
+                        hasTimestamp: hasTimestamp || isDocTimeStamp,
+                        timestampValid,
+                        hasLTV,
+                        eidasLevel: "B-Baseline",
+                        isQSCD: this._detectQSCDFromCerts(signedData),
+                    };
+
+                    // Determine detected eIDAS level
+                    if (hasLTV && isDocTimeStamp) {
+                        eidasCompliance.eidasLevel = "LTA";
+                    } else if (hasLTV) {
+                        eidasCompliance.eidasLevel = "LT";
+                    } else if (hasTimestamp && timestampValid) {
+                        eidasCompliance.eidasLevel = "T";
+                    }
+
                     results.push({
                         valid: isValid,
                         signerInfo: sigInfo,
                         fieldName: sigInfo.fieldName,
+                        eidasCompliance,
                     });
                 } catch (e) {
                     this.logger.error(`Verification of ${sigInfo.fieldName} failed: ${e.message}`);
@@ -267,6 +444,50 @@ export class PdfSigner {
         } catch (error) {
             this.logger.error(`Verification failed: ${error.message}`);
             return [{ valid: false, reason: error.message }];
+        }
+    }
+
+    /**
+     * Extract the hash algorithm name from a TSTInfo's MessageImprint.
+     * Falls back to "sha256" if parsing fails.
+     * @private
+     */
+    _extractTSTInfoHashAlgorithm(tspTokenBuffer) {
+        try {
+            const asn1 = asn1js.fromBER(BufferUtils.toArrayBuffer(tspTokenBuffer));
+            const contentInfo = new pkijs.ContentInfo({ schema: asn1.result });
+            const signedData = new pkijs.SignedData({ schema: contentInfo.content });
+            const tstInfoAsn1 = asn1js.fromBER(signedData.encapContentInfo.eContent.valueBlock.valueHex);
+            const tstInfo = new pkijs.TSTInfo({ schema: tstInfoAsn1.result });
+
+            const hashAlgOid = tstInfo.messageImprint.hashAlgorithm.algorithmId;
+
+            // Map OID to Node.js hash algorithm name
+            const oidToHash = {
+                "1.3.14.3.2.26": "sha1",
+                "2.16.840.1.101.3.4.2.1": "sha256",
+                "2.16.840.1.101.3.4.2.2": "sha384",
+                "2.16.840.1.101.3.4.2.3": "sha512",
+            };
+
+            return oidToHash[hashAlgOid] || "sha256";
+        } catch {
+            return "sha256";
+        }
+    }
+
+    /**
+     * Detect QSCD status from certificates embedded in the CMS SignedData.
+     * Checks QC Statements extension for id-etsi-qcs-QcSSCD.
+     * @private
+     */
+    _detectQSCDFromCerts(signedData) {
+        try {
+            if (!signedData.certificates || signedData.certificates.length === 0) return false;
+            const leafCert = signedData.certificates[0];
+            return CertificateUtils.getQCStatements(leafCert).onQSCD;
+        } catch {
+            return false;
         }
     }
 }

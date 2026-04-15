@@ -20,6 +20,10 @@ export const OIDS = {
     SHA384withECDSA: "1.2.840.10045.4.3.3",
     SHA512withECDSA: "1.2.840.10045.4.3.4",
 
+    // RSA-PSS (RSASSA-PSS)
+    RSASSA_PSS: "1.2.840.113549.1.1.10",
+    MGF1: "1.2.840.113549.1.1.8",
+
     // Attributes
     CONTENT_TYPE: "1.2.840.113549.1.9.3",
     MESSAGE_DIGEST: "1.2.840.113549.1.9.4",
@@ -56,6 +60,30 @@ export const ALGORITHMS = {
         aws: "RSASSA_PKCS1_V1_5_SHA_512",
         pkcs11: "CKM_SHA512_RSA_PKCS",
         azure: "RS512",
+    },
+    SHA256withRSAandMGF1: {
+        hash: "SHA-256",
+        scheme: "pss",
+        oid: "1.2.840.113549.1.1.10",
+        aws: "RSASSA_PSS_SHA_256",
+        pkcs11: "CKM_SHA256_RSA_PKCS_PSS",
+        azure: "PS256",
+    },
+    SHA384withRSAandMGF1: {
+        hash: "SHA-384",
+        scheme: "pss",
+        oid: "1.2.840.113549.1.1.10",
+        aws: "RSASSA_PSS_SHA_384",
+        pkcs11: "CKM_SHA384_RSA_PKCS_PSS",
+        azure: "PS384",
+    },
+    SHA512withRSAandMGF1: {
+        hash: "SHA-512",
+        scheme: "pss",
+        oid: "1.2.840.113549.1.1.10",
+        aws: "RSASSA_PSS_SHA_512",
+        pkcs11: "CKM_SHA512_RSA_PKCS_PSS",
+        azure: "PS512",
     },
     SHA256withECDSA: {
         hash: "SHA-256",

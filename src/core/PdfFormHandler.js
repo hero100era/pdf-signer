@@ -27,14 +27,18 @@ export class PdfFormHandler {
      * Add Document Security Store (DSS) for LTV
      */
     addDSS(pdfDoc, ltvData) {
-        const { certs = [], ocsps = [] } = ltvData;
-        if (certs.length === 0 && ocsps.length === 0) return;
+        const { certs = [], ocsps = [], crls = [] } = ltvData;
+        if (certs.length === 0 && ocsps.length === 0 && crls.length === 0) return;
 
         const catalog = pdfDoc.catalog;
-        const dssDict = pdfDoc.context.obj({ Type: PDFName.of("DSS") });
+        let dssDict = catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
+        if (!dssDict) {
+            dssDict = pdfDoc.context.obj({ Type: PDFName.of("DSS") });
+            catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
+        }
 
         if (certs.length > 0) {
-            const certArray = pdfDoc.context.obj([]);
+            const certArray = dssDict.lookupMaybe(PDFName.of("Certs"), PDFArray) || pdfDoc.context.obj([]);
             for (const certBuffer of certs) {
                 const stream = pdfDoc.context.flateStream(certBuffer);
                 certArray.push(pdfDoc.context.register(stream));
@@ -43,7 +47,7 @@ export class PdfFormHandler {
         }
 
         if (ocsps.length > 0) {
-            const ocspArray = pdfDoc.context.obj([]);
+            const ocspArray = dssDict.lookupMaybe(PDFName.of("OCSPs"), PDFArray) || pdfDoc.context.obj([]);
             for (const ocspBuffer of ocsps) {
                 const stream = pdfDoc.context.flateStream(ocspBuffer);
                 ocspArray.push(pdfDoc.context.register(stream));
@@ -51,7 +55,66 @@ export class PdfFormHandler {
             dssDict.set(PDFName.of("OCSPs"), ocspArray);
         }
 
-        catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
+        if (crls.length > 0) {
+            const crlArray = dssDict.lookupMaybe(PDFName.of("CRLs"), PDFArray) || pdfDoc.context.obj([]);
+            for (const crlBuffer of crls) {
+                const stream = pdfDoc.context.flateStream(crlBuffer);
+                crlArray.push(pdfDoc.context.register(stream));
+            }
+            dssDict.set(PDFName.of("CRLs"), crlArray);
+        }
+    }
+
+    /**
+     * Add Validation Related Information (VRI) to DSS
+     * @param {PDFDocument} pdfDoc
+     * @param {string} sigHashHex - SHA-1 hash of the signature octet string
+     * @param {object} ltvData - Validation data for this specific signature
+     */
+    addVRI(pdfDoc, sigHashHex, ltvData) {
+        const catalog = pdfDoc.catalog;
+        const dssDict = catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
+        if (!dssDict) return; // Should have been created by addDSS
+
+        let vriDict = dssDict.lookupMaybe(PDFName.of("VRI"), PDFDict);
+        if (!vriDict) {
+            vriDict = pdfDoc.context.obj({});
+            dssDict.set(PDFName.of("VRI"), vriDict);
+        }
+
+        const vriEntry = pdfDoc.context.obj({
+            Type: PDFName.of("VRI"),
+            TU: PDFString.of(this._formatPDFDate(new Date())),
+        });
+
+        if (ltvData.certs?.length > 0) {
+            const certArray = pdfDoc.context.obj([]);
+            for (const certBuffer of ltvData.certs) {
+                const stream = pdfDoc.context.flateStream(certBuffer);
+                certArray.push(pdfDoc.context.register(stream));
+            }
+            vriEntry.set(PDFName.of("Cert"), certArray);
+        }
+
+        if (ltvData.ocsps?.length > 0) {
+            const ocspArray = pdfDoc.context.obj([]);
+            for (const ocspBuffer of ltvData.ocsps) {
+                const stream = pdfDoc.context.flateStream(ocspBuffer);
+                ocspArray.push(pdfDoc.context.register(stream));
+            }
+            vriEntry.set(PDFName.of("OCSP"), ocspArray);
+        }
+
+        if (ltvData.crls?.length > 0) {
+            const crlArray = pdfDoc.context.obj([]);
+            for (const crlBuffer of ltvData.crls) {
+                const stream = pdfDoc.context.flateStream(crlBuffer);
+                crlArray.push(pdfDoc.context.register(stream));
+            }
+            vriEntry.set(PDFName.of("CRL"), crlArray);
+        }
+
+        vriDict.set(PDFName.of(sigHashHex.toUpperCase()), vriEntry);
     }
 
     /**
@@ -133,10 +196,11 @@ export class PdfFormHandler {
      */
     createSignatureDictionary(pdfDoc, options) {
         const placeholder = Buffer.alloc(this.placeholderSize / 2, 0);
+
         const sigDict = pdfDoc.context.obj({
             Type: PDFName.of("Sig"),
             Filter: PDFName.of("Adobe.PPKLite"),
-            SubFilter: PDFName.of(options.subFilter || (options.includeTimestamp ? "ETSI.CAdES.detached" : "adbe.pkcs7.detached")),
+            SubFilter: PDFName.of(options.subFilter || "ETSI.CAdES.detached"),
             ByteRange: pdfDoc.context.obj([
                 PDFNumber.of(0),
                 PDFNumber.of(BYTERANGE_PLACEHOLDER),
@@ -183,6 +247,31 @@ export class PdfFormHandler {
         fields.push(fieldRef);
 
         return { fieldDict, fieldRef };
+    }
+
+    /**
+     * Create Document Timestamp Dictionary (/Type /DocTimeStamp)
+     * For PAdES-LTA compliance.
+     */
+    createDocumentTimestampDictionary(pdfDoc, options = {}) {
+        const size = options.signaturePlaceholderSize || this.placeholderSize || 8192;
+        
+        const sigDict = pdfDoc.context.obj({
+            Type: PDFName.of("DocTimeStamp"),
+            Filter: PDFName.of("Adobe.PPKLite"),
+            SubFilter: PDFName.of("ETSI.RFC3161"),
+            Contents: PDFHexString.of("0".repeat(size)),
+            ByteRange: PDFArray.withContext(pdfDoc.context),
+        });
+
+        // Add ByteRange placeholder
+        sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(0));
+        sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
+        sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
+        sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
+
+        const sigDictRef = pdfDoc.context.register(sigDict);
+        return { sigDictRef, sigDict };
     }
 
     _formatPDFDate(date) {

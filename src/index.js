@@ -25,6 +25,17 @@ export { CertificateUtils, ATTRIBUTE_OIDS, EXTENSION_OIDS } from "./utils/Certif
 // Configuration constants
 export * from "./core/constants.js";
 
+// eIDAS Regulation 910/2014 compliance
+export {
+    EIDAS_LEVELS,
+    PADES_SUBFILTERS,
+    buildESSCertIDv2,
+    buildSigningCertificateV2Attribute,
+    isPAdESBaselineCompliant,
+    getPAdESSubFilter,
+    createEIDASParameters,
+} from "./core/eidas.js";
+
 // ============================================================================
 // ADVANCED/INTERNAL API
 // ============================================================================

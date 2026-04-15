@@ -4,6 +4,7 @@ A powerful and flexible Node.js library for digitally signing and verifying PDF 
 
 ## Features
 
+- **EU Regulation 910/2014 (eIDAS) Compliance**: Create PAdES signatures compliant with European eIDAS regulation for cross-border digital signatures.
 - **Standard Compliance**: Implements CMS detached signatures for PDF signing.
 - **Multiple Signature Providers**:
   - **PEM**: Sign using PEM-formatted certificates and private keys (recommended).
@@ -15,6 +16,7 @@ A powerful and flexible Node.js library for digitally signing and verifying PDF 
 - **RFC 3161 Timestamping**: Supports including trusted timestamps in signatures for long-term validation.
 - **PDF Signature Verification**: Easily verify signed PDFs and extract signer information.
 - **Customizable Appearance**: Configure signing reason, location, and visual position in the PDF.
+- **Long-Term Validation (LTV)**: Include validation data (OCSP/CRL) for signatures that remain verifiable over time.
 
 ## Installation
 
@@ -186,10 +188,12 @@ Creates a new signer instance.
 
 - **`options`**:
   - `algorithm` (string): Supported values are `"SHA256withRSA"`, `"SHA384withRSA"`, `"SHA512withRSA"`, `"SHA256withECDSA"`, `"SHA384withECDSA"`, and `"SHA512withECDSA"`. Default: `"SHA256withRSA"`.
+  - `eidasLevel` (string): EU Regulation 910/2014 compliance level. Values: `"legacy"`, `"baseline"` (default), `"t-level"`, `"lt-level"`, `"lta-level"`.
   - `includeTimestamp` (boolean): Whether to include an RFC 3161 timestamp. Default: `false`.
   - `tsaUrl` (string): The URL of the Time Stamping Authority.
   - `tsaUsername` / `tsaPassword` (string): Optional credentials for the TSA.
   - `signaturePlaceholderSize` (number): The size in bytes reserved for the signature. Default: `32768`.
+  - `includeLTV` (boolean): Include Long-Term Validation data (DSS). Default: `false`.
 
 ### `signer.sign(pdfBuffer, provider, metadata)`
 
@@ -211,6 +215,53 @@ Verifies the digital signatures in the PDF.
 
 - **Returns**: An object containing `valid` (boolean), `signerInfo`, and more.
 
+
+## EU Regulation 910/2014 (eIDAS) Compliance
+
+This library supports creating PAdES signatures compliant with EU Regulation 910/2014 (eIDAS) for use in European cross-border digital transactions.
+
+### eIDAS Compliance Levels
+
+| Level | Standard | SubFilter | Timestamp | Validation Data | Description |
+|-------|----------|-----------|-----------|-----------------|-------------|
+| `legacy` | Adobe | `adbe.pkcs7.detached` | Optional | No | Legacy Adobe compatibility |
+| `baseline` | PAdES-B | `ETSI.CAdES.detached` | No | No | Basic eIDAS compliance (default) |
+| `t-level` | PAdES-T | `ETSI.CAdES.detached` | Yes | No | Trusted signing time |
+| `lt-level` | PAdES-LT | `ETSI.CAdES.detached` | Yes | Yes | Long-term validation |
+| `lta-level` | PAdES-LTA | `ETSI.CAdES.detached` | Yes | Yes + Archive | Archival preservation |
+
+### eIDAS Example
+
+```javascript
+import { PdfSigner, PemProvider, EIDAS_LEVELS } from "@pdf-signer/core";
+
+const provider = new PemProvider({
+    certPath: "./certificate.pem",
+    keyPath: "./private-key.pem",
+});
+await provider.initialize();
+
+// Create PAdES-B-Baseline signature (eIDAS compliant)
+const signer = new PdfSigner({
+    algorithm: "SHA256withRSA",
+    eidasLevel: EIDAS_LEVELS.BASELINE, // or "baseline"
+});
+
+const signedPdf = await signer.sign(pdfBuffer, provider, {
+    reason: "Contract Approval",
+    location: "Berlin, Germany",
+});
+```
+
+### PAdES-T with Trusted Timestamp
+
+```javascript
+const signer = new PdfSigner({
+    algorithm: "SHA256withRSA",
+    eidasLevel: "t-level",
+    tsaUrl: "http://timestamp.digicert.com",
+});
+```
 
 ## Examples
 

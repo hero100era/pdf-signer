@@ -126,6 +126,51 @@ export class SignatureHandler {
     }
 
     /**
+     * Prepare PDF for Document Timestamp (PAdES-LTA)
+     */
+    async prepareDocumentTimestamp(pdfBuffer, options = {}) {
+        const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+        const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
+
+        this.formHandler.getOrCreateAcroForm(pdfDoc);
+        
+        // Document timestamps are always invisible/widgetless per recommended ETSI practice
+        // but they still need a field entry in /Fields
+        const signatureFieldResult = await this.formHandler.createSignatureField(
+            pdfDoc, 
+            { ...options, invisible: true }, 
+            null, 
+            this._getPage.bind(this), 
+            this._resolveRect.bind(this)
+        );
+        
+        const signatureField = signatureFieldResult.fieldDict;
+        const signatureFieldRef = signatureFieldResult.fieldRef;
+        const { sigDictRef } = this.formHandler.createDocumentTimestampDictionary(pdfDoc, options);
+
+        signatureField.set(PDFName.of("V"), sigDictRef);
+
+        const modifiedRefs = this._collectModifiedRefs(
+            pdfDoc, 
+            { ...options, invisible: true }, 
+            signatureFieldRef, 
+            sigDictRef, 
+            null
+        );
+
+        const pdfBytes = await this.incrementalUpdater.saveIncremental(pdfDoc, pdfBuffer, modifiedRefs, originalLargestObjNum);
+        const byteRangeInfo = this._calculateByteRange(pdfBytes);
+        const finalPdf = this._applyByteRange(pdfBytes, byteRangeInfo);
+
+        return {
+            pdfBytes: finalPdf,
+            byteRange: byteRangeInfo.byteRange,
+            signatureOffset: byteRangeInfo.signatureOffset,
+            signatureLength: byteRangeInfo.signatureLength,
+        };
+    }
+
+    /**
      * Insert signature
      */
     insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength) {
@@ -201,16 +246,27 @@ export class SignatureHandler {
         const byteRangeOffset = match.index;
         const byteRangeLength = match[0].length;
 
-        const contentsMarker = Buffer.from("/Contents <");
-        const contentsOffset = pdfBytes.indexOf(contentsMarker, byteRangeOffset);
-        if (contentsOffset === -1) {
+        // Find the start of the current object/dictionary to correctly locate its /Contents
+        // Objects in incremental updates start with "N M obj" and "<<"
+        const dictStart = pdfStr.lastIndexOf("<<", byteRangeOffset);
+        if (dictStart === -1) {
+            throw new StructureError("Could not find start of signature dictionary", "missing-dict-start");
+        }
+
+        // Search for /Contents between dictStart and the end of the current part
+        const searchArea = pdfStr.slice(dictStart, Math.min(pdfStr.length, byteRangeOffset + 2048));
+        const contentsPattern = /\/Contents\s*</g;
+        const contentsMatch = contentsPattern.exec(searchArea);
+        
+        if (!contentsMatch) {
             throw new StructureError(
                 "Signature placeholder not found - /Contents field missing in signature dictionary",
                 "missing-contents"
             );
         }
 
-        const signatureOffset = contentsOffset + contentsMarker.length;
+        const contentsOffset = dictStart + contentsMatch.index;
+        const signatureOffset = contentsOffset + contentsMatch[0].length;
         const signatureEnd = pdfBytes.indexOf(Buffer.from(">"), signatureOffset);
         if (signatureEnd === -1) {
             throw new StructureError(

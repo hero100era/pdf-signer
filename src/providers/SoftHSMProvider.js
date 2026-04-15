@@ -16,6 +16,7 @@ export class SoftHSMProvider extends BaseProvider {
         this.pkcs11 = null;
         this.session = null;
         this.privateKeyHandle = null;
+        this.isQSCD = true; // HSM based
     }
 
     async initialize() {

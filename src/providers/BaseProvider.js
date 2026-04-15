@@ -3,7 +3,7 @@
 import * as asn1js from "asn1js";
 import { PdfSignerError, ValidationError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";
-import { CertificateUtils, EXTENSION_OIDS } from "../utils/CertificateUtils.js";
+import { CertificateUtils, EXTENSION_OIDS, EKU_OIDS, POLICY_OIDS } from "../utils/CertificateUtils.js";
 
 /**
  * Abstract base class for all signing providers.
@@ -42,6 +42,7 @@ export class BaseProvider {
         this.config = config;
         this.logger = config.logger || defaultLogger;
         this.initialized = false;
+        this.isQSCD = config.isQSCD || false;
         
         // Shared state
         this.certificatePem = null;
@@ -125,10 +126,11 @@ export class BaseProvider {
             );
         }
 
-        const ext = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.KEY_USAGE);
-        if (ext) {
+        // Check Key Usage
+        const kuExt = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.KEY_USAGE);
+        if (kuExt) {
             try {
-                const kuAsn1 = asn1js.fromBER(ext.extnValue.valueBlock.valueHex);
+                const kuAsn1 = asn1js.fromBER(kuExt.extnValue.valueBlock.valueHex);
                 if (kuAsn1.offset === -1) return;
 
                 const ku = kuAsn1.result;
@@ -143,6 +145,43 @@ export class BaseProvider {
                 }
             } catch (e) {
                 if (e instanceof ValidationError) throw e;
+            }
+        }
+
+        // Check Extended Key Usage (EKU)
+        const ekuExt = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.EXTENDED_KEY_USAGE);
+        if (ekuExt) {
+            try {
+                const ekuAsn1 = asn1js.fromBER(ekuExt.extnValue.valueBlock.valueHex);
+                const ekus = ekuAsn1.result.valueBlock.value.map(v => v.valueBlock.toString());
+                
+                const hasPdfSigning = ekus.includes(EKU_OIDS.PDF_SIGNING);
+                const hasDocSigning = ekus.includes(EKU_OIDS.DOCUMENT_SIGNING);
+                
+                // Note: Many CA certificates don't yet have id-kp-pdfSigning, 
+                // but some QTSPs require it. We log a warning if missing but don't throw 
+                // unless it is the only purpose of the check.
+                if (!hasPdfSigning && !hasDocSigning && ekus.length > 0) {
+                    this.logger.warn("Certificate EKU does not explicitly include pdfSigning or documentSigning.");
+                }
+            } catch (e) {
+                this.logger.warn(`Failed to parse EKU: ${e.message}`);
+            }
+        }
+
+        // Check eIDAS Policies (Policy validation is optional but recommended)
+        const policyExt = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.CERTIFICATE_POLICIES);
+        if (policyExt) {
+            try {
+                const polAsn1 = asn1js.fromBER(policyExt.extnValue.valueBlock.valueHex);
+                const policies = polAsn1.result.valueBlock.value.map(p => p.valueBlock.value[0].valueBlock.toString());
+                
+                const isEidasPolicy = policies.some(p => Object.values(POLICY_OIDS).includes(p));
+                if (!isEidasPolicy) {
+                    this.logger.info("Certificate does not contain standard eIDAS Policy OIDs.");
+                }
+            } catch (e) {
+                this.logger.warn(`Failed to parse Certificate Policies: ${e.message}`);
             }
         }
     }
