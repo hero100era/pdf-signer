@@ -10,8 +10,10 @@ import {
     PDFRef,
 } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
-import { StructureError } from "../utils/Errors.js";
-import { BYTERANGE_PLACEHOLDER, SIGNATURE_PLACEHOLDER_SIZE_DEFAULT } from "./constants.js";
+import {
+    BYTERANGE_PLACEHOLDER,
+    SIGNATURE_PLACEHOLDER_SIZE_DEFAULT,
+} from "./constants.js";
 
 /**
  * Handles PDF form creation and signature field management
@@ -20,7 +22,9 @@ import { BYTERANGE_PLACEHOLDER, SIGNATURE_PLACEHOLDER_SIZE_DEFAULT } from "./con
 export class PdfFormHandler {
     constructor(options = {}) {
         this.logger = options.logger || defaultLogger;
-        this.placeholderSize = options.signaturePlaceholderSize || SIGNATURE_PLACEHOLDER_SIZE_DEFAULT;
+        this.placeholderSize =
+            options.signaturePlaceholderSize ||
+            SIGNATURE_PLACEHOLDER_SIZE_DEFAULT;
     }
 
     /**
@@ -28,7 +32,8 @@ export class PdfFormHandler {
      */
     addDSS(pdfDoc, ltvData) {
         const { certs = [], ocsps = [], crls = [] } = ltvData;
-        if (certs.length === 0 && ocsps.length === 0 && crls.length === 0) return;
+        if (certs.length === 0 && ocsps.length === 0 && crls.length === 0)
+            return;
 
         const catalog = pdfDoc.catalog;
         let dssDict = catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
@@ -38,7 +43,9 @@ export class PdfFormHandler {
         }
 
         if (certs.length > 0) {
-            const certArray = dssDict.lookupMaybe(PDFName.of("Certs"), PDFArray) || pdfDoc.context.obj([]);
+            const certArray =
+                dssDict.lookupMaybe(PDFName.of("Certs"), PDFArray) ||
+                pdfDoc.context.obj([]);
             for (const certBuffer of certs) {
                 const stream = pdfDoc.context.flateStream(certBuffer);
                 certArray.push(pdfDoc.context.register(stream));
@@ -47,7 +54,9 @@ export class PdfFormHandler {
         }
 
         if (ocsps.length > 0) {
-            const ocspArray = dssDict.lookupMaybe(PDFName.of("OCSPs"), PDFArray) || pdfDoc.context.obj([]);
+            const ocspArray =
+                dssDict.lookupMaybe(PDFName.of("OCSPs"), PDFArray) ||
+                pdfDoc.context.obj([]);
             for (const ocspBuffer of ocsps) {
                 const stream = pdfDoc.context.flateStream(ocspBuffer);
                 ocspArray.push(pdfDoc.context.register(stream));
@@ -56,7 +65,9 @@ export class PdfFormHandler {
         }
 
         if (crls.length > 0) {
-            const crlArray = dssDict.lookupMaybe(PDFName.of("CRLs"), PDFArray) || pdfDoc.context.obj([]);
+            const crlArray =
+                dssDict.lookupMaybe(PDFName.of("CRLs"), PDFArray) ||
+                pdfDoc.context.obj([]);
             for (const crlBuffer of crls) {
                 const stream = pdfDoc.context.flateStream(crlBuffer);
                 crlArray.push(pdfDoc.context.register(stream));
@@ -117,7 +128,9 @@ export class PdfFormHandler {
         if (sigHashHex) {
             vriDict.set(PDFName.of(sigHashHex.toUpperCase()), vriEntry);
         } else {
-            this.logger.trace("[PdfFormHandler] Skipping VRI entry mapping (no signature hash provided for one-pass sign)");
+            this.logger.trace(
+                "[PdfFormHandler] Skipping VRI entry mapping (no signature hash provided for one-pass sign)",
+            );
         }
     }
 
@@ -129,7 +142,10 @@ export class PdfFormHandler {
         let acroForm = catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
         if (!acroForm) {
             acroForm = pdfDoc.context.obj({});
-            catalog.set(PDFName.of("AcroForm"), pdfDoc.context.register(acroForm));
+            catalog.set(
+                PDFName.of("AcroForm"),
+                pdfDoc.context.register(acroForm),
+            );
         }
         if (!acroForm.has(PDFName.of("Fields"))) {
             acroForm.set(PDFName.of("Fields"), pdfDoc.context.obj([]));
@@ -182,9 +198,12 @@ export class PdfFormHandler {
 
         const existingNames = new Set(
             this.getFields(pdfDoc)
-                .filter((field) => field.get(PDFName.of("FT"))?.toString() === "/Sig")
+                .filter(
+                    (field) =>
+                        field.get(PDFName.of("FT"))?.toString() === "/Sig",
+                )
                 .map((field) => field.get(PDFName.of("T"))?.value)
-                .filter(Boolean)
+                .filter(Boolean),
         );
 
         let nextIndex = 1;
@@ -212,11 +231,15 @@ export class PdfFormHandler {
                 PDFNumber.of(BYTERANGE_PLACEHOLDER),
             ]),
             Contents: PDFHexString.of(placeholder.toString("hex")),
-            M: PDFString.of(this._formatPDFDate(options.signingTime || new Date())),
+            M: PDFString.of(
+                this._formatPDFDate(options.signingTime || new Date()),
+            ),
         });
 
-        if (options.reason) sigDict.set(PDFName.of("Reason"), PDFString.of(options.reason));
-        if (options.location) sigDict.set(PDFName.of("Location"), PDFString.of(options.location));
+        if (options.reason)
+            sigDict.set(PDFName.of("Reason"), PDFString.of(options.reason));
+        if (options.location)
+            sigDict.set(PDFName.of("Location"), PDFString.of(options.location));
 
         const sigDictRef = pdfDoc.context.register(sigDict);
         return { sigDict, sigDictRef };
@@ -225,16 +248,27 @@ export class PdfFormHandler {
     /**
      * Create signature field
      */
-    async createSignatureField(pdfDoc, options, appearanceRef, getPage, resolveRect) {
+    async createSignatureField(
+        pdfDoc,
+        options,
+        appearanceRef,
+        getPage,
+        resolveRect,
+    ) {
         let page = null;
         let rect = [0, 0, 0, 0];
-        
+
         if (!options.isDocumentTimestamp) {
             page = getPage(pdfDoc, options);
-            rect = options.invisible ? [0, 0, 0, 0] : resolveRect(page, options);
+            rect = options.invisible
+                ? [0, 0, 0, 0]
+                : resolveRect(page, options);
         }
-        
-        const fieldName = this.generateSignatureFieldName(pdfDoc, options.fieldName);
+
+        const fieldName = this.generateSignatureFieldName(
+            pdfDoc,
+            options.fieldName,
+        );
 
         const fieldProps = {
             FT: PDFName.of("Sig"),
@@ -247,7 +281,8 @@ export class PdfFormHandler {
             fieldProps.Rect = pdfDoc.context.obj(rect);
             fieldProps.F = options.invisible ? 2 : 4;
             fieldProps.P = page.ref;
-            if (appearanceRef) fieldProps.AP = pdfDoc.context.obj({ N: appearanceRef });
+            if (appearanceRef)
+                fieldProps.AP = pdfDoc.context.obj({ N: appearanceRef });
         }
 
         const fieldDict = pdfDoc.context.obj(fieldProps);
@@ -271,7 +306,7 @@ export class PdfFormHandler {
                 modifiedPageRefs.push(newAnnotsRef);
             }
         }
-        
+
         const acroForm = pdfDoc.catalog.lookup(PDFName.of("AcroForm"), PDFDict);
         const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
         fields.push(fieldRef);
@@ -284,8 +319,9 @@ export class PdfFormHandler {
      * For PAdES-LTA compliance.
      */
     createDocumentTimestampDictionary(pdfDoc, options = {}) {
-        const size = options.signaturePlaceholderSize || this.placeholderSize || 8192;
-        
+        const size =
+            options.signaturePlaceholderSize || this.placeholderSize || 8192;
+
         const sigDict = pdfDoc.context.obj({
             Type: PDFName.of("DocTimeStamp"),
             Filter: PDFName.of("Adobe.PPKLite"),
@@ -296,9 +332,15 @@ export class PdfFormHandler {
 
         // Add ByteRange placeholder
         sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(0));
-        sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
-        sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
-        sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
+        sigDict
+            .get(PDFName.of("ByteRange"))
+            .push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
+        sigDict
+            .get(PDFName.of("ByteRange"))
+            .push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
+        sigDict
+            .get(PDFName.of("ByteRange"))
+            .push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
 
         const sigDictRef = pdfDoc.context.register(sigDict);
         return { sigDictRef, sigDict };

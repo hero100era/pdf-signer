@@ -1,15 +1,4 @@
-import {
-    PDFDocument,
-    PDFName,
-    PDFDict,
-    PDFArray,
-    PDFHexString,
-    PDFString,
-    PDFNumber,
-    PDFBool,
-    PDFRef,
-    StandardFonts,
-} from "pdf-lib";
+import { PDFDocument, PDFName, PDFDict, PDFRef } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { StructureError, CryptoError } from "../utils/Errors.js";
 import { PdfIncrementalUpdater } from "./PdfIncrementalUpdater.js";
@@ -36,31 +25,39 @@ export class SignatureHandler {
             ...options,
         };
         this.logger = options.logger || defaultLogger;
-        this.incrementalUpdater = options.incrementalUpdater || new PdfIncrementalUpdater({ logger: this.logger });
-        this.formHandler = options.formHandler || new PdfFormHandler({ 
-            logger: this.logger,
-            signaturePlaceholderSize: this.options.signaturePlaceholderSize 
-        });
-        this.appearanceBuilder = options.appearanceBuilder || new SignatureAppearanceBuilder({ logger: this.logger });
+        this.incrementalUpdater =
+            options.incrementalUpdater ||
+            new PdfIncrementalUpdater({ logger: this.logger });
+        this.formHandler =
+            options.formHandler ||
+            new PdfFormHandler({
+                logger: this.logger,
+                signaturePlaceholderSize: this.options.signaturePlaceholderSize,
+            });
+        this.appearanceBuilder =
+            options.appearanceBuilder ||
+            new SignatureAppearanceBuilder({ logger: this.logger });
     }
 
     /**
      * Prepare PDF for signing
-     * 
+     *
      * Uses incremental updates when the PDF already contains signatures,
      * preserving existing signatures and enabling multi-signature workflows.
      * For unsigned PDFs, uses full rewrite for simplicity.
-     * 
+     *
      * See: https://www.adobe.io/content/dam/udp/assets/open/pdf/spec/PDF32000-1:2008.pdf Section 7.5
      */
     async preparePDF(pdfBuffer, signatureOptions = {}) {
-        const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+        const pdfDoc = await PDFDocument.load(pdfBuffer, {
+            ignoreEncryption: true,
+        });
 
         // Check if PDF is encrypted and log warning
         if (pdfDoc.security?.isEncrypted) {
             this.logger.warn(
                 "PDF is encrypted. Signature may be limited. " +
-                "Ensure proper permissions for document modification."
+                    "Ensure proper permissions for document modification.",
             );
         }
 
@@ -70,7 +67,10 @@ export class SignatureHandler {
 
         this.formHandler.getOrCreateAcroForm(pdfDoc);
         const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
-        const appearanceRef = signatureOptions.appearance instanceof PDFRef ? signatureOptions.appearance : signatureOptions.appearance?.appearanceRef;
+        const appearanceRef =
+            signatureOptions.appearance instanceof PDFRef
+                ? signatureOptions.appearance
+                : signatureOptions.appearance?.appearanceRef;
 
         const finalSignatureOptions = {
             ...signatureOptions,
@@ -78,7 +78,9 @@ export class SignatureHandler {
         };
 
         if (signatureOptions.ltvData) {
-            this.logger.info("[SignatureHandler] Embedding DSS for integrated LTV...");
+            this.logger.info(
+                "[SignatureHandler] Embedding DSS for integrated LTV...",
+            );
             this.formHandler.addVRI(pdfDoc, null, signatureOptions.ltvData);
         }
 
@@ -87,42 +89,59 @@ export class SignatureHandler {
         let appearance = null;
         if (!signatureOptions.invisible) {
             appearance = await this.appearanceBuilder.createAppearance(
-                pdfDoc, 
-                finalSignatureOptions, 
-                this._getPage.bind(this), 
-                this._resolveRect.bind(this)
+                pdfDoc,
+                finalSignatureOptions,
+                this._getPage.bind(this),
+                this._resolveRect.bind(this),
             );
         }
 
-        const signatureFieldResult = await this.formHandler.createSignatureField(
-            pdfDoc, 
-            finalSignatureOptions, 
-            appearance instanceof PDFRef ? appearance : appearance?.appearanceRef, 
-            this._getPage.bind(this), 
-            this._resolveRect.bind(this)
-        );
-        
+        const signatureFieldResult =
+            await this.formHandler.createSignatureField(
+                pdfDoc,
+                finalSignatureOptions,
+                appearance instanceof PDFRef
+                    ? appearance
+                    : appearance?.appearanceRef,
+                this._getPage.bind(this),
+                this._resolveRect.bind(this),
+            );
+
         const signatureField = signatureFieldResult.fieldDict;
         const signatureFieldRef = signatureFieldResult.fieldRef;
-        const { sigDictRef } = this.formHandler.createSignatureDictionary(pdfDoc, finalSignatureOptions);
+        const { sigDictRef } = this.formHandler.createSignatureDictionary(
+            pdfDoc,
+            finalSignatureOptions,
+        );
 
         signatureField.set(PDFName.of("V"), sigDictRef);
 
         let pdfBytes;
-        
+
         if (hasExistingSignatures) {
-            this.logger.info("[SignatureHandler] Using incremental update for additional signature.");
+            this.logger.info(
+                "[SignatureHandler] Using incremental update for additional signature.",
+            );
             const finalModifiedRefs = this._collectModifiedRefs(
                 pdfDoc,
                 signatureFieldRef,
                 sigDictRef,
                 appearance,
-                signatureFieldResult.modifiedPageRefs
+                signatureFieldResult.modifiedPageRefs,
             );
-            this.logger.info(`[SignatureHandler] Total modifiedRefs: ${finalModifiedRefs.length}`);
-            pdfBytes = await this.incrementalUpdater.saveIncremental(pdfDoc, pdfBuffer, finalModifiedRefs, originalLargestObjNum);
+            this.logger.info(
+                `[SignatureHandler] Total modifiedRefs: ${finalModifiedRefs.length}`,
+            );
+            pdfBytes = await this.incrementalUpdater.saveIncremental(
+                pdfDoc,
+                pdfBuffer,
+                finalModifiedRefs,
+                originalLargestObjNum,
+            );
         } else {
-            const serializedPdf = await pdfDoc.save({ useObjectStreams: false });
+            const serializedPdf = await pdfDoc.save({
+                useObjectStreams: false,
+            });
             pdfBytes = Buffer.from(serializedPdf);
         }
 
@@ -141,39 +160,48 @@ export class SignatureHandler {
      * Prepare PDF for Document Timestamp (PAdES-LTA)
      */
     async prepareDocumentTimestamp(pdfBuffer, options = {}) {
-        const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+        const pdfDoc = await PDFDocument.load(pdfBuffer, {
+            ignoreEncryption: true,
+        });
         const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
 
         this.formHandler.getOrCreateAcroForm(pdfDoc);
-        
+
         if (options.ltvData) {
             this.formHandler.addDSS(pdfDoc, options.ltvData);
             this.formHandler.addVRI(pdfDoc, null, options.ltvData);
         }
 
-        const signatureFieldResult = await this.formHandler.createSignatureField(
-            pdfDoc, 
-            { ...options, invisible: true, isDocumentTimestamp: true }, 
-            null, 
-            this._getPage.bind(this), 
-            this._resolveRect.bind(this)
-        );
-        
+        const signatureFieldResult =
+            await this.formHandler.createSignatureField(
+                pdfDoc,
+                { ...options, invisible: true, isDocumentTimestamp: true },
+                null,
+                this._getPage.bind(this),
+                this._resolveRect.bind(this),
+            );
+
         const signatureField = signatureFieldResult.fieldDict;
         const signatureFieldRef = signatureFieldResult.fieldRef;
-        const { sigDictRef } = this.formHandler.createDocumentTimestampDictionary(pdfDoc, options);
+        const { sigDictRef } =
+            this.formHandler.createDocumentTimestampDictionary(pdfDoc, options);
 
         signatureField.set(PDFName.of("V"), sigDictRef);
 
         const modifiedRefs = this._collectModifiedRefs(
-            pdfDoc, 
-            signatureFieldRef, 
-            sigDictRef, 
+            pdfDoc,
+            signatureFieldRef,
+            sigDictRef,
             null,
-            signatureFieldResult.modifiedPageRefs
+            signatureFieldResult.modifiedPageRefs,
         );
 
-        const pdfBytes = await this.incrementalUpdater.saveIncremental(pdfDoc, pdfBuffer, modifiedRefs, originalLargestObjNum);
+        const pdfBytes = await this.incrementalUpdater.saveIncremental(
+            pdfDoc,
+            pdfBuffer,
+            modifiedRefs,
+            originalLargestObjNum,
+        );
         const byteRangeInfo = this._calculateByteRange(pdfBytes);
         const finalPdf = this._applyByteRange(pdfBytes, byteRangeInfo);
 
@@ -193,7 +221,7 @@ export class SignatureHandler {
         if (signatureHex.length > signatureLength) {
             throw new CryptoError(
                 `Signature too large: ${signatureHex.length} > ${signatureLength}`,
-                "signature-insert"
+                "signature-insert",
             );
         }
 
@@ -201,13 +229,13 @@ export class SignatureHandler {
         if (signatureHex.length < SignatureHandler.MIN_SIGNATURE_HEX) {
             throw new CryptoError(
                 `Signature too small: ${signatureHex.length} < ${SignatureHandler.MIN_SIGNATURE_HEX}`,
-                "signature-too-small"
+                "signature-too-small",
             );
         }
         if (signatureHex.length > SignatureHandler.MAX_SIGNATURE_HEX) {
             throw new CryptoError(
                 `Signature exceeds maximum: ${signatureHex.length} > ${SignatureHandler.MAX_SIGNATURE_HEX}`,
-                "signature-too-large"
+                "signature-too-large",
             );
         }
 
@@ -215,7 +243,7 @@ export class SignatureHandler {
         if (signatureOffset < 0 || signatureOffset >= pdfBytes.length) {
             throw new CryptoError(
                 `Invalid signature offset: ${signatureOffset} (valid range: 0-${pdfBytes.length - 1})`,
-                "invalid-offset"
+                "invalid-offset",
             );
         }
 
@@ -223,7 +251,7 @@ export class SignatureHandler {
         if (signatureOffset + signatureLength > pdfBytes.length) {
             throw new CryptoError(
                 `Signature extends beyond PDF buffer: offset ${signatureOffset} + length ${signatureLength} > ${pdfBytes.length}`,
-                "overflow"
+                "overflow",
             );
         }
 
@@ -247,16 +275,19 @@ export class SignatureHandler {
      */
     _calculateByteRange(pdfBytes) {
         const pdfStr = pdfBytes.toString("latin1");
-        const pattern = new RegExp(`\\/ByteRange\\s*\\[\\s*0\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s*\\]`, "g");
+        const pattern = new RegExp(
+            `\\/ByteRange\\s*\\[\\s*0\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s*\\]`,
+            "g",
+        );
         const matches = [...pdfStr.matchAll(pattern)];
-        
+
         if (matches.length === 0) {
             throw new StructureError(
                 "ByteRange placeholder not found - signature dictionary may be missing",
-                "missing-byterange"
+                "missing-byterange",
             );
         }
-        
+
         const match = matches[matches.length - 1];
         const byteRangeOffset = match.index;
         const byteRangeLength = match[0].length;
@@ -265,57 +296,81 @@ export class SignatureHandler {
         // Objects in incremental updates start with "N M obj" and "<<"
         const dictStart = pdfStr.lastIndexOf("<<", byteRangeOffset);
         if (dictStart === -1) {
-            throw new StructureError("Could not find start of signature dictionary", "missing-dict-start");
+            throw new StructureError(
+                "Could not find start of signature dictionary",
+                "missing-dict-start",
+            );
         }
 
         // Search for /Contents between dictStart and the end of the current part
-        const searchArea = pdfStr.slice(dictStart, Math.min(pdfStr.length, byteRangeOffset + 2048));
+        const searchArea = pdfStr.slice(
+            dictStart,
+            Math.min(pdfStr.length, byteRangeOffset + 2048),
+        );
         const contentsPattern = /\/Contents\s*</g;
         const contentsMatch = contentsPattern.exec(searchArea);
-        
+
         if (!contentsMatch) {
             throw new StructureError(
                 "Signature placeholder not found - /Contents field missing in signature dictionary",
-                "missing-contents"
+                "missing-contents",
             );
         }
 
         const contentsOffset = dictStart + contentsMatch.index;
         const signatureOffset = contentsOffset + contentsMatch[0].length;
-        const signatureEnd = pdfBytes.indexOf(Buffer.from(">"), signatureOffset);
+        const signatureEnd = pdfBytes.indexOf(
+            Buffer.from(">"),
+            signatureOffset,
+        );
         if (signatureEnd === -1) {
             throw new StructureError(
                 "Invalid signature placeholder - hex string not properly closed",
-                "invalid-hex-closure"
+                "invalid-hex-closure",
             );
         }
-        
+
         const signatureLength = signatureEnd - signatureOffset;
 
         return {
-            byteRange: [0, signatureOffset - 1, signatureEnd + 1, pdfBytes.length - (signatureEnd + 1)],
+            byteRange: [
+                0,
+                signatureOffset - 1,
+                signatureEnd + 1,
+                pdfBytes.length - (signatureEnd + 1),
+            ],
             signatureOffset,
             signatureLength,
             placeholderOffset: byteRangeOffset,
-            placeholderLength: byteRangeLength
+            placeholderLength: byteRangeLength,
         };
     }
 
     _applyByteRange(pdfBytes, byteRangeInfo) {
-        const { byteRange, placeholderOffset, placeholderLength } = byteRangeInfo;
-        const replacement = `/ByteRange [${byteRange.join(" ")}]`.padEnd(placeholderLength, " ");
+        const { byteRange, placeholderOffset, placeholderLength } =
+            byteRangeInfo;
+        const replacement = `/ByteRange [${byteRange.join(" ")}]`.padEnd(
+            placeholderLength,
+            " ",
+        );
         const result = Buffer.from(pdfBytes);
         result.write(replacement, placeholderOffset, "latin1");
         return result;
     }
 
-    _collectModifiedRefs(pdfDoc, signatureFieldRef, sigDictRef, appearance, modifiedPageRefs = []) {
+    _collectModifiedRefs(
+        pdfDoc,
+        signatureFieldRef,
+        sigDictRef,
+        appearance,
+        modifiedPageRefs = [],
+    ) {
         const modifiedRefsSet = new Set([
             pdfDoc.catalog.ref,
             signatureFieldRef,
             sigDictRef,
         ]);
-        
+
         for (const ref of modifiedPageRefs) {
             modifiedRefsSet.add(ref);
         }
@@ -346,8 +401,6 @@ export class SignatureHandler {
                 modifiedRefsSet.add(fieldsRef);
             }
         }
-
-
 
         return Array.from(modifiedRefsSet);
     }

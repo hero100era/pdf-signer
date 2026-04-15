@@ -1,9 +1,4 @@
-import {
-    PDFDocument,
-    PDFName,
-    PDFString,
-    StandardFonts,
-} from "pdf-lib";
+import { PDFDocument, PDFName, StandardFonts } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { StructureError } from "../utils/Errors.js";
 import { MAX_IMAGE_SIZE } from "./constants.js";
@@ -20,7 +15,7 @@ export class SignatureAppearanceBuilder {
     /**
      * Create appearance from an image (e.g., handwritten signature scan).
      * Validates image format and size before embedding.
-     * 
+     *
      * @param {PDFDocument} pdfDoc - The PDF document
      * @param {Object} options - Options with appearanceImage (Buffer or file path)
      * @returns {Promise<PDFRef>} - Reference to the appearance XObject
@@ -33,26 +28,26 @@ export class SignatureAppearanceBuilder {
             if (!imageBuffer) {
                 throw new StructureError(
                     "appearanceImage is required but not provided",
-                    "missing-image"
+                    "missing-image",
                 );
             }
 
             if (typeof imageBuffer === "string") {
-                const fs = await import("fs").then(m => m.promises);
+                const fs = await import("fs").then((m) => m.promises);
                 imageBuffer = await fs.readFile(imageBuffer);
             }
 
             if (!Buffer.isBuffer(imageBuffer)) {
                 throw new StructureError(
                     "appearanceImage must be a Buffer or file path string",
-                    "invalid-image-type"
+                    "invalid-image-type",
                 );
             }
 
             if (imageBuffer.length === 0) {
                 throw new StructureError(
                     "appearanceImage buffer is empty",
-                    "empty-image"
+                    "empty-image",
                 );
             }
 
@@ -60,7 +55,7 @@ export class SignatureAppearanceBuilder {
             if (imageBuffer.length > MAX_IMAGE_SIZE) {
                 throw new StructureError(
                     `Image exceeds size limit: ${imageBuffer.length} bytes > ${MAX_IMAGE_SIZE} bytes`,
-                    "image-size-exceeded"
+                    "image-size-exceeded",
                 );
             }
 
@@ -81,7 +76,7 @@ export class SignatureAppearanceBuilder {
             } else {
                 throw new StructureError(
                     "Unsupported image format - use JPEG or PNG",
-                    "invalid-image-format"
+                    "invalid-image-format",
                 );
             }
 
@@ -102,8 +97,15 @@ export class SignatureAppearanceBuilder {
             const appearanceRef = pdfDoc.context.register(appearance);
             return { appearanceRef, imageRef };
         } catch (error) {
-            this.logger.warn(`Failed to create image appearance: ${error.message}, falling back to text`);
-            return await this.createDefaultTextAppearance(pdfDoc, options, getPage, resolveRect);
+            this.logger.warn(
+                `Failed to create image appearance: ${error.message}, falling back to text`,
+            );
+            return await this.createDefaultTextAppearance(
+                pdfDoc,
+                options,
+                getPage,
+                resolveRect,
+            );
         }
     }
 
@@ -118,8 +120,12 @@ export class SignatureAppearanceBuilder {
 
         const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
         const fontRes = "F1";
-        const signer = this._sanitizeAppearanceText(options.signerName || "Unknown");
-        const dateText = this._formatAppearanceDate(options.signingTime || new Date());
+        const signer = this._sanitizeAppearanceText(
+            options.signerName || "Unknown",
+        );
+        const dateText = this._formatAppearanceDate(
+            options.signingTime || new Date(),
+        );
 
         const content = [
             "q 0.95 0.95 0.95 rg",
@@ -155,11 +161,21 @@ export class SignatureAppearanceBuilder {
         // Mode 2: Use custom image (e.g., scanned handwritten signature)
         if (options.appearanceImage) {
             this.logger.trace("Using custom appearance image");
-            return await this.createImageAppearance(pdfDoc, options, getPage, resolveRect);
+            return await this.createImageAppearance(
+                pdfDoc,
+                options,
+                getPage,
+                resolveRect,
+            );
         }
 
         // Mode 3: Generate default text appearance
-        return await this.createDefaultTextAppearance(pdfDoc, options, getPage, resolveRect);
+        return await this.createDefaultTextAppearance(
+            pdfDoc,
+            options,
+            getPage,
+            resolveRect,
+        );
     }
 
     _sanitizeAppearanceText(text) {
@@ -167,6 +183,9 @@ export class SignatureAppearanceBuilder {
     }
 
     _formatAppearanceDate(date) {
-        return date.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC");
+        return date
+            .toISOString()
+            .replace("T", " ")
+            .replace(/\.\d{3}Z$/, " UTC");
     }
 }

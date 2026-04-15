@@ -1,14 +1,14 @@
 // src/providers/CloudKMSProvider.js
 import { BaseKMSProvider } from "./BaseKMSProvider.js";
-import { ProviderError, ValidationError } from "../utils/Errors.js";
+import { ValidationError } from "../utils/Errors.js";
 import { getNodeHashName } from "../core/algorithms.js";
 
 /**
  * Google Cloud KMS provider for PDF signing.
- * 
+ *
  * Uses Google Cloud Key Management Service to perform remote signing.
  * The private key is managed by GCP and never leaves the platform.
- * 
+ *
  * @extends {BaseKMSProvider}
  */
 export class CloudKMSProvider extends BaseKMSProvider {
@@ -42,7 +42,9 @@ export class CloudKMSProvider extends BaseKMSProvider {
             });
 
             if (keyVersion.state !== "ENABLED") {
-                throw new ValidationError(`KMS key version state: ${keyVersion.state}`);
+                throw new ValidationError(
+                    `KMS key version state: ${keyVersion.state}`,
+                );
             }
 
             // Initialize certificates using base class method
@@ -57,7 +59,7 @@ export class CloudKMSProvider extends BaseKMSProvider {
 
     /**
      * Perform remote signing operation using Google Cloud KMS.
-     * 
+     *
      * @param {Buffer} dataToSign - Data to sign (will be hashed)
      * @param {string} algorithm - Signature algorithm
      * @returns {Promise<Buffer>} Signature

@@ -2,7 +2,7 @@
 
 /**
  * PEM Provider for PEM-based certificates and private keys.
- * 
+ *
  * This provider loads certificates and private keys from PEM files, supporting
  * both RSA and ECDSA keys. It uses Node.js built-in crypto for signing operations.
  */
@@ -10,7 +10,7 @@
 import { readFile } from "fs/promises";
 import crypto from "crypto";
 import { BaseProvider } from "./BaseProvider.js";
-import { ProviderError, ValidationError, CryptoError } from "../utils/Errors.js";
+import { ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import {
     assertSupportedSignatureAlgorithm,
@@ -25,12 +25,14 @@ export class PemProvider extends BaseProvider {
 
     async initialize() {
         try {
-            const certPem = this.config.certPath 
+            const certPem = this.config.certPath
                 ? await readFile(this.config.certPath, "utf-8")
                 : this.config.certPem;
 
             if (!certPem) {
-                throw new ValidationError("PemProvider requires either certPath or certPem");
+                throw new ValidationError(
+                    "PemProvider requires either certPath or certPem",
+                );
             }
 
             const keyPem = this.config.keyPath
@@ -38,7 +40,9 @@ export class PemProvider extends BaseProvider {
                 : this.config.keyPem;
 
             if (!keyPem) {
-                throw new ValidationError("PemProvider requires either keyPath or keyPem");
+                throw new ValidationError(
+                    "PemProvider requires either keyPath or keyPem",
+                );
             }
 
             const cert = CertificateUtils.fromPem(certPem);
@@ -54,35 +58,52 @@ export class PemProvider extends BaseProvider {
                 throw new CryptoError(
                     `Failed to load private key: ${error.message}`,
                     "key_load",
-                    error
+                    error,
                 );
             }
 
             let chainPems = [certPem];
             if (this.config.chainPath) {
-                const chainContent = await readFile(this.config.chainPath, "utf-8");
-                chainPems = CertificateUtils.parsePemChain(chainContent)
-                    .map(c => CertificateUtils.toPem(c));
+                const chainContent = await readFile(
+                    this.config.chainPath,
+                    "utf-8",
+                );
+                chainPems = CertificateUtils.parsePemChain(chainContent).map(
+                    (c) => CertificateUtils.toPem(c),
+                );
             } else if (this.config.chainPem) {
-                const certs = CertificateUtils.parsePemChain(this.config.chainPem);
-                chainPems = certs.map(c => CertificateUtils.toPem(c));
+                const certs = CertificateUtils.parsePemChain(
+                    this.config.chainPem,
+                );
+                chainPems = certs.map((c) => CertificateUtils.toPem(c));
             }
 
-            const certsInChain = CertificateUtils.parsePemChain([certPem, ...chainPems].join("\n"));
+            const certsInChain = CertificateUtils.parsePemChain(
+                [certPem, ...chainPems].join("\n"),
+            );
             const verifyChain = this.config.verifyChain !== false;
-            const chainResult = await CertificateUtils.validateChain(certsInChain, {
-                verifySignatures: verifyChain,
-                trustedRoots: CertificateUtils.parsePemChain(this.config.trustedRoots || "")
-            });
+            const chainResult = await CertificateUtils.validateChain(
+                certsInChain,
+                {
+                    verifySignatures: verifyChain,
+                    trustedRoots: CertificateUtils.parsePemChain(
+                        this.config.trustedRoots || "",
+                    ),
+                },
+            );
             if (!chainResult.valid) {
-                throw new ValidationError(`Certificate chain validation failed: ${chainResult.reason}`);
+                throw new ValidationError(
+                    `Certificate chain validation failed: ${chainResult.reason}`,
+                );
             }
 
             this.setCertificates(certPem, chainPems);
 
             this.clearSensitiveData();
             this.initialized = true;
-            this.logger.info(`PemProvider initialized with cert: ${CertificateUtils.getSubjectCN(cert)}`);
+            this.logger.info(
+                `PemProvider initialized with cert: ${CertificateUtils.getSubjectCN(cert)}`,
+            );
         } catch (error) {
             this._wrapError(error, "initialization");
         }
@@ -99,7 +120,11 @@ export class PemProvider extends BaseProvider {
             const signature = sign.sign(this.privateKey);
             return signature;
         } catch (error) {
-            throw new CryptoError(`PEM signing failed: ${error.message}`, "sign", error);
+            throw new CryptoError(
+                `PEM signing failed: ${error.message}`,
+                "sign",
+                error,
+            );
         }
     }
 
