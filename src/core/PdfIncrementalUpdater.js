@@ -1,8 +1,6 @@
 import {
-    PDFDocument,
     PDFName,
     PDFDict,
-    PDFRef,
 } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { StructureError } from "../utils/Errors.js";

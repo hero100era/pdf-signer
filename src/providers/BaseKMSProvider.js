@@ -95,7 +95,7 @@ export class BaseKMSProvider extends BaseProvider {
      * @param {string} operation - Operation description (optional)
      * @throws {ProviderError}
      */
-    handleSignError(error, operation = "signing") {
+    handleSignError(error) {
         throw createSignError(this.constructor.name, error.message, error);
     }
 
@@ -108,7 +108,7 @@ export class BaseKMSProvider extends BaseProvider {
      * @param {string} algorithm - Signature algorithm
      * @returns {Promise<Buffer>} Signature
      */
-    async performSign(dataToSign, algorithm) {
+    async performSign(_dataToSign, _algorithm) {
         throw new ProviderError(
             "performSign() must be implemented by subclass",
             "NOT_IMPLEMENTED"

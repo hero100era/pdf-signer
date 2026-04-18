@@ -60,7 +60,7 @@ export class BaseProvider {
     /**
      * Sign data using the provider's private key
      */
-    async sign(dataToSign, algorithm) {
+    async sign(_dataToSign, _algorithm) {
         throw new PdfSignerError("sign() must be implemented by subclass", "NOT_IMPLEMENTED");
     }
 

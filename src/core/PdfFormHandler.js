@@ -1,5 +1,4 @@
 import {
-    PDFDocument,
     PDFName,
     PDFDict,
     PDFArray,

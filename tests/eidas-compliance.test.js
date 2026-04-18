@@ -11,7 +11,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { PDFDocument, PDFName } from "pdf-lib";
 import * as pkijs from "pkijs";
-import * as asn1js from "asn1js";
 import { PdfSigner, PemProvider, EIDAS_LEVELS } from "../src/index.js";
 import { buildSigningCertificateV2Attribute, isPAdESBaselineCompliant, getPAdESSubFilter } from "../src/core/eidas.js";
 import { CertificateUtils } from "../src/utils/CertificateUtils.js";

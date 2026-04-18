@@ -4,7 +4,6 @@ import crypto from "crypto";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
 import {
-    getHashAlgorithm,
     getHashOID,
     getSignatureAlgorithmOID,
     assertSupportedSignatureAlgorithm,
@@ -14,6 +13,7 @@ import {
     CMS_CONTENT_TYPES,
     CMS_ATTRIBUTES,
     OCSP_OIDS,
+    SIGNATURE_ALGORITHMS,
 } from "./oids.js";
 import {
     buildSigningCertificateV2Attribute,
@@ -213,7 +213,7 @@ export class AdvancedCMSBuilder {
                 algorithmParams: new asn1js.Null(),
             }),
             maskGenAlgorithm: new pkijs.AlgorithmIdentifier({
-                algorithmId: OIDS.MGF1,
+                algorithmId: SIGNATURE_ALGORITHMS.MGF1,
                 algorithmParams: mgf1Params.toSchema(),
             }),
             saltLength: hashAlgorithm === "SHA-512" ? 64 : (hashAlgorithm === "SHA-384" ? 48 : 32),

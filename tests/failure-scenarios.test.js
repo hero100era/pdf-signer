@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { PdfSigner, PemProvider } from "../src/index.js";
-import { StructureError } from "../src/utils/Errors.js";
 import { PDFDocument } from "pdf-lib";
 
 async function createTestPdf() {

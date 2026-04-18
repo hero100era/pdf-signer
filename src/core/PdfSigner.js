@@ -1,7 +1,7 @@
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import crypto from "crypto";
-import { PDFDocument, PDFName, PDFArray, PDFRef } from "pdf-lib";
+import { PDFDocument, PDFName, PDFRef } from "pdf-lib";
 import { SignatureHandler } from "./SignatureHandler.js";
 import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
 import { SignatureExtractor } from "./SignatureExtractor.js";
@@ -13,7 +13,6 @@ import { defaultLogger } from "../utils/Logger.js";
 import {
     ValidationError,
     CryptoError,
-    StructureError,
     ProviderError,
 } from "../utils/Errors.js";
 import { setupPkijs } from "../utils/pkijs-setup.js";

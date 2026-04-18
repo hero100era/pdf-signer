@@ -67,10 +67,6 @@ export class SignatureHandler {
 
         this.formHandler.getOrCreateAcroForm(pdfDoc);
         const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
-        const appearanceRef =
-            signatureOptions.appearance instanceof PDFRef
-                ? signatureOptions.appearance
-                : signatureOptions.appearance?.appearanceRef;
 
         const finalSignatureOptions = {
             ...signatureOptions,

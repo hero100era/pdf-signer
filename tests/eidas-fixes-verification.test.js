@@ -8,11 +8,8 @@
 
 import { describe, it, expect, beforeAll } from "vitest";
 import { PDFDocument, PDFName } from "pdf-lib";
-import * as pkijs from "pkijs";
-import * as asn1js from "asn1js";
 import { PdfSigner, PemProvider, EIDAS_LEVELS } from "../src/index.js";
 import { CertificateUtils } from "../src/utils/CertificateUtils.js";
-import { BufferUtils } from "../src/utils/BufferUtils.js";
 import { RFC3161Protocol } from "../src/utils/RFC3161Protocol.js";
 import { TimestampProvider } from "../src/utils/TimestampProvider.js";
 import crypto from "crypto";
@@ -98,7 +95,7 @@ describe("eIDAS Compliance Fixes Verification", () => {
     describe("Fix 2: Timestamp Nonce Generation", () => {
         it("should generate cryptographic nonce for timestamp requests", () => {
             // Test that nonce is generated (16 bytes)
-            const hash = crypto.createHash("sha256").update("test").digest();
+            crypto.createHash("sha256").update("test").digest();
             const nonce = crypto.randomBytes(16);
             
             expect(nonce).toBeDefined();

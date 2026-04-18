@@ -5,7 +5,6 @@ import {
     ClientSecretCredential,
 } from "@azure/identity";
 import { BaseKMSProvider } from "./BaseKMSProvider.js";
-import { ProviderError } from "../utils/Errors.js";
 import { getAzureKeyVaultAlgorithm } from "../core/algorithms.js";
 
 /**

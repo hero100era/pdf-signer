@@ -49,11 +49,13 @@ export { SignatureAppearanceBuilder } from "./core/SignatureAppearanceBuilder.js
 export { PdfIncrementalUpdater } from "./core/PdfIncrementalUpdater.js";
 
 // Provider configuration
-export { 
+import { 
     ProviderType,
     validateProviderConfig,
     createProviderConfig,
 } from "./core/ProviderConfigSchema.js";
+
+export { ProviderType, validateProviderConfig, createProviderConfig };
 
 // Provider pooling (for high-performance scenarios)
 export { ProviderPool, providerPool } from "./core/ProviderPool.js";

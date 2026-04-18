@@ -1,7 +1,6 @@
 // tests/pdf-signer.test.js
-import { describe, it, expect, beforeAll, afterAll, vi, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, vi, beforeEach } from "vitest";
 import * as pkijs from "pkijs";
-import * as asn1js from "asn1js";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "fs/promises";
 import { PdfSigner, PemProvider, CertificateUtils } from "../src/index.js";
@@ -33,17 +32,6 @@ async function createTestPdf() {
     return Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
 }
 
-async function buildPkijsOcspResponse(cert, issuerCert, statusTag) {
-    const ocspResp = new pkijs.OCSPResponse();
-    ocspResp.responseStatus = new asn1js.Enumerated({ value: 0 });
-
-    ocspResp.responseBytes = new pkijs.ResponseBytes({
-        responseType: "1.3.6.1.5.5.7.48.1.1",
-        response: new asn1js.OctetString({ valueHex: Buffer.from([0x30, 0x00]).buffer }),
-    });
-
-    return Buffer.from(ocspResp.toSchema().toBER(false));
-}
 
 describe("PdfSigner", () => {
     let provider;
@@ -99,7 +87,7 @@ describe("OCSPChecker", () => {
     });
 
     it("should select SHA-256 for modern RSA certificates", async () => {
-        const cert = CertificateUtils.fromPem(await readFile("./certs/cert.pem", "utf-8"));
+        CertificateUtils.fromPem(await readFile("./certs/cert.pem", "utf-8"));
         
         // Mock issuer cert with SHA-256 signature algorithm
         const mockIssuerCert = {

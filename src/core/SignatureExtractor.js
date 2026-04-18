@@ -58,7 +58,7 @@ export class SignatureExtractor {
    * Structure-based extraction using PDF AcroForm
    * @private
    */
-  async _extractFromStructure(pdfDoc, pdfBuffer) {
+  async _extractFromStructure(pdfDoc) {
     const catalog = pdfDoc.context.lookup(pdfDoc.catalog);
     if (!catalog) return [];
 

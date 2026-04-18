@@ -108,7 +108,7 @@ describe("Multi-Signature Documents", () => {
     });
 
     it("should preserve document integrity through signature addition", async () => {
-        const originalContent = testPdfBuffer.toString("base64");
+        testPdfBuffer.toString("base64");
         const signed = await signer.sign(testPdfBuffer, provider1);
 
         // First signature should be valid

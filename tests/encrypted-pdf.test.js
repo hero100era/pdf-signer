@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { PdfSigner, PemProvider } from "../src/index.js";
-import { PDFDocument, PDFName } from "pdf-lib";
+import { PDFDocument } from "pdf-lib";
 
 async function createTestPdf() {
     const pdfDoc = await PDFDocument.create();
@@ -9,15 +9,6 @@ async function createTestPdf() {
     return Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
 }
 
-async function createEncryptedTestPdf() {
-    const pdfDoc = await PDFDocument.create();
-    const page = pdfDoc.addPage([612, 792]);
-    page.drawText("Encrypted PDF for signing", { x: 50, y: 740, size: 14 });
-
-    // Note: pdf-lib doesn't natively support PDF encryption
-    // Return unencrypted for now, but library should handle it gracefully
-    return Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
-}
 
 describe("Encrypted PDFs and Edge Cases", () => {
     let signer;

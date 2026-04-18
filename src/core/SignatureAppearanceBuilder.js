@@ -1,4 +1,4 @@
-import { PDFDocument, PDFName, StandardFonts } from "pdf-lib";
+import { PDFName, StandardFonts } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { StructureError } from "../utils/Errors.js";
 import { MAX_IMAGE_SIZE } from "./constants.js";

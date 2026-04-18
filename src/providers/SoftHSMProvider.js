@@ -190,7 +190,7 @@ export class SoftHSMProvider extends BaseProvider {
         );
     }
 
-    _getMaxSignatureSize(algorithm) {
+    _getMaxSignatureSize() {
         // Return safe maximum signature sizes for supported algorithms
         // RSA 4096 is 512 bytes. ECDSA is much smaller.
         return 1024;

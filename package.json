@@ -10,7 +10,8 @@
     },
     "scripts": {
         "test": "vitest run",
-        "postinstall": "npm rebuild pkcs11js"
+        "postinstall": "npm rebuild pkcs11js",
+        "lint": "eslint src tests examples"
     },
     "dependencies": {
         "@aws-sdk/client-kms": "^3.1024.0",
