@@ -34,7 +34,7 @@ export class CloudKMSProvider extends BaseKMSProvider {
                 this.config.locationId,
                 this.config.keyRingId,
                 this.config.keyId,
-                this.config.keyVersionId || "1",
+                this.config.keyVersionId,
             );
 
             const [keyVersion] = await this.kmsClient.getCryptoKeyVersion({

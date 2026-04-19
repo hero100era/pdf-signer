@@ -39,7 +39,7 @@ export class SoftHSMProvider extends BaseProvider {
                 throw new ProviderError("No HSM slots found. Is SoftHSM initialized?", "SoftHSMProvider");
             }
 
-            const slotIndex = this.config.slot ?? parseInt(process.env.HSM_SLOT || "0");
+            const slotIndex = this.config.slot ?? parseInt(process.env.HSM_SLOT || "0", 10);
             if (slotIndex >= slots.length) {
                 throw new ProviderError(
                     `Slot ${slotIndex} not found. Available slots: ${slots.length}`,
@@ -69,6 +69,9 @@ export class SoftHSMProvider extends BaseProvider {
                 pin,
             );
 
+      // Clear PIN from config after successful login
+      this.config.pin = null;
+
             // Find private key by label
             this.privateKeyHandle = await this._findPrivateKey(Pkcs11js);
 
@@ -78,16 +81,12 @@ export class SoftHSMProvider extends BaseProvider {
             this.initialized = true;
             this.logger.info("[SoftHSM] SoftHSMProvider initialized successfully");
         } catch (error) {
-            await this._cleanup();
-            throw new ProviderError(
-                `SoftHSMProvider initialization failed: ${error.message}`,
-                "SoftHSMProvider",
-                error,
-            );
-        }
+      await this._cleanup();
+      this._wrapError(error, "initialization");
     }
+  }
 
-    async sign(dataToSign, algorithm = "SHA256withRSA") {
+  async sign(dataToSign, algorithm = "SHA256withRSA") {
         this.ensureInitialized();
         assertSupportedSignatureAlgorithm(algorithm);
 
@@ -109,8 +108,8 @@ export class SoftHSMProvider extends BaseProvider {
 
             return Buffer.from(signature);
         } catch (error) {
-            throw new ProviderError(`HSM signing failed: ${error.message}`, "SoftHSMProvider", error);
-        }
+      this._wrapError(error, "signing");
+    }
     }
 
     async destroy() {
@@ -190,11 +189,14 @@ export class SoftHSMProvider extends BaseProvider {
         );
     }
 
-    _getMaxSignatureSize() {
-        // Return safe maximum signature sizes for supported algorithms
-        // RSA 4096 is 512 bytes. ECDSA is much smaller.
-        return 1024;
-    }
+    _getMaxSignatureSize(algorithm) {
+    // RSA signatures: max 512 bytes (RSA-4096)
+    if (algorithm && algorithm.includes("RSA")) return 512;
+    // ECDSA signatures: max 132 bytes (P-521)
+    if (algorithm && algorithm.includes("ECDSA")) return 132;
+    // Default safe size
+    return 1024;
+  }
 
     async _cleanup() {
         try {

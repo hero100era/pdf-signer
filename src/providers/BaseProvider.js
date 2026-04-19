@@ -3,8 +3,8 @@
 import * as asn1js from "asn1js";
 import { PdfSignerError, ValidationError, ProviderError } from "../utils/Errors.js";
 import { defaultLogger } from "../utils/Logger.js";
-import { CertificateUtils, EXTENSION_OIDS, EKU_OIDS, POLICY_OIDS } from "../utils/CertificateUtils.js";
-import { DEPRECATED_ALGORITHMS } from "../core/oids.js";
+import { CertificateUtils } from "../utils/CertificateUtils.js";
+import { CERTIFICATE_EXTENSIONS, EXTENDED_KEY_USAGES, EIDAS_POLICY_OIDS, DEPRECATED_ALGORITHMS } from "../core/oids.js";
 
 /**
  * Abstract base class for all signing providers.
@@ -145,11 +145,11 @@ export class BaseProvider {
         }
 
         // Check Key Usage
-        const kuExt = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.KEY_USAGE);
+        const kuExt = cert.extensions?.find(e => e.extnID === CERTIFICATE_EXTENSIONS.KEY_USAGE);
         if (kuExt) {
             try {
                 const kuAsn1 = asn1js.fromBER(kuExt.extnValue.valueBlock.valueHex);
-                if (kuAsn1.offset === -1) return;
+                if (kuAsn1.offset === -1) throw new ValidationError("Failed to parse Key Usage extension - certificate may be malformed");
 
                 const ku = kuAsn1.result;
                 if (ku.valueBlock && ku.valueBlock.valueHex && ku.valueBlock.valueHex.byteLength > 0) {
@@ -163,18 +163,19 @@ export class BaseProvider {
                 }
             } catch (e) {
                 if (e instanceof ValidationError) throw e;
+                throw new ValidationError("Failed to parse Key Usage extension: " + e.message);
             }
         }
 
         // Check Extended Key Usage (EKU)
-        const ekuExt = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.EXTENDED_KEY_USAGE);
+        const ekuExt = cert.extensions?.find(e => e.extnID === CERTIFICATE_EXTENSIONS.EXTENDED_KEY_USAGE);
         if (ekuExt) {
             try {
                 const ekuAsn1 = asn1js.fromBER(ekuExt.extnValue.valueBlock.valueHex);
                 const ekus = ekuAsn1.result.valueBlock.value.map(v => v.valueBlock.toString());
                 
-                const hasPdfSigning = ekus.includes(EKU_OIDS.PDF_SIGNING);
-                const hasDocSigning = ekus.includes(EKU_OIDS.DOCUMENT_SIGNING);
+                const hasPdfSigning = ekus.includes(EXTENDED_KEY_USAGES.PDF_SIGNING);
+                const hasDocSigning = ekus.includes(EXTENDED_KEY_USAGES.DOCUMENT_SIGNING);
                 
                 // Note: Many CA certificates don't yet have id-kp-pdfSigning, 
                 // but some QTSPs require it. We log a warning if missing but don't throw 
@@ -188,13 +189,13 @@ export class BaseProvider {
         }
 
         // Check eIDAS Policies (Policy validation is optional but recommended)
-        const policyExt = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.CERTIFICATE_POLICIES);
+        const policyExt = cert.extensions?.find(e => e.extnID === CERTIFICATE_EXTENSIONS.CERTIFICATE_POLICIES);
         if (policyExt) {
             try {
                 const polAsn1 = asn1js.fromBER(policyExt.extnValue.valueBlock.valueHex);
                 const policies = polAsn1.result.valueBlock.value.map(p => p.valueBlock.value[0].valueBlock.toString());
                 
-                const isEidasPolicy = policies.some(p => Object.values(POLICY_OIDS).includes(p));
+                const isEidasPolicy = policies.some(p => Object.values(EIDAS_POLICY_OIDS).includes(p));
                 if (!isEidasPolicy) {
                     this.logger.info("Certificate does not contain standard eIDAS Policy OIDs.");
                 }
@@ -246,7 +247,7 @@ export class BaseProvider {
      */
     clearSensitiveData() {
         if (this.config) {
-            this.config.keyPassphrase = "";
+            this.config.keyPassphrase = null;
             this.config.keyPem = null;
             this.config.certPem = null;
             this.config.password = null;

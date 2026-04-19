@@ -2,50 +2,20 @@
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import { BufferUtils } from "./BufferUtils.js";
+import {
+  CERTIFICATE_ATTRIBUTES,
+  CERTIFICATE_EXTENSIONS,
+  EXTENDED_KEY_USAGES,
+  EIDAS_POLICY_OIDS,
+  QC_STATEMENT_OIDS as CORE_QC_STATEMENT_OIDS,
+} from "../core/oids.js";
 
-// Attribute OIDs
-export const ATTRIBUTE_OIDS = {
-    COMMON_NAME: "2.5.4.3",
-    ORGANIZATION: "2.5.4.10",
-    ORGANIZATIONAL_UNIT: "2.5.4.11",
-    COUNTRY: "2.5.4.6",
-    EMAIL: "1.2.840.113549.1.9.1",
-};
-
-// Extension OIDs
-export const EXTENSION_OIDS = {
-    BASIC_CONSTRAINTS: "2.5.29.19",
-    KEY_USAGE: "2.5.29.15",
-    AUTHORITY_INFO_ACCESS: "1.3.6.1.5.5.7.1.1",
-    QC_STATEMENTS: "1.3.6.1.5.5.7.1.3",
-    EXTENDED_KEY_USAGE: "2.5.29.37",
-    CERTIFICATE_POLICIES: "2.5.29.32",
-};
-
-// Extended Key Usage OIDs
-export const EKU_OIDS = {
-    PDF_SIGNING: "1.2.840.113583.1.1.5",
-    DOCUMENT_SIGNING: "1.3.6.1.5.5.7.3.36",
-    EMAIL_PROTECTION: "1.3.6.1.5.5.7.3.4",
-};
-
-// eIDAS Certificate Policy OIDs (per ETSI EN 319 411-1/2)
-export const POLICY_OIDS = {
-    QCP_PUBLIC: "0.4.0.194112.1.2",
-    QCP_PUBLIC_SSCD: "0.4.0.194112.1.1",
-    QCP_NATURAL: "0.4.0.194112.1.0",
-    QCP_NATURAL_SSCD: "0.4.0.194112.1.1", // Simplified mapping
-};
-
-// QC Statement OIDs (per ETSI EN 319 412-5)
-export const QC_STATEMENT_OIDS = {
-    QC_COMPLIANCE: "0.4.0.1862.1.1",
-    QC_LIMIT_VALUE: "0.4.0.1862.1.2",
-    QC_RETENTION_PERIOD: "0.4.0.1862.1.3",
-    QC_SSCD: "0.4.0.1862.1.4",
-    QC_PDS: "0.4.0.1862.1.5",
-    QC_TYPE: "0.4.0.1862.1.6",
-};
+// Re-export under original names for backward compatibility
+export const ATTRIBUTE_OIDS = CERTIFICATE_ATTRIBUTES;
+export const EXTENSION_OIDS = CERTIFICATE_EXTENSIONS;
+export const EKU_OIDS = EXTENDED_KEY_USAGES;
+export const POLICY_OIDS = EIDAS_POLICY_OIDS;
+export const QC_STATEMENT_OIDS = CORE_QC_STATEMENT_OIDS;
 
 /**
  * Unified certificate utilities.
@@ -121,9 +91,14 @@ export class CertificateUtils {
     }
 
     static isExpired(cert) {
-        const now = new Date();
-        return now < cert.notBefore.value || now > cert.notAfter.value;
-    }
+    const now = new Date();
+    return now > cert.notAfter.value;
+  }
+
+  static isNotYetValid(cert) {
+    return new Date() < cert.notBefore.value;
+  }
+
 
     static isQualified(cert) {
         const stats = this.getQCStatements(cert);

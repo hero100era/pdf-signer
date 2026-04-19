@@ -96,6 +96,9 @@ export class BaseKMSProvider extends BaseProvider {
      * @throws {ProviderError}
      */
     handleSignError(error) {
+        if (error instanceof ValidationError || error instanceof ProviderError) {
+            throw error;
+        }
         throw createSignError(this.constructor.name, error.message, error);
     }
 

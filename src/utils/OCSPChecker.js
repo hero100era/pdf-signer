@@ -3,7 +3,7 @@ import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import { defaultLogger } from "./Logger.js";
 import { BufferUtils } from "./BufferUtils.js";
-import { EXTENSION_OIDS } from "./CertificateUtils.js";
+import { CERTIFICATE_EXTENSIONS } from "../core/oids.js";
 import { SIGNATURE_ALGORITHMS, OCSP_OIDS } from "../core/oids.js";
 
 export class OCSPChecker {
@@ -141,7 +141,7 @@ export class OCSPChecker {
     }
 
     _getOCSPUrl(cert) {
-        const aia = cert.extensions?.find(ext => ext.extnID === EXTENSION_OIDS.AUTHORITY_INFO_ACCESS);
+        const aia = cert.extensions?.find(ext => ext.extnID === CERTIFICATE_EXTENSIONS.AUTHORITY_INFO_ACCESS);
         if (!aia) return null;
 
         try {

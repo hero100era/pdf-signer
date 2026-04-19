@@ -37,17 +37,24 @@ export class AzureKeyVaultProvider extends BaseKMSProvider {
             }
 
             const keyUrl = this.config.keyVersion
-                ? `${this.config.vaultUrl}/keys/${this.config.keyName}/${this.config.keyVersion}`
-                : `${this.config.vaultUrl}/keys/${this.config.keyName}`;
+                ? `${this.config.vaultUrl.replace(/\/+$/, "")}/keys/${this.config.keyName}/${this.config.keyVersion}`
+                : `${this.config.vaultUrl.replace(/\/+$/, "")}/keys/${this.config.keyName}`;
 
             this.keyClient = new KeyClient(this.config.vaultUrl, credential);
-            await this.keyClient.getKey(this.config.keyName, {
-                version: this.config.keyVersion,
-            });
-            this.cryptoClient = new CryptographyClient(keyUrl, credential);
 
-            // Initialize certificates using base class method
-            this.initializeCertificates();
+      // Validate key exists and supports signing
+      const keyProperties = await this.keyClient.getKey(this.config.keyName, {
+        version: this.config.keyVersion,
+      });
+      const keyOps = keyProperties.key?.keyOperations || [];
+      if (!keyOps.includes("sign")) {
+        throw new Error(`Azure key '${this.config.keyName}' does not support signing. Key operations: ${keyOps.join(", ") || "none"}`);
+      }
+
+      this.cryptoClient = new CryptographyClient(keyUrl, credential);
+
+      // Initialize certificates using base class method
+      this.initializeCertificates();
 
             this.initialized = true;
             this.logger.info("AzureKeyVaultProvider initialized successfully");
@@ -72,8 +79,12 @@ export class AzureKeyVaultProvider extends BaseKMSProvider {
     }
 
     async destroy() {
-        this.cryptoClient = null;
-        this.keyClient = null;
-        await super.destroy();
+    this.cryptoClient = null;
+    this.keyClient = null;
+    // Clear service principal credentials
+    if (this.config.credentials) {
+      this.config.credentials.clientSecret = null;
     }
+    await super.destroy();
+  }
 }

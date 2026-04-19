@@ -138,7 +138,8 @@ export class OCSPBatcher {
      * @private
      */
     _getCertHash(cert) {
-        return crypto.createHash('sha256').update(cert).digest('hex');
+        const der = Buffer.isBuffer(cert) ? cert : Buffer.from(String(cert));
+    return crypto.createHash('sha256').update(der).digest('hex');
     }
 
     /**
