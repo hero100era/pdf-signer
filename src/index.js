@@ -58,7 +58,7 @@ import {
 export { ProviderType, validateProviderConfig, createProviderConfig };
 
 // Provider pooling (for high-performance scenarios)
-export { ProviderPool, providerPool } from "./core/ProviderPool.js";
+export { ProviderPool } from "./core/ProviderPool.js";
 
 // Buffer utilities
 export { BufferUtils } from "./utils/BufferUtils.js";

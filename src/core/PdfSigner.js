@@ -87,7 +87,7 @@ export class PdfSigner {
         const includeLTV =
             options.includeLTV ?? eidasParams.includeValidationData ?? false;
         const verifyChain =
-            options.verifyChain !== undefined ? options.verifyChain : true;
+            options.verifyChain ?? true;
 
         this.logger =
             options.logger &&
@@ -590,7 +590,9 @@ export class PdfSigner {
                         if (pdfDoc) {
                             hasLTV = !!pdfDoc.catalog.get(PDFName.of("DSS"));
                         }
-                    } catch {}
+                    } catch (e) {
+          this.logger.warn(`Failed to detect DSS for LTV: ${e.message}`);
+        }
 
                     const eidasCompliance = {
                         padesBaseline: isDocTimeStamp

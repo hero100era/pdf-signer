@@ -34,7 +34,8 @@ export class ProviderPool {
                 entry.lastAccess = Date.now();
                 return entry.provider;
             } else {
-                // Expired, remove it
+                // Expired, destroy and remove it
+                this._destroyEntry(entry);
                 this.cache.delete(key);
             }
         }
@@ -62,6 +63,9 @@ export class ProviderPool {
      * Clear the entire cache
      */
     clear() {
+        for (const entry of this.cache.values()) {
+            this._destroyEntry(entry);
+        }
         this.cache.clear();
     }
 
@@ -77,6 +81,17 @@ export class ProviderPool {
             oldestEntry: entries.length > 0 ? Math.min(...entries.map(e => e.timestamp)) : null,
             ttl: this.ttl,
         };
+    }
+
+    /**
+     * Internal: Destroy a cached provider instance.
+     * Safely calls destroy() if the provider supports it.
+     * @private
+     */
+    _destroyEntry(entry) {
+        if (entry?.provider && typeof entry.provider.destroy === 'function') {
+            entry.provider.destroy().catch(() => {});
+        }
     }
 
     /**
@@ -122,10 +137,10 @@ export class ProviderPool {
         }
 
         if (lruKey) {
+            const entry = this.cache.get(lruKey);
+            this._destroyEntry(entry);
             this.cache.delete(lruKey);
         }
     }
 }
 
-// Global singleton instance
-export const providerPool = new ProviderPool();

@@ -204,15 +204,3 @@ export const DEPRECATED_ALGORITHMS = {
     /** sha1WithRSAEncryption (deprecated but still accepted by some) */
     SHA1_WITH_RSA: "1.3.14.3.2.29",
 };
-
-// ============================================================================
-// Legacy Convenience Exports (backward compatibility)
-// ============================================================================
-
-/** @deprecated Use CMS_CONTENT_TYPES instead */
-export const OIDS = {
-    ...CMS_CONTENT_TYPES,
-    ...HASH_ALGORITHMS,
-    ...SIGNATURE_ALGORITHMS,
-    ...CMS_ATTRIBUTES,
-};

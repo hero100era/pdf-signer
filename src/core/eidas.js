@@ -18,6 +18,7 @@ import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import crypto from "crypto";
 import { BufferUtils } from "../utils/BufferUtils.js";
+import { HASH_ALGORITHMS } from "./oids.js";
 
 // PAdES SubFilter values per ETSI EN 319 142-1
 export const PADES_SUBFILTERS = {
@@ -79,7 +80,7 @@ export function buildESSCertIDv2(cert, hashAlgorithm = "SHA-256") {
         .digest();
 
     // Algorithm identifier for SHA-256
-    const hashAlgOid = getHashAlgorithmOID(hashAlgorithm);
+    const hashAlgOid = HASH_ALGORITHMS[hashAlgorithm] || HASH_ALGORITHMS["SHA-256"];
     const algorithmIdentifier = new asn1js.Sequence({
         value: [
             new asn1js.ObjectIdentifier({ value: hashAlgOid }),
@@ -142,21 +143,6 @@ export function buildSigningCertificateV2Attribute(cert, hashAlgorithm = "SHA-25
         type: OID_SIGNING_CERTIFICATE_V2,
         values: [signingCertV2],
     });
-}
-
-/**
- * Get hash algorithm OID
- * @param {string} hashAlgorithm - Hash algorithm name
- * @returns {string} OID string
- */
-function getHashAlgorithmOID(hashAlgorithm) {
-    // SHA-1 intentionally excluded — not permitted for eIDAS signatures per ETSI TS 119 312
-    const oidMap = {
-        "SHA-256": "2.16.840.1.101.3.4.2.1",
-        "SHA-384": "2.16.840.1.101.3.4.2.2",
-        "SHA-512": "2.16.840.1.101.3.4.2.3",
-    };
-    return oidMap[hashAlgorithm] || oidMap["SHA-256"];
 }
 
 /**

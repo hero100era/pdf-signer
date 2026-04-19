@@ -1,6 +1,7 @@
 // src/utils/CRLChecker.js
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
+import { CERTIFICATE_EXTENSIONS } from "../core/oids.js";
 import { defaultLogger } from "./Logger.js";
 import { BufferUtils } from "./BufferUtils.js";
 
@@ -74,7 +75,7 @@ export class CRLChecker {
     }
 
     _getCRLUrl(cert) {
-        const cdp = cert.extensions?.find(ext => ext.extnID === "2.5.29.31"); // CRL Distribution Points
+        const cdp = cert.extensions?.find(ext => ext.extnID === CERTIFICATE_EXTENSIONS.CRL_DISTRIBUTION_POINTS);
         if (!cdp) return null;
 
         try {

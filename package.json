@@ -10,7 +10,7 @@
     },
     "scripts": {
         "test": "vitest run",
-        "postinstall": "npm rebuild pkcs11js",
+        "postinstall": "npm rebuild pkcs11js 2>/dev/null || true",
         "lint": "eslint src tests examples"
     },
     "dependencies": {

@@ -179,7 +179,14 @@ export class SignatureAppearanceBuilder {
     }
 
     _sanitizeAppearanceText(text) {
-        return String(text).replace(/[()\\\n\r]/g, "");
+        // Escape PDF string special characters per PDF 32000-1:2008 Section 7.3.4.2
+        // Parenthesized strings use backslash escaping
+        return String(text)
+            .replace(/\\/g, "\\\\")
+            .replace(/\(/g, "\\(")
+            .replace(/\)/g, "\\)")
+            .replace(/\r/g, "\\r")
+            .replace(/\n/g, "\\n");
     }
 
     _formatAppearanceDate(date) {

@@ -87,15 +87,9 @@ export class P12Provider extends BaseProvider {
         }
     }
 
-    async sign(dataToSign, algorithm = "SHA256withRSA") {
-        this.ensureInitialized();
-        assertSupportedSignatureAlgorithm(algorithm);
-
-        if (algorithm.includes("ECDSA")) {
-            throw new ValidationError(
-                `P12Provider does not support ECDSA signing. Use PemProvider or a KMS/HSM provider.`
-            );
-        }
+  async sign(dataToSign, algorithm = "SHA256withRSA") {
+    this.ensureInitialized();
+    assertSupportedSignatureAlgorithm(algorithm);
 
         try {
             const md = forge.md[getNodeHashName(algorithm)].create();

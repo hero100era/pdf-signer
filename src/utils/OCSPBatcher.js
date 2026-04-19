@@ -10,6 +10,7 @@
  */
 
 import crypto from 'crypto';
+import { CertificateUtils } from './CertificateUtils.js';
 
 export class OCSPBatcher {
     constructor(options = {}) {
@@ -138,8 +139,16 @@ export class OCSPBatcher {
      * @private
      */
     _getCertHash(cert) {
-        const der = Buffer.isBuffer(cert) ? cert : Buffer.from(String(cert));
-    return crypto.createHash('sha256').update(der).digest('hex');
+        let der;
+        if (Buffer.isBuffer(cert)) {
+            der = cert;
+        } else if (cert && typeof cert.toSchema === 'function') {
+            // pkijs.Certificate - serialize to DER for a stable cache key
+            der = CertificateUtils.toDer(cert);
+        } else {
+            throw new Error('OCSPBatcher._getCertHash: expected Buffer or pkijs.Certificate');
+        }
+        return crypto.createHash('sha256').update(der).digest('hex');
     }
 
     /**
