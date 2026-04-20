@@ -1,4 +1,5 @@
 import * as asn1js from "asn1js";
+import { defaultLogger } from "./Logger.js";
 
 /**
  * Utility class for buffer operations
@@ -34,10 +35,10 @@ export class BufferUtils {
       if (asn1.offset > 0) {
         return buffer.subarray(0, asn1.offset);
       }
-    } catch {
-      // Fallback to byte trimming
+    } catch (e) {
+      defaultLogger.trace(`[BufferUtils] ASN.1 parsing failed in trimAsn1Padding, falling back to byte trimming: ${e.message}`);
     }
-    
+
     let end = buffer.length;
     while (end > 0 && buffer[end - 1] === 0) end--;
     return buffer.subarray(0, end);

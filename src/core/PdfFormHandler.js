@@ -9,6 +9,7 @@ import {
     PDFRef,
 } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
+import { ValidationError } from "../utils/Errors.js";
 import {
     BYTERANGE_PLACEHOLDER,
     SIGNATURE_PLACEHOLDER_SIZE_DEFAULT,
@@ -30,6 +31,10 @@ export class PdfFormHandler {
      * Add Document Security Store (DSS) for LTV
      */
     addDSS(pdfDoc, ltvData) {
+if (!ltvData || typeof ltvData !== "object") {
+throw new ValidationError("ltvData must be an object with certs, ocsps, and crls arrays");
+}
+
         const { certs = [], ocsps = [], crls = [] } = ltvData;
         if (certs.length === 0 && ocsps.length === 0 && crls.length === 0)
             return;

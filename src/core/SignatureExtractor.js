@@ -1,6 +1,7 @@
 import { PDFDocument, PDFName, PDFArray } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
+import { ValidationError } from "../utils/Errors.js";
 
 /**
  * Extracts digital signatures from PDF documents.
@@ -19,6 +20,9 @@ export class SignatureExtractor {
    * Extract all signatures from PDF buffer
    */
   async extractAll(pdfBuffer) {
+    if (!pdfBuffer || !Buffer.isBuffer(pdfBuffer)) {
+      throw new ValidationError("pdfBuffer must be a Buffer");
+    }
     try {
       const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
       

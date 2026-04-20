@@ -46,6 +46,7 @@ export { SignatureExtractor } from "./core/SignatureExtractor.js";
 export { AdvancedCMSBuilder } from "./core/AdvancedCMSBuilder.js";
 export { PdfFormHandler } from "./core/PdfFormHandler.js";
 export { SignatureAppearanceBuilder } from "./core/SignatureAppearanceBuilder.js";
+export { SignatureVerifier } from "./core/SignatureVerifier.js";
 export { PdfIncrementalUpdater } from "./core/PdfIncrementalUpdater.js";
 
 // Provider configuration

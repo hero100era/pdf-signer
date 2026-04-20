@@ -14,7 +14,7 @@ export class TimestampProvider {
             url: config.url || process.env.TSA_URL || "http://timestamp.digicert.com",
             username: config.username || process.env.TSA_USERNAME || null,
             password: config.password || process.env.TSA_PASSWORD || null,
-            timeout: config.timeout || parseInt(process.env.TSA_TIMEOUT) || 15000,
+            timeout: config.timeout || parseInt(process.env.TSA_TIMEOUT, 10) || 15000,
         };
         this.logger = config.logger || defaultLogger;
     }
