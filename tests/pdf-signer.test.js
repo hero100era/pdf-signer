@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, vi, beforeEach } from "vitest";
 import * as pkijs from "pkijs";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "fs/promises";
-import { PdfSigner, PemProvider, CertificateUtils } from "../src/index.js";
+import { PdfSigner, PemProvider, CertificateUtils, EIDAS_LEVELS, PdfProcessor, SignatureExtractor } from "../src/index.js";
 import { OCSPChecker } from "../src/utils/OCSPChecker.js";
 import crypto from "crypto";
 
@@ -24,6 +24,21 @@ function getStartXrefTarget(pdfBuffer) {
     if (!match) throw new Error("startxref marker not found");
     const startXref = Number.parseInt(match[1], 10);
     return pdfText.slice(startXref, startXref + 4);
+}
+
+function getStartXrefOffsets(pdfBuffer) {
+    return [...pdfBuffer.toString("latin1").matchAll(/startxref\s+(\d+)\s+%%EOF/g)].map(
+        (match) => Number.parseInt(match[1], 10),
+    );
+}
+
+function countInUseXrefEntriesAt(pdfBuffer, xrefOffset) {
+    const pdfText = pdfBuffer.toString("latin1");
+    const trailerIndex = pdfText.indexOf("trailer", xrefOffset);
+    if (trailerIndex === -1) throw new Error("trailer marker not found");
+
+    const xrefSection = pdfText.slice(xrefOffset, trailerIndex);
+    return [...xrefSection.matchAll(/\d{10} \d{5} n\r?\n/g)].length;
 }
 
 async function createTestPdf() {
@@ -59,6 +74,50 @@ describe("PdfSigner", () => {
     it("preserves a readable xref table", async () => {
         const signed = await signer.sign(pdfBuffer, provider);
         expect(getStartXrefTarget(signed)).toBe("xref");
+    });
+
+    it("writes complete xref entries for the LT incremental append", async () => {
+        const ltSigner = new PdfSigner({
+            algorithm: "SHA256withRSA",
+            eidasLevel: "lt-level",
+            includeLTV: true,
+            verifyChain: false,
+        });
+
+        const signed = await ltSigner.sign(pdfBuffer, provider);
+        const xrefOffsets = getStartXrefOffsets(signed);
+        expect(xrefOffsets.length).toBe(2);
+
+        const lastRevisionEntryCount = countInUseXrefEntriesAt(
+            signed,
+            xrefOffsets[xrefOffsets.length - 1],
+        );
+
+        // The LT append writes the updated DSS object plus a registered cert stream.
+        expect(lastRevisionEntryCount).toBe(2);
+    });
+
+    it("preserves legacy subfilter selection during signing", async () => {
+        const legacySigner = new PdfSigner({
+            algorithm: "SHA256withRSA",
+            eidasLevel: EIDAS_LEVELS.LEGACY,
+            verifyChain: false,
+        });
+
+        const signed = await legacySigner.sign(pdfBuffer, provider);
+        expect(signed.toString("latin1")).toContain("/SubFilter /adbe.pkcs7.detached");
+    });
+
+    it("passes shared extractor and processor instances into the verifier", async () => {
+        const pdfProcessor = new PdfProcessor();
+        const extractor = new SignatureExtractor();
+        const customSigner = new PdfSigner(
+            { algorithm: "SHA256withRSA", verifyChain: false },
+            { pdfProcessor, extractor },
+        );
+
+        expect(customSigner.verifier.pdfProcessor).toBe(pdfProcessor);
+        expect(customSigner.verifier.extractor).toBe(extractor);
     });
 });
 

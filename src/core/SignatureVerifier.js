@@ -1,9 +1,10 @@
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import crypto from "crypto";
-import { PDFDocument, PDFName } from "pdf-lib";
+import { PDFName } from "pdf-lib";
 import { SignatureExtractor } from "./SignatureExtractor.js";
-import { SignatureHandler } from "./SignatureHandler.js";
+import { PdfProcessor } from "./PdfProcessor.js";
+import { SignatureContext } from "./SignatureContext.js";
 import { RFC3161Protocol } from "../utils/RFC3161Protocol.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
@@ -13,7 +14,6 @@ import { CMS_ATTRIBUTES, HASH_ALGORITHMS } from "./oids.js";
 
 /**
  * Verifies digital signatures in PDF documents.
- * Extracted from PdfSigner to improve testability and separation of concerns.
  */
 export class SignatureVerifier {
   /**
@@ -22,13 +22,20 @@ export class SignatureVerifier {
    * @param {import("../utils/Logger.js").Logger} [options.logger] - Custom logger
    * @param {Object} [deps] - Dependency injection for testing
    * @param {SignatureExtractor} [deps.extractor] - Custom signature extractor
-   * @param {SignatureHandler} [deps.signatureHandler] - Custom signature handler
+   * @param {PdfProcessor} [deps.pdfProcessor] - Custom PDF processor
    */
   constructor(options = {}, deps = {}) {
+    const resolvedDeps = options.deps
+      ? { ...options.deps, ...deps }
+      : deps;
+
     this.verifyChain = options.verifyChain ?? true;
     this.logger = options.logger || defaultLogger;
-    this.extractor = deps.extractor || new SignatureExtractor({ logger: this.logger });
-    this.signatureHandler = deps.signatureHandler || new SignatureHandler({ logger: this.logger });
+    this.extractor =
+      resolvedDeps.extractor || new SignatureExtractor({ logger: this.logger });
+    this.pdfProcessor =
+      resolvedDeps.pdfProcessor ||
+      new PdfProcessor({ logger: this.logger });
   }
 
   /**
@@ -57,17 +64,8 @@ export class SignatureVerifier {
       if (sigInfos.length === 0)
         return [{ valid: false, reason: "No signature found" }];
 
-      // Load pdfDoc once for DSS/LTV detection across all signatures
-      let pdfDoc;
-      try {
-        pdfDoc = await PDFDocument.load(pdfBuffer, {
-          ignoreEncryption: true,
-        });
-      } catch (e) {
-        this.logger.warn(
-          `Failed to load PDF for LTV detection: ${e.message}`,
-        );
-      }
+      const context = new SignatureContext(pdfBuffer, {});
+      const pdfDoc = await context.getPdfDoc();
 
       const results = [];
       for (const sigInfo of sigInfos) {
@@ -98,7 +96,7 @@ export class SignatureVerifier {
    * @private
    */
   async _verifySignature(sigInfo, pdfBuffer, pdfDoc) {
-    const bytesToVerify = this.signatureHandler.extractBytesToSign(
+    const bytesToVerify = this.pdfProcessor.extractBytesToSign(
       pdfBuffer,
       sigInfo.byteRange,
     );

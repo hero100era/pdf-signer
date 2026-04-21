@@ -82,7 +82,7 @@ export class PdfIncrementalUpdater {
         const sortedObjectNumbers = Object.keys(objectOffsets).map(Number).sort((a, b) => a - b);
         
         // Ensure xref starts on a clean line with standard CRLF
-        // The xrefOffset MUST point exactly to the 'x' word.
+        // The xrefOffset MUST point exactly to the 'x' character.
         const xrefHeader = "\r\nxref\r\n";
         const xrefOffset = currentOffset + 2; // +2 for the leading \r\n
         const xrefLines = [xrefHeader];
@@ -169,9 +169,7 @@ export class PdfIncrementalUpdater {
             const offset = offsets[start + i];
             // PDF 32000-1:2008, 7.5.4 Cross-Reference Table:
             // "Each entry shall be 20 bytes long, including EOL."
-            // Format: 10-digit offset (10) + space (1) + 5-digit gen (5) + space (1) + 'n' (1) + space (1) + LF (1) = 20
-            // OR: 10-digit offset (10) + space (1) + 5-digit gen (5) + space (1) + 'n' (1) + 2-char EOL (2) = 20
-            // We'll use the latter with standard \r\n (CRLF).
+            // Format: 10-digit offset (10) + space (1) + 5-digit gen (5) + space (1) + 'n' (1) + CRLF (2) = 20
             lines.push(offset.toString().padStart(10, "0") + " 00000 n\r\n");
         }
     }

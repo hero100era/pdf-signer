@@ -62,7 +62,7 @@ export class SignatureExtractor {
    * Structure-based extraction using PDF AcroForm
    * @private
    */
-  async _extractFromStructure(pdfDoc) {
+  async _extractFromStructure(pdfDoc, pdfBuffer) {
     const catalog = pdfDoc.context.lookup(pdfDoc.catalog);
     if (!catalog) return [];
 
@@ -94,7 +94,12 @@ export class SignatureExtractor {
       if (fieldType?.toString() !== "/Sig") continue;
 
       const fieldName = field.get(PDFName.of("T"))?.value || "Unknown";
-      const sigInfo = this._extractFromDict(pdfDoc, sigDict);
+      const sigInfo = this._extractFromDict(
+        pdfDoc,
+        sigDict,
+        pdfBuffer,
+        vRef,
+      );
       if (sigInfo) {
         results.push({ ...sigInfo, fieldName });
       }
@@ -107,7 +112,7 @@ export class SignatureExtractor {
    * Extract signature from a signature dictionary
    * @private
    */
-  _extractFromDict(pdfDoc, sigDict) {
+  _extractFromDict(pdfDoc, sigDict, pdfBuffer, sigDictRef) {
     const subFilter = sigDict.get(PDFName.of("SubFilter"))?.toString();
     // Extract /Type to distinguish /Sig from /DocTimeStamp (needed for PAdES-LTA detection)
     const type = sigDict.get(PDFName.of("Type"))?.toString()?.replace("/", "") || null;
@@ -124,25 +129,86 @@ export class SignatureExtractor {
       byteRange.push(typeof val === "object" ? val.asNumber() : Number(val));
     }
 
+    const rawSig = this._extractRawSignatureFromObject(pdfBuffer, sigDictRef);
+
+    // Check if ByteRange contains placeholder values (indicating it wasn't updated during incremental signing)
+    // If so, extract the actual ByteRange from the raw signature dictionary bytes.
+    const BYTERANGE_PLACEHOLDER = 1000000000;
+    if (byteRange.some(val => val === BYTERANGE_PLACEHOLDER) && rawSig?.byteRange) {
+      byteRange[0] = rawSig.byteRange[0];
+      byteRange[1] = rawSig.byteRange[1];
+      byteRange[2] = rawSig.byteRange[2];
+      byteRange[3] = rawSig.byteRange[3];
+    }
+
     const contentsRef = sigDict.get(PDFName.of("Contents"));
     if (!contentsRef) return null;
 
     const lookupContents = pdfDoc.context.lookup(contentsRef);
     let contentsBuffer;
+    let isPlaceholder = false;
     
     if (lookupContents && typeof lookupContents.asString === "function") {
-      contentsBuffer = Buffer.from(lookupContents.asString(), "hex");
+      const hexStr = lookupContents.asString();
+      // Check if this is a placeholder (all zeros)
+      isPlaceholder = /^0+$/.test(hexStr);
+      contentsBuffer = Buffer.from(hexStr, "hex");
     } else {
       const hexString = lookupContents.toString();
       if (hexString.startsWith("<") && hexString.endsWith(">")) {
+        isPlaceholder = /^0+$/.test(hexString.slice(1, -1));
         contentsBuffer = Buffer.from(hexString.slice(1, -1), "hex");
       } else {
         return null;
       }
     }
 
+    // If Contents is a placeholder, extract from the raw signature dictionary bytes.
+    if (isPlaceholder && rawSig?.contentsHex) {
+      contentsBuffer = Buffer.from(rawSig.contentsHex, "hex");
+    }
+
     const signature = BufferUtils.trimAsn1Padding(contentsBuffer);
     return { byteRange, signature, subFilter, type };
+  }
+
+  /**
+   * Extract a signature dictionary's ByteRange and Contents directly from the raw PDF bytes.
+   * @private
+   */
+  _extractRawSignatureFromObject(pdfBuffer, sigDictRef) {
+    if (!pdfBuffer || !sigDictRef || typeof sigDictRef.objectNumber !== "number") {
+      return null;
+    }
+
+    const pdfStr = pdfBuffer.toString("latin1");
+    const refPattern = new RegExp(
+      `(?:^|[\\r\\n])${sigDictRef.objectNumber}\\s+${sigDictRef.generationNumber}\\s+obj\\b`,
+      "g",
+    );
+    const refMatch = refPattern.exec(pdfStr);
+    if (!refMatch) return null;
+
+    const objStart = refMatch.index + refMatch[0].length;
+    const objEnd = pdfStr.indexOf("endobj", objStart);
+    if (objEnd === -1) return null;
+
+    const objText = pdfStr.slice(objStart, objEnd);
+    const byteRangeMatch = objText.match(
+      /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/,
+    );
+    const contentsMatch = objText.match(/\/Contents\s*<([0-9a-fA-F]+)>/s);
+
+    if (!byteRangeMatch && !contentsMatch) {
+      return null;
+    }
+
+    return {
+      byteRange: byteRangeMatch
+        ? [1, 2, 3, 4].map((index) => parseInt(byteRangeMatch[index], 10))
+        : null,
+      contentsHex: contentsMatch ? contentsMatch[1] : null,
+    };
   }
 
   /**

@@ -11,9 +11,11 @@ async function createTestPdf() {
 
 async function getSignatureFieldNames(pdfBuffer) {
     const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
-    const acroFormRef = pdfDoc.catalog.get(PDFName.of("AcroForm"));
-    const acroForm = pdfDoc.context.lookup(acroFormRef, PDFDict);
-    const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
+    const acroForm = pdfDoc.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
+    if (!acroForm) return [];
+    
+    const fields = acroForm.lookupMaybe(PDFName.of("Fields"), PDFArray);
+    if (!fields) return [];
 
     const names = [];
     for (let index = 0; index < fields.size(); index++) {

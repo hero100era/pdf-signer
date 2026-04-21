@@ -3,12 +3,9 @@ import { describe, it, expect, beforeAll } from "vitest";
 import * as pkijs from "pkijs";
 import { PDFDocument } from "pdf-lib";
 import crypto from "crypto";
-import { readFile } from "fs/promises";
-import { SignatureVerifier, PemProvider, CertificateUtils } from "../src/index.js";
-import { BufferUtils } from "../src/utils/BufferUtils.js";
-import { AdvancedCMSBuilder } from "../src/core/AdvancedCMSBuilder.js";
+import { SignatureVerifier, PemProvider } from "../src/index.js";
 import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
-import { SignatureHandler } from "../src/core/SignatureHandler.js";
+import { PdfProcessor } from "../src/core/PdfProcessor.js";
 
 if (crypto.webcrypto) {
   pkijs.setEngine("nodejs", new pkijs.CryptoEngine({
@@ -73,20 +70,36 @@ describe("SignatureVerifier", () => {
       expect(results[0].reason).toContain("No signature found");
     });
 
-    it("should accept custom extractor and signatureHandler via deps", async () => {
+    it("should accept custom extractor and pdfProcessor via deps", async () => {
       const customExtractor = new SignatureExtractor();
-      const customHandler = new SignatureHandler();
+      const customHandler = new PdfProcessor();
 
       const verifier = new SignatureVerifier({
         verifyChain: false,
         deps: {
           extractor: customExtractor,
-          signatureHandler: customHandler,
+          pdfProcessor: customHandler,
         },
       });
 
       expect(verifier.extractor).toBeInstanceOf(SignatureExtractor);
-      expect(verifier.signatureHandler).toBeInstanceOf(SignatureHandler);
+      expect(verifier.pdfProcessor).toBeInstanceOf(PdfProcessor);
+    });
+
+    it("should still accept injected deps via the second constructor argument", async () => {
+      const customExtractor = new SignatureExtractor();
+      const customHandler = new PdfProcessor();
+
+      const verifier = new SignatureVerifier(
+        { verifyChain: false },
+        {
+          extractor: customExtractor,
+          pdfProcessor: customHandler,
+        },
+      );
+
+      expect(verifier.extractor).toBe(customExtractor);
+      expect(verifier.pdfProcessor).toBe(customHandler);
     });
   });
 

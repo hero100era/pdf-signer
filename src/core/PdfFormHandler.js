@@ -16,8 +16,8 @@ import {
 } from "./constants.js";
 
 /**
- * Handles PDF form creation and signature field management
- * Manages AcroForm, signature dictionaries, and signature fields
+ * Handles PDF form creation and signature field management.
+ * Manages AcroForm, signature dictionaries, and signature fields.
  */
 export class PdfFormHandler {
     constructor(options = {}) {
@@ -31,19 +31,20 @@ export class PdfFormHandler {
      * Add Document Security Store (DSS) for LTV
      */
     addDSS(pdfDoc, ltvData) {
-if (!ltvData || typeof ltvData !== "object") {
-throw new ValidationError("ltvData must be an object with certs, ocsps, and crls arrays");
-}
+        if (!ltvData || typeof ltvData !== "object") {
+            throw new ValidationError(
+                "ltvData must be an object with certs, ocsps, and crls arrays",
+            );
+        }
 
         const { certs = [], ocsps = [], crls = [] } = ltvData;
         if (certs.length === 0 && ocsps.length === 0 && crls.length === 0)
             return;
 
-        const catalog = pdfDoc.catalog;
-        let dssDict = catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
+        let dssDict = pdfDoc.catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
         if (!dssDict) {
             dssDict = pdfDoc.context.obj({ Type: PDFName.of("DSS") });
-            catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
+            pdfDoc.catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
         }
 
         if (certs.length > 0) {
@@ -142,20 +143,26 @@ throw new ValidationError("ltvData must be an object with certs, ocsps, and crls
      * Get or create AcroForm in the PDF
      */
     getOrCreateAcroForm(pdfDoc) {
+        // Use high-level API to ensure everything is properly registered
+        const form = pdfDoc.getForm();
         const catalog = pdfDoc.catalog;
+        
+        // Ensure standard signature flags are set
         let acroForm = catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
         if (!acroForm) {
+            // This shouldn't happen after getForm(), but for safety:
             acroForm = pdfDoc.context.obj({});
-            catalog.set(
-                PDFName.of("AcroForm"),
-                pdfDoc.context.register(acroForm),
-            );
+            const acroFormRef = pdfDoc.context.register(acroForm);
+            catalog.set(PDFName.of("AcroForm"), acroFormRef);
         }
+        
+        acroForm.set(PDFName.of("SigFlags"), PDFNumber.of(3));
+        acroForm.set(PDFName.of("NeedAppearances"), PDFBool.False);
+        
         if (!acroForm.has(PDFName.of("Fields"))) {
             acroForm.set(PDFName.of("Fields"), pdfDoc.context.obj([]));
         }
-        acroForm.set(PDFName.of("SigFlags"), PDFNumber.of(3));
-        acroForm.set(PDFName.of("NeedAppearances"), PDFBool.False);
+        
         return acroForm;
     }
 
@@ -311,7 +318,8 @@ throw new ValidationError("ltvData must be an object with certs, ocsps, and crls
             }
         }
 
-        const acroForm = pdfDoc.catalog.lookup(PDFName.of("AcroForm"), PDFDict);
+        const catalog = pdfDoc.catalog;
+        const acroForm = catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
         const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
         fields.push(fieldRef);
 

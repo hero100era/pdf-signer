@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { PdfSigner, PemProvider } from "../src/index.js";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFArray } from "pdf-lib";
 
 async function createTestPdf() {
     const pdfDoc = await PDFDocument.create();
@@ -101,5 +101,42 @@ describe("Signature Extraction Robustness", () => {
 
         const result = await signer.verify(corrupted);
         expect(result.valid).toBe(false);
+    });
+
+    it("should not misalign repaired signatures when a non-signature field appears first", async () => {
+        const pdfDoc = await PDFDocument.create();
+        const page = pdfDoc.addPage([612, 792]);
+        page.drawText("PDF with an existing text field", { x: 50, y: 740, size: 14 });
+
+        const form = pdfDoc.getForm();
+        const textField = form.createTextField("UnrelatedField");
+        textField.addToPage(page, { x: 50, y: 680, width: 200, height: 24 });
+        textField.setText("hello");
+
+        const unsigned = Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
+        const signed = await signer.sign(unsigned, provider);
+        const result = await signer.verify(signed);
+
+        expect(result.valid).toBe(true);
+    });
+
+    it("should extract signatures correctly when signed fields are reordered", async () => {
+        const signed1 = await signer.sign(testPdfBuffer, provider, { fieldName: "SigA" });
+        const signed2 = await signer.sign(signed1, provider, { fieldName: "SigB" });
+
+        const pdfDoc = await PDFDocument.load(signed2, { ignoreEncryption: true });
+        const acroForm = pdfDoc.catalog.lookup(PDFName.of("AcroForm"));
+        const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
+        const reordered = pdfDoc.context.obj([fields.get(1), fields.get(0)]);
+        acroForm.set(PDFName.of("Fields"), reordered);
+
+        const reorderedPdf = Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
+        const extracted = await signer.extractor.extractAll(reorderedPdf);
+
+        expect(extracted).toHaveLength(2);
+        expect(extracted.map((sig) => sig.fieldName)).toEqual(["SigB", "SigA"]);
+        expect(extracted[0].byteRange[1]).toBeGreaterThan(extracted[1].byteRange[1]);
+        expect(extracted[0].signature[0]).toBe(0x30);
+        expect(extracted[1].signature[0]).toBe(0x30);
     });
 });
