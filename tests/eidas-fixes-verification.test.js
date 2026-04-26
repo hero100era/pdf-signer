@@ -6,12 +6,13 @@
  * in the audit have been properly addressed.
  */
 
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { PDFDocument, PDFName } from "pdf-lib";
 import { PdfSigner, PemProvider, EIDAS_LEVELS } from "../src/index.js";
 import { CertificateUtils } from "../src/utils/CertificateUtils.js";
 import { RFC3161Protocol } from "../src/utils/RFC3161Protocol.js";
 import { TimestampProvider } from "../src/utils/TimestampProvider.js";
+import { SignatureVerifier } from "../src/core/SignatureVerifier.js";
 import crypto from "crypto";
 
 async function createTestPdf() {
@@ -138,6 +139,46 @@ describe("eIDAS Compliance Fixes Verification", () => {
             expect(result.eidasCompliance).toBeDefined();
             expect(result.eidasCompliance.hasTimestamp).toBe(false);
         });
+
+        it("should require cryptographic timestamp token verification", async () => {
+            const verifier = new SignatureVerifier({ verifyChain: false });
+            const validateToken = vi
+                .spyOn(RFC3161Protocol, "validateToken")
+                .mockResolvedValue(true);
+
+            const hashAlgorithmSpy = vi
+                .spyOn(verifier, "_extractTSTInfoHashAlgorithm")
+                .mockReturnValue("sha256");
+
+            const token = Buffer.from("3000", "hex");
+            const result = await verifier._validateTimestamps(
+                { fieldName: "Sig1", subFilter: "/ETSI.CAdES.detached" },
+                {
+                    signature: { valueBlock: { valueHex: Buffer.from("signed-value") } },
+                },
+                [
+                    {
+                        type: "1.2.840.113549.1.9.16.2.14",
+                        values: [{ toBER: () => token }],
+                    },
+                ],
+                Buffer.from("ignored"),
+            );
+
+            expect(result.timestampValid).toBe(true);
+            expect(validateToken).toHaveBeenCalledWith(
+                token,
+                expect.any(Buffer),
+                undefined,
+                {
+                    verifySignature: true,
+                    signedContent: expect.any(Buffer),
+                },
+            );
+
+            validateToken.mockRestore();
+            hashAlgorithmSpy.mockRestore();
+        });
     });
 
     describe("Fix 4: Revocation Checking Enhancement", () => {
@@ -156,6 +197,54 @@ describe("eIDAS Compliance Fixes Verification", () => {
             });
 
             expect(signed).toBeDefined();
+        });
+
+        it("should not report LT when DSS exists without signature-specific VRI evidence", async () => {
+            const verifier = new SignatureVerifier({
+                verifyChain: false,
+            });
+            const pdfDoc = await PDFDocument.create();
+            pdfDoc.addPage([300, 300]);
+            const dssDict = pdfDoc.context.obj({});
+            pdfDoc.catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
+            const timestampSpy = vi
+                .spyOn(verifier, "_validateTimestamps")
+                .mockResolvedValue({
+                    timestampValid: false,
+                    timestampError: null,
+                    hasTimestamp: false,
+                    isDocTimeStamp: false,
+                });
+            const qscdSpy = vi
+                .spyOn(verifier, "_detectQSCDFromCerts")
+                .mockReturnValue(false);
+
+            const result = await verifier._checkEidasCompliance(
+                { signature: Buffer.from("sig"), subFilter: "/ETSI.CAdES.detached" },
+                {
+                    signerInfos: [
+                        {
+                            signedAttrs: {
+                                attributes: [
+                                    { type: "1.2.840.113549.1.9.3" },
+                                    { type: "1.2.840.113549.1.9.4" },
+                                    { type: "1.2.840.113549.1.9.16.2.47" },
+                                ],
+                            },
+                            unsignedAttrs: { attributes: [] },
+                        },
+                    ],
+                },
+                Buffer.from("bytes"),
+                pdfDoc,
+            );
+
+            expect(result.hasDss).toBe(true);
+            expect(result.hasLTV).toBe(false);
+            expect(result.eidasLevel).toBe("B-Baseline");
+
+            timestampSpy.mockRestore();
+            qscdSpy.mockRestore();
         });
     });
 

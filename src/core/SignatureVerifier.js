@@ -1,7 +1,7 @@
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import crypto from "crypto";
-import { PDFName } from "pdf-lib";
+import { PDFName, PDFDict, PDFArray } from "pdf-lib";
 import { SignatureExtractor } from "./SignatureExtractor.js";
 import { PdfProcessor } from "./PdfProcessor.js";
 import { SignatureContext } from "./SignatureContext.js";
@@ -60,7 +60,7 @@ export class SignatureVerifier {
    */
   async verifyAll(pdfBuffer) {
     try {
-      const sigInfos = await this.extractor.extractAll(pdfBuffer);
+      const sigInfos = this._sortByRevision(await this.extractor.extractAll(pdfBuffer));
       if (sigInfos.length === 0)
         return [{ valid: false, reason: "No signature found" }];
 
@@ -168,9 +168,12 @@ export class SignatureVerifier {
       await this._validateTimestamps(sigInfo, signerInfo, unsignedAttrs, bytesToVerify);
 
     let hasLTV = false;
+    let hasDss = false;
     try {
       if (pdfDoc) {
-        hasLTV = !!pdfDoc.catalog.get(PDFName.of("DSS"));
+        const ltvEvidence = this._detectLtvEvidence(pdfDoc, sigInfo, isDocTimeStamp);
+        hasDss = ltvEvidence.hasDss;
+        hasLTV = ltvEvidence.hasLtvEvidence;
       }
     } catch (e) {
       this.logger.warn(`Failed to detect DSS for LTV: ${e.message}`);
@@ -194,14 +197,15 @@ export class SignatureVerifier {
       timestampValid,
       timestampError,
       hasLTV,
+      hasDss,
       eidasLevel: "B-Baseline",
       isQSCD: this._detectQSCDFromCerts(signedData),
     };
 
     // Determine detected eIDAS level
-    if (hasLTV && isDocTimeStamp) {
+    if (hasLTV && isDocTimeStamp && timestampValid) {
       eidasCompliance.eidasLevel = "LTA";
-    } else if (hasLTV) {
+    } else if (hasLTV && timestampValid) {
       eidasCompliance.eidasLevel = "LT";
     } else if (hasTimestamp && timestampValid) {
       eidasCompliance.eidasLevel = "T";
@@ -241,7 +245,10 @@ export class SignatureVerifier {
         const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
         const sigHash = crypto.createHash(hashAlg).update(sigValue).digest();
 
-        await RFC3161Protocol.validateToken(tspToken, sigHash);
+        await RFC3161Protocol.validateToken(tspToken, sigHash, undefined, {
+          verifySignature: true,
+          signedContent: sigValue,
+        });
         timestampValid = true;
       } catch (e) {
         timestampError = `Timestamp validation failed for ${sigInfo.fieldName}: ${e.message}`;
@@ -253,7 +260,10 @@ export class SignatureVerifier {
         const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
         const sigHash = crypto.createHash(hashAlg).update(bytesToVerify).digest();
 
-        await RFC3161Protocol.validateToken(tspToken, sigHash);
+        await RFC3161Protocol.validateToken(tspToken, sigHash, undefined, {
+          verifySignature: true,
+          signedContent: bytesToVerify,
+        });
         timestampValid = true;
       } catch (e) {
         timestampError = `DocTimeStamp validation failed for ${sigInfo.fieldName}: ${e.message}`;
@@ -314,5 +324,85 @@ export class SignatureVerifier {
       this.logger.trace(`[SignatureVerifier] Failed to detect QSCD from certs: ${e.message}`);
       return false;
     }
+  }
+
+  /**
+   * Detect whether DSS contains meaningful validation evidence for this signature.
+   * @private
+   */
+  _detectLtvEvidence(pdfDoc, sigInfo, isDocTimeStamp) {
+    const dssDict = pdfDoc.catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
+    if (!dssDict) {
+      return { hasDss: false, hasLtvEvidence: false };
+    }
+
+    const vriDict = dssDict.lookupMaybe(PDFName.of("VRI"), PDFDict);
+    if (!(vriDict instanceof PDFDict)) {
+      return { hasDss: true, hasLtvEvidence: false };
+    }
+
+    if (isDocTimeStamp) {
+      return {
+        hasDss: true,
+        hasLtvEvidence: this._hasAnyValidationRelatedInfo(vriDict),
+      };
+    }
+
+    const signatureHash = crypto
+      .createHash("sha1")
+      .update(sigInfo.signature)
+      .digest("hex")
+      .toUpperCase();
+    const vriEntry = vriDict.lookupMaybe(PDFName.of(signatureHash), PDFDict);
+
+    return {
+      hasDss: true,
+      hasLtvEvidence: this._vriEntryHasValidationMaterial(vriEntry),
+    };
+  }
+
+  /**
+   * @private
+   */
+  _hasAnyValidationRelatedInfo(vriDict) {
+    for (const [, value] of vriDict.entries()) {
+      if (this._vriEntryHasValidationMaterial(value)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * @private
+   */
+  _vriEntryHasValidationMaterial(vriEntry) {
+    if (!(vriEntry instanceof PDFDict)) {
+      return false;
+    }
+
+    return ["Cert", "OCSP", "CRL"].some((key) => {
+      const entry = vriEntry.lookupMaybe(PDFName.of(key), PDFArray);
+      return entry instanceof PDFArray && entry.size() > 0;
+    });
+  }
+
+  /**
+   * @private
+   */
+  _sortByRevision(signatures) {
+    return [...signatures].sort((left, right) => {
+      const leftOffset = left?.byteRange?.[1] ?? -1;
+      const rightOffset = right?.byteRange?.[1] ?? -1;
+
+      if (leftOffset !== rightOffset) {
+        return leftOffset - rightOffset;
+      }
+
+      const leftTail = left?.byteRange?.[2] ?? -1;
+      const rightTail = right?.byteRange?.[2] ?? -1;
+      return leftTail - rightTail;
+    });
   }
 }

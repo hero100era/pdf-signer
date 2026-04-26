@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { PdfSigner, PemProvider } from "../src/index.js";
 import { PDFDocument, PDFName, PDFArray } from "pdf-lib";
+import { SignatureVerifier } from "../src/core/SignatureVerifier.js";
 
 async function createTestPdf() {
     const pdfDoc = await PDFDocument.create();
@@ -134,9 +135,34 @@ describe("Signature Extraction Robustness", () => {
         const extracted = await signer.extractor.extractAll(reorderedPdf);
 
         expect(extracted).toHaveLength(2);
-        expect(extracted.map((sig) => sig.fieldName)).toEqual(["SigB", "SigA"]);
-        expect(extracted[0].byteRange[1]).toBeGreaterThan(extracted[1].byteRange[1]);
+        expect(extracted.map((sig) => sig.fieldName)).toEqual(["SigA", "SigB"]);
+        expect(extracted[0].byteRange[1]).toBeLessThan(extracted[1].byteRange[1]);
         expect(extracted[0].signature[0]).toBe(0x30);
         expect(extracted[1].signature[0]).toBe(0x30);
+
+        const latest = await signer.extractor.extractLatest(reorderedPdf);
+        expect(latest.fieldName).toBe("SigB");
+    });
+
+    it("should verify the latest signature even when extraction input is unsorted", async () => {
+        const verifier = new SignatureVerifier({
+            verifyChain: false,
+            deps: {
+                extractor: {
+                    extractAll: async () => [
+                        { fieldName: "SigB", byteRange: [0, 200, 300, 400] },
+                        { fieldName: "SigA", byteRange: [0, 100, 150, 200] },
+                    ],
+                },
+            },
+        });
+
+        verifier._verifySignature = async (sigInfo) => ({
+            valid: true,
+            fieldName: sigInfo.fieldName,
+        });
+
+        const latest = await verifier.verify(testPdfBuffer);
+        expect(latest.fieldName).toBe("SigB");
     });
 });

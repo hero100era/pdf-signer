@@ -30,12 +30,12 @@ export class SignatureExtractor {
       const results = await this._extractFromStructure(pdfDoc, pdfBuffer);
       if (results.length > 0) {
         this.logger.info(`[SignatureExtractor] Found ${results.length} signatures`);
-        return results;
+        return this._sortByRevision(results);
       }
       
       // Fall back to regex-based extraction
       this.logger.trace("[SignatureExtractor] Trying regex fallback");
-      return this._extractFromFallback(pdfBuffer);
+      return this._sortByRevision(this._extractFromFallback(pdfBuffer));
     } catch (error) {
       this.logger.warn(`[SignatureExtractor] Extraction failed: ${error.message}`);
       return [];
@@ -234,5 +234,25 @@ export class SignatureExtractor {
     }
 
     return results;
+  }
+
+  /**
+   * Sort signatures by PDF revision order.
+   * Later revisions have larger ByteRange offsets.
+   * @private
+   */
+  _sortByRevision(signatures) {
+    return [...signatures].sort((left, right) => {
+      const leftOffset = left?.byteRange?.[1] ?? -1;
+      const rightOffset = right?.byteRange?.[1] ?? -1;
+
+      if (leftOffset !== rightOffset) {
+        return leftOffset - rightOffset;
+      }
+
+      const leftTail = left?.byteRange?.[2] ?? -1;
+      const rightTail = right?.byteRange?.[2] ?? -1;
+      return leftTail - rightTail;
+    });
   }
 }

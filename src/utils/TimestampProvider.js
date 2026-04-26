@@ -61,6 +61,7 @@ export class TimestampProvider {
             await RFC3161Protocol.validateToken(token, hash, nonce, {
                 verifySignature,
                 trustedCerts: options.trustedCerts || [],
+                signedContent: data,
             });
 
             this.logger.trace(`[TSA] Token extracted and validated: ${token.length} bytes`);

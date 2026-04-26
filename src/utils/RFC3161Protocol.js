@@ -123,6 +123,7 @@ export class RFC3161Protocol {
      * @param {Object} [options] - Validation options
      * @param {boolean} [options.verifySignature=false] - Verify TSA signature
      * @param {pkijs.Certificate[]} [options.trustedCerts=[]] - Trusted TSA certificates
+     * @param {Buffer} [options.signedContent] - Original content that was timestamped
      * @param {string} [options.expectedPolicy] - Expected TSA policy OID
      * @param {number} [options.maxAccuracySeconds] - Maximum allowed accuracy in seconds
      */
@@ -146,16 +147,13 @@ export class RFC3161Protocol {
             // 0. Cryptographic Signature Verification (Opt-in for eIDAS compliance)
             if (options.verifySignature) {
                 try {
-                    // TSA responses are self-contained - they include TSA certificates
-                    // We need to verify against the encapsulated TSTInfo content
-                    const tstInfoBuffer = encap.eContent?.valueBlock.valueHex;
-                    if (!tstInfoBuffer) {
-                        throw new Error("Missing TSTInfo content for verification");
+                    if (!options.signedContent) {
+                        throw new Error("Missing original timestamped content for verification");
                     }
 
                     const verificationResult = await signedData.verify({
                         signer: 0,
-                        data: tstInfoBuffer,
+                        data: BufferUtils.toArrayBuffer(options.signedContent),
                         trustedCerts: options.trustedCerts || [],
                         checkChain: !!(options.trustedCerts && options.trustedCerts.length > 0)
                     });
