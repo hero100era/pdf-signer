@@ -4,9 +4,7 @@
     "type": "module",
     "main": "./src/index.js",
     "exports": {
-        ".": "./src/index.js",
-        "./providers": "./src/providers/index.js",
-        "./utils": "./src/utils/index.js"
+        ".": "./src/index.js"
     },
     "scripts": {
         "test": "vitest run",

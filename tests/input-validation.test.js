@@ -6,11 +6,10 @@ import { PDFDocument } from "pdf-lib";
 import {
   PdfSigner,
   PemProvider,
-  SignatureExtractor,
-  CertificateUtils,
 } from "../src/index.js";
 import { AdvancedCMSBuilder } from "../src/core/AdvancedCMSBuilder.js";
 import { PdfFormHandler } from "../src/core/PdfFormHandler.js";
+import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
 import { ValidationError } from "../src/utils/Errors.js";
 
 if (crypto.webcrypto) {

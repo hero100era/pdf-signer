@@ -1,0 +1,36 @@
+import {
+  createProviderConfig,
+} from "../core/ProviderConfigSchema.js";
+
+const KMS_DRIVERS = {
+  "aws-kms": () => import("../providers/drivers/AWSDriver.js").then(({ awsDriver }) => awsDriver),
+  "cloud-kms": () => import("../providers/drivers/CloudKMSDriver.js").then(({ cloudKMSDriver }) => cloudKMSDriver),
+  "azure-kv": () => import("../providers/drivers/AzureKeyVaultDriver.js").then(({ azureKeyVaultDriver }) => azureKeyVaultDriver),
+};
+
+const PROVIDERS = {
+  pem: () => import("../providers/PemProvider.js").then(({ PemProvider }) => PemProvider),
+  p12: () => import("../providers/P12Provider.js").then(({ P12Provider }) => P12Provider),
+  softhsm: () => import("../providers/SoftHSMProvider.js").then(({ SoftHSMProvider }) => SoftHSMProvider),
+  "aws-kms": () => import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider),
+  "cloud-kms": () => import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider),
+  "azure-kv": () => import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider),
+};
+
+/**
+ * Lazily create a provider instance from a provider type.
+ * @param {'pem'|'p12'|'softhsm'|'aws-kms'|'cloud-kms'|'azure-kv'} type
+ * @param {object} config
+ */
+export async function createProvider(type, config = {}) {
+  const Provider = await PROVIDERS[type]?.();
+  if (!Provider) {
+    throw new Error(
+      `Unknown provider: "${type}". Valid options: ${Object.keys(PROVIDERS).join(", ")}`,
+    );
+  }
+
+  const normalizedConfig = createProviderConfig(type, config);
+  const driver = KMS_DRIVERS[type] ? await KMS_DRIVERS[type]() : null;
+  return new Provider(driver ? { ...normalizedConfig, driver } : normalizedConfig);
+}

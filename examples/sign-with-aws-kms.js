@@ -1,10 +1,11 @@
 // examples/sign-with-aws-kms.js
-import { PdfSigner, AWSKMSProvider } from "pdf-signer";
+import { PdfSigner, KMSProvider, awsDriver } from "pdf-signer";
 import { readFile, writeFile } from "fs/promises";
 
 async function signWithAWSKMS() {
     const certPem = await readFile("./certs/signing-cert.pem", "utf8");
-    const provider = new AWSKMSProvider({
+    const provider = new KMSProvider({
+        driver: awsDriver,
         region: "us-east-1",
         keyId: "arn:aws:kms:us-east-1:123456789:key/your-key-id",
         certificatePem: certPem,

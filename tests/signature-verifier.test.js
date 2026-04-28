@@ -3,9 +3,10 @@ import { describe, it, expect, beforeAll } from "vitest";
 import * as pkijs from "pkijs";
 import { PDFDocument } from "pdf-lib";
 import crypto from "crypto";
-import { SignatureVerifier, PemProvider } from "../src/index.js";
+import { PdfSigner, PemProvider } from "../src/index.js";
 import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
 import { PdfProcessor } from "../src/core/PdfProcessor.js";
+import { SignatureVerifier } from "../src/core/SignatureVerifier.js";
 
 if (crypto.webcrypto) {
   pkijs.setEngine("nodejs", new pkijs.CryptoEngine({
@@ -21,7 +22,6 @@ async function createTestPdf() {
 }
 
 async function signPdf(pdfBuffer, provider, algorithm = "SHA256withRSA") {
-  const { PdfSigner } = await import("../src/index.js");
   const signer = new PdfSigner({ algorithm, verifyChain: false });
   return signer.sign(pdfBuffer, provider, { invisible: true });
 }

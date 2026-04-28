@@ -24,6 +24,20 @@ A powerful and flexible Node.js library for digitally signing and verifying PDF 
 npm install pdf-signer
 ```
 
+## Public API
+
+The package intentionally exposes a small top-level API:
+
+- `PdfSigner`
+- `createProvider()`
+- `PemProvider`
+- `P12Provider`
+- `SoftHSMProvider`
+- `KMSProvider`
+- `awsDriver`, `cloudKMSDriver`, `azureKeyVaultDriver`
+- `TimestampProvider`
+- `EIDAS_LEVELS`, `PADES_SUBFILTERS`, `getPAdESSubFilter`
+
 ## Quick Start
 
 ### Sign with a PEM Certificate (Recommended)
@@ -166,6 +180,22 @@ await provider.initialize();
 
 ## API Reference
 
+### `createProvider(type, config)`
+
+Creates a provider instance from a provider type string.
+
+- Supported types: `"pem"`, `"p12"`, `"softhsm"`, `"aws-kms"`, `"cloud-kms"`, `"azure-kv"`
+- Returns: an uninitialized provider instance
+
+```javascript
+const provider = await createProvider("pem", {
+    certPath: "./certs/certificate.pem",
+    keyPath: "./certs/private-key.pem",
+});
+
+await provider.initialize();
+```
+
 ### Signature Providers
 
 #### `PemProvider(config)` (Recommended)
@@ -272,6 +302,29 @@ Digitally signs the provided PDF buffer.
 Verifies the digital signatures in the PDF.
 
 - **Returns**: An object containing `valid` (boolean), `signerInfo`, and more.
+
+### `signer.verifyAll(pdfBuffer)`
+
+Verifies all signatures found in the PDF.
+
+### `signer.addDocumentTimestamp(pdfBuffer)`
+
+Adds a document timestamp revision. This is mainly useful for PAdES-LTA flows.
+
+### `TimestampProvider(config)`
+
+Creates an RFC 3161 timestamp client.
+
+- **`config`**:
+  - `url` (string): TSA endpoint URL.
+  - `username` (string): Optional TSA username.
+  - `password` (string): Optional TSA password.
+
+### eIDAS Helpers
+
+- `EIDAS_LEVELS`: named constants for eIDAS modes
+- `PADES_SUBFILTERS`: known PDF subfilter values
+- `getPAdESSubFilter(level)`: resolves the expected subfilter for an eIDAS level
 
 
 ## EU Regulation 910/2014 (eIDAS) Compliance

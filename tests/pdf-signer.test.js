@@ -3,8 +3,11 @@ import { describe, it, expect, beforeAll, vi, beforeEach } from "vitest";
 import * as pkijs from "pkijs";
 import { PDFDocument } from "pdf-lib";
 import { readFile } from "fs/promises";
-import { PdfSigner, PemProvider, CertificateUtils, EIDAS_LEVELS, PdfProcessor, SignatureExtractor } from "../src/index.js";
+import { PdfSigner, PemProvider, EIDAS_LEVELS } from "../src/index.js";
+import { CertificateUtils } from "../src/utils/CertificateUtils.js";
 import { OCSPChecker } from "../src/utils/OCSPChecker.js";
+import { PdfProcessor } from "../src/core/PdfProcessor.js";
+import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
 import crypto from "crypto";
 
 if (crypto.webcrypto) {

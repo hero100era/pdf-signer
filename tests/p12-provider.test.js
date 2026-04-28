@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import * as pkijs from "pkijs";
 import crypto from "crypto";
-import { P12Provider, CertificateUtils } from "../src/index.js";
+import { P12Provider } from "../src/index.js";
 
 if (crypto.webcrypto) {
   pkijs.setEngine("nodejs", new pkijs.CryptoEngine({
