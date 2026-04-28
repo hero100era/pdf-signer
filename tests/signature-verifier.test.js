@@ -5,7 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import crypto from "crypto";
 import { PdfSigner, PemProvider } from "../src/index.js";
 import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
-import { PdfProcessor } from "../src/core/PdfProcessor.js";
+import { ByteRangeManager } from "../src/core/ByteRangeManager.js";
 import { SignatureVerifier } from "../src/core/SignatureVerifier.js";
 
 if (crypto.webcrypto) {
@@ -70,36 +70,36 @@ describe("SignatureVerifier", () => {
       expect(results[0].reason).toContain("No signature found");
     });
 
-    it("should accept custom extractor and pdfProcessor via deps", async () => {
+    it("should accept custom extractor and byteRange via deps", async () => {
       const customExtractor = new SignatureExtractor();
-      const customHandler = new PdfProcessor();
+      const customByteRange = new ByteRangeManager();
 
       const verifier = new SignatureVerifier({
         verifyChain: false,
         deps: {
           extractor: customExtractor,
-          pdfProcessor: customHandler,
+          byteRange: customByteRange,
         },
       });
 
       expect(verifier.extractor).toBeInstanceOf(SignatureExtractor);
-      expect(verifier.pdfProcessor).toBeInstanceOf(PdfProcessor);
+      expect(verifier.byteRange).toBeInstanceOf(ByteRangeManager);
     });
 
     it("should accept injected deps via options.deps", async () => {
       const customExtractor = new SignatureExtractor();
-      const customHandler = new PdfProcessor();
+      const customByteRange = new ByteRangeManager();
 
       const verifier = new SignatureVerifier({
         verifyChain: false,
         deps: {
           extractor: customExtractor,
-          pdfProcessor: customHandler,
+          byteRange: customByteRange,
         },
       });
 
       expect(verifier.extractor).toBe(customExtractor);
-      expect(verifier.pdfProcessor).toBe(customHandler);
+      expect(verifier.byteRange).toBe(customByteRange);
     });
   });
 

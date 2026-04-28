@@ -3,8 +3,8 @@ import * as asn1js from "asn1js";
 import crypto from "crypto";
 import { PDFName, PDFDict, PDFArray } from "pdf-lib";
 import { SignatureExtractor } from "./SignatureExtractor.js";
-import { PdfProcessor } from "./PdfProcessor.js";
 import { SignatureContext } from "./SignatureContext.js";
+import { ByteRangeManager } from "./ByteRangeManager.js";
 import { RFC3161Protocol } from "../utils/RFC3161Protocol.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
@@ -22,16 +22,14 @@ export class SignatureVerifier {
    * @param {import("../utils/Logger.js").Logger} [options.logger] - Custom logger
    * @param {Object} [options.deps] - Dependency injection for testing
    * @param {SignatureExtractor} [options.deps.extractor] - Custom signature extractor
-   * @param {PdfProcessor} [options.deps.pdfProcessor] - Custom PDF processor
+   * @param {ByteRangeManager} [options.deps.byteRange] - Custom ByteRange manager
    */
   constructor(options = {}) {
     this.verifyChain = options.verifyChain ?? true;
     this.logger = options.logger || defaultLogger;
     this.extractor =
       options.deps?.extractor || new SignatureExtractor({ logger: this.logger });
-    this.pdfProcessor =
-      options.deps?.pdfProcessor ||
-      new PdfProcessor({ logger: this.logger });
+    this.byteRange = options.deps?.byteRange || new ByteRangeManager();
   }
 
   /**
@@ -56,7 +54,7 @@ export class SignatureVerifier {
    */
   async verifyAll(pdfBuffer) {
     try {
-      const sigInfos = this._sortByRevision(await this.extractor.extractAll(pdfBuffer));
+      const sigInfos = SignatureExtractor.sortByRevision(await this.extractor.extractAll(pdfBuffer));
       if (sigInfos.length === 0)
         return [{ valid: false, reason: "No signature found" }];
 
@@ -92,7 +90,7 @@ export class SignatureVerifier {
    * @private
    */
   async _verifySignature(sigInfo, pdfBuffer, pdfDoc) {
-    const bytesToVerify = this.pdfProcessor.extractBytesToSign(
+    const bytesToVerify = this.byteRange.extractBytesToSign(
       pdfBuffer,
       sigInfo.byteRange,
     );
@@ -385,24 +383,6 @@ export class SignatureVerifier {
     return ["Cert", "OCSP", "CRL"].some((key) => {
       const entry = vriEntry.lookupMaybe(PDFName.of(key), PDFArray);
       return entry instanceof PDFArray && entry.size() > 0;
-    });
-  }
-
-  /**
-   * @private
-   */
-  _sortByRevision(signatures) {
-    return [...signatures].sort((left, right) => {
-      const leftOffset = left?.byteRange?.[1] ?? -1;
-      const rightOffset = right?.byteRange?.[1] ?? -1;
-
-      if (leftOffset !== rightOffset) {
-        return leftOffset - rightOffset;
-      }
-
-      const leftTail = left?.byteRange?.[2] ?? -1;
-      const rightTail = right?.byteRange?.[2] ?? -1;
-      return leftTail - rightTail;
     });
   }
 }

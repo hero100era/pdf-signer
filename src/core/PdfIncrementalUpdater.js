@@ -132,18 +132,19 @@ export class PdfIncrementalUpdater {
 
         // Construct trailer manually to ensure all required fields are present and properly formatted
         // Prev points to the previous XRef table for backward chaining.
-        // All fields separated by single spaces, dictionary wrapped in standard delimiters.
+        // We use the pdfDoc.context.trailer to get ID and Info if they exist.
         let trailerString = `<< /Size ${maxObjNum + 1} /Root ${rootStr} /Prev ${prevXrefOffset}`;
         
-        // Try to preserve ID if it exists in original trailer for consistency
-        const originalTrailerInfo = this._extractTrailer(originalBuffer);
-        if (originalTrailerInfo && originalTrailerInfo.rawID) {
-            trailerString += ` /ID ${originalTrailerInfo.rawID}`;
-        }
-        
-        // Include Info if it exists to maintain metadata tree
-        if (originalTrailerInfo && originalTrailerInfo.rawInfo) {
-            trailerString += ` /Info ${originalTrailerInfo.rawInfo}`;
+        const originalTrailer = pdfDoc.context.trailer;
+        if (originalTrailer) {
+            const id = originalTrailer.get(PDFName.of("ID"));
+            if (id) {
+                trailerString += ` /ID ${id.toString()}`;
+            }
+            const info = originalTrailer.get(PDFName.of("Info"));
+            if (info) {
+                trailerString += ` /Info ${info.toString()}`;
+            }
         }
         
         trailerString += " >>";
@@ -187,33 +188,5 @@ export class PdfIncrementalUpdater {
         
         const offsetLine = buffer.slice(beforeEOF + 9, lastEOF).toString().trim();
         return parseInt(offsetLine, 10);
-    }
-
-    /**
-     * Extract trailer info from the last part of a PDF buffer.
-     * @private
-     */
-    _extractTrailer(buffer) {
-        const trailerIndex = buffer.lastIndexOf("trailer");
-        if (trailerIndex === -1) return null;
-        
-        const startxrefIndex = buffer.indexOf("startxref", trailerIndex);
-        if (startxrefIndex === -1) return null;
-        
-        const trailerPart = buffer.slice(trailerIndex + 7, startxrefIndex).toString("latin1");
-        
-        // Try to extract ID raw string (as it appears in PDF: /ID [ <...> <...> ])
-        const idMatch = trailerPart.match(/\/ID\s*(\[\s*<[0-9a-fA-F]+>\s*<[0-9a-fA-F]+>\s*\])/);
-        const result = {};
-        if (idMatch) {
-            result.rawID = idMatch[1];
-        }
-
-        const infoMatch = trailerPart.match(/\/Info\s+(\d+\s+\d+\s+R)/);
-        if (infoMatch) {
-            result.rawInfo = infoMatch[1];
-        }
-        
-        return result;
     }
 }

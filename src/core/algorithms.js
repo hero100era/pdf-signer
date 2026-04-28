@@ -102,6 +102,13 @@ export function getNodeHashName(algorithm) {
     return getHashAlgorithm(algorithm).replace("-", "").toLowerCase();
 }
 
+/**
+ * Normalize a hash algorithm name (e.g. "SHA-256") to Node.js crypto name ("sha256").
+ */
+export function normalizeHashName(hashAlgorithm) {
+    return hashAlgorithm.toLowerCase().replace("-", "");
+}
+
 export function getSignatureScheme(algorithm) {
     assertSupportedSignatureAlgorithm(algorithm);
     return ALGORITHMS[algorithm].scheme;

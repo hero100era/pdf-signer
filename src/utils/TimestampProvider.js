@@ -4,6 +4,7 @@ import { defaultLogger } from "./Logger.js";
 import { CryptoError } from "./Errors.js";
 import { RFC3161Protocol } from "./RFC3161Protocol.js";
 import { HttpTimestampClient } from "./HttpTimestampClient.js";
+import { normalizeHashName } from "../core/algorithms.js";
 
 /**
  * RFC 3161 Timestamp Authority client
@@ -30,8 +31,7 @@ export class TimestampProvider {
      */
     async getTimestamp(data, algorithm = "SHA-256", options = {}) {
         try {
-            const hashAlg = algorithm.toLowerCase().replace("-", "");
-            const hash = crypto.createHash(hashAlg).update(data).digest();
+            const hash = crypto.createHash(normalizeHashName(algorithm)).update(data).digest();
             // Generate cryptographic nonce for replay protection (eIDAS requirement)
             const nonce = crypto.randomBytes(16);
             const { der: tsaRequest } = RFC3161Protocol.buildRequest(hash, nonce, algorithm);

@@ -38,13 +38,25 @@ export class SignatureContext {
   }
 
   /**
-   * Update the internal buffer and doc if needed
+   * Inject a pre-loaded PDFDocument to avoid a redundant load.
+   * Sets originalLargestObjNum from the injected doc.
    */
-  async updatePdfBuffer(newBuffer) {
+  injectPdfDoc(pdfDoc) {
+    this.pdfDoc = pdfDoc;
+    this.originalLargestObjNum = pdfDoc.context.largestObjectNumber;
+  }
+
+  /**
+   * Update the internal buffer.
+   * By default, we keep the pdfDoc instance to avoid redundant reloads.
+   * Manual byte insertions in placeholders (ByteRange/Contents) don't invalidate
+   * the structural integrity of the pdfDoc instance.
+   */
+  async updatePdfBuffer(newBuffer, forceReload = false) {
     this.pdfBuffer = newBuffer;
-    // The buffer has been mutated (signature inserted), so the cached pdfDoc
-    // is stale. Force a fresh load on next access.
-    this.pdfDoc = null;
+    if (forceReload) {
+      this.pdfDoc = null;
+    }
   }
 
   setCertChain(certChainPems, leafCert) {

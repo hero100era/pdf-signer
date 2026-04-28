@@ -14,6 +14,7 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import {
     assertSupportedSignatureAlgorithm,
     getHashAlgorithm,
+    getSignatureScheme,
 } from "../core/algorithms.js";
 import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
@@ -64,21 +65,7 @@ export class PemProvider extends BaseProvider {
             const certsInChain = chainPems.map((pem) =>
                 CertificateUtils.fromPem(pem),
             );
-            const verifyChain = this.config.verifyChain !== false;
-            const chainResult = await CertificateUtils.validateChain(
-                certsInChain,
-                {
-                    verifySignatures: verifyChain,
-                    trustedRoots: CertificateUtils.parsePemChain(
-                        this.config.trustedRoots || "",
-                    ),
-                },
-            );
-            if (!chainResult.valid) {
-                throw new ValidationError(
-                    `Certificate chain validation failed: ${chainResult.reason}`,
-                );
-            }
+            await this._validateCertificateChain(certsInChain);
 
             this.setCertificates(certPem, chainPems);
 
@@ -98,10 +85,22 @@ export class PemProvider extends BaseProvider {
 
         try {
             const hashAlgorithm = getHashAlgorithm(algorithm);
+            const scheme = getSignatureScheme(algorithm);
+
             const sign = crypto.createSign(hashAlgorithm);
             sign.update(dataToSign);
-            const signature = sign.sign(this.privateKey);
-            return signature;
+
+            let signOptions = this.privateKey;
+            if (scheme === "pss") {
+                const PSS_SALT_LENGTHS = { "SHA-256": 32, "SHA-384": 48, "SHA-512": 64 };
+                signOptions = {
+                    key: this.privateKey,
+                    padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+                    saltLength: PSS_SALT_LENGTHS[hashAlgorithm] || 32,
+                };
+            }
+
+            return sign.sign(signOptions);
         } catch (error) {
             throw new CryptoError(
                 `PEM signing failed: ${error.message}`,

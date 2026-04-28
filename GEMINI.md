@@ -15,9 +15,24 @@
 
 ## Architecture
 - **`src/core/`**: Core signing logic.
-    - `PdfSigner.js`: Main entry point for signing and verification orchestration.
-    - `SignatureHandler.js`: Manages PDF-specific mechanics (ByteRange, incremental updates, placeholders).
+    - `PdfSigner.js`: Main facade for signing and verification orchestration.
+    - `SigningPipeline.js`: Full signing flow orchestrator (init → sign → finalize).
+    - `SigningConfig.js`: Resolves and normalizes all signing options.
+    - `SignatureContext.js`: Mutable state holder for a single signing operation.
+    - `PdfProcessor.js`: High-level coordinator for PDF structural changes during signing.
+    - `PdfFormHandler.js`: AcroForm, signature fields, and DSS management.
+    - `PdfIncrementalUpdater.js`: PDF incremental update (xref, trailer) for multi-signature.
+    - `ByteRangeManager.js`: ByteRange placeholder discovery and signature insertion.
+    - `SignatureAppearanceBuilder.js`: Visual signature appearance generation.
     - `AdvancedCMSBuilder.js`: Constructs the PKCS#7/CMS signature structures.
+    - `LtvManager.js`: Long-Term Validation data (OCSP/CRL) and DSS management.
+    - `SignatureExtractor.js`: Extracts signatures from PDFs for verification.
+    - `SignatureVerifier.js`: Verifies digital signatures in PDF documents.
+    - `eidas.js`: PAdES/eIDAS compliance helpers (levels, subfilters, signing-certificate-v2).
+    - `algorithms.js`: Unified algorithm registry (RSA/ECDSA, hash OIDs, provider mappings).
+    - `oids.js`: Centralized OID constants (CMS, X.509, QC, OCSP, eIDAS).
+    - `constants.js`: Magic numbers (placeholder sizes, limits).
+    - `ProviderConfigSchema.js`: Config normalization and validation for providers.
 - **`src/providers/`**: Pluggable signature providers implementing `BaseProvider`.
 - **`src/utils/`**: Shared utilities for certificates, OCSP checking, timestamping, and PKI.js setup.
 
@@ -59,7 +74,7 @@ bun test tests/multisig.test.js
 ## Development Conventions
 
 ### Incremental Updates for Multi-Signing
-The library supports multi-signature workflows by using **PDF incremental updates**. When adding a second or subsequent signature, the `SignatureHandler` preserves the original PDF bytes and appends new objects, an incremental XRef table, and a new trailer.
+The library supports multi-signature workflows by using **PDF incremental updates**. When adding a second or subsequent signature, `PdfProcessor` delegates to `PdfIncrementalUpdater` to preserve the original PDF bytes and append new objects, an incremental XRef table, and a new trailer.
 - **Mandatory**: When performing incremental updates, the last trailer must include `Size`, `Root`, and `Prev` entries to ensure validation in tools like Adobe Acrobat or PDF-XChange Editor.
 - **XRef Format**: Each entry in the incremental XRef table must be exactly 20 bytes long (including EOL `\r\n`).
 

@@ -87,7 +87,7 @@ export class BaseKMSProvider extends BaseProvider {
      * @throws {ProviderError}
      */
     handleSignError(error) {
-        this._wrapError(error, "signing");
+        throw this._wrapError(error, "signing");
     }
 
     /**

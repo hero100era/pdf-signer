@@ -18,27 +18,42 @@ export class ByteRangeManager {
    * Returns offsets/lengths needed for signature insertion.
    */
   calculateByteRange(pdfBytes) {
-    const pdfStr = pdfBytes.toString("latin1");
-    const pattern = new RegExp(
-      `\\/ByteRange\\s*\\[\\s*0\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s*\\]`,
-      "g",
-    );
-    const matches = [...pdfStr.matchAll(pattern)];
+    const brSearch = Buffer.from("/ByteRange");
+    let searchPos = pdfBytes.length;
+    let byteRangeOffset = -1;
+    let byteRangeLength = -1;
 
-    if (matches.length === 0) {
+    // Search backwards for the latest placeholder (likely at the end of the buffer)
+    while (searchPos > 0) {
+      byteRangeOffset = pdfBytes.lastIndexOf(brSearch, searchPos);
+      if (byteRangeOffset === -1) break;
+      
+      // Check if this match follows our placeholder pattern by converting only a small slice
+      const slice = pdfBytes.slice(byteRangeOffset, Math.min(pdfBytes.length, byteRangeOffset + 128)).toString("latin1");
+      const pattern = new RegExp(
+        `^\\/ByteRange\\s*\\[\\s*0\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s*\\]`
+      );
+      const match = pattern.exec(slice);
+      if (match) {
+        byteRangeLength = match[0].length;
+        break;
+      }
+      searchPos = byteRangeOffset - 1;
+    }
+
+    if (byteRangeOffset === -1 || byteRangeLength === -1) {
       throw new StructureError("ByteRange placeholder not found", "missing-byterange");
     }
 
-    const match = matches[matches.length - 1];
-    const byteRangeOffset = match.index;
-    const byteRangeLength = match[0].length;
-
-    const dictStart = pdfStr.lastIndexOf("<<", byteRangeOffset);
+    // Find start of dictionary backwards from ByteRange
+    const dictStart = pdfBytes.lastIndexOf(Buffer.from("<<"), byteRangeOffset);
     if (dictStart === -1) {
       throw new StructureError("Could not find start of signature dictionary", "missing-dict-start");
     }
 
-    const searchArea = pdfStr.slice(dictStart, Math.min(pdfStr.length, byteRangeOffset + 2048));
+    // Search for /Contents within a reasonable distance from the dictionary start
+    const searchEnd = Math.min(pdfBytes.length, dictStart + 2048);
+    const searchArea = pdfBytes.slice(dictStart, searchEnd).toString("latin1");
     const contentsMatch = /\/Contents\s*</g.exec(searchArea);
 
     if (!contentsMatch) {

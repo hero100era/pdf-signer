@@ -6,6 +6,8 @@ import { ProviderError } from "../utils/Errors.js";
 import {
     assertSupportedSignatureAlgorithm,
     getPKCS11Mechanism,
+    getSignatureScheme,
+    getHashAlgorithm,
 } from "../core/algorithms.js";
 
 const require = createRequire(import.meta.url);
@@ -92,8 +94,33 @@ export class SoftHSMProvider extends BaseProvider {
 
         try {
             const Pkcs11js = require("pkcs11js");
+            const scheme = getSignatureScheme(algorithm);
             const mechanismName = getPKCS11Mechanism(algorithm);
+            
             const mechanism = { mechanism: Pkcs11js[mechanismName] };
+
+            if (scheme === "pss") {
+                const hashAlg = getHashAlgorithm(algorithm);
+                const mgfMap = {
+                    "SHA-256": Pkcs11js.CKG_MGF1_SHA256,
+                    "SHA-384": Pkcs11js.CKG_MGF1_SHA384,
+                    "SHA-512": Pkcs11js.CKG_MGF1_SHA512,
+                };
+                const hashMap = {
+                    "SHA-256": Pkcs11js.CKM_SHA256,
+                    "SHA-384": Pkcs11js.CKM_SHA384,
+                    "SHA-512": Pkcs11js.CKM_SHA512,
+                };
+                const sLenMap = { "SHA-256": 32, "SHA-384": 48, "SHA-512": 64 };
+
+                // CK_RSA_PKCS_PSS_PARAMS: { hashAlg, mgf, sLen }
+                const params = Buffer.alloc(24);
+                params.writeBigUInt64LE(BigInt(hashMap[hashAlg]), 0);
+                params.writeBigUInt64LE(BigInt(mgfMap[hashAlg]), 8);
+                params.writeBigUInt64LE(BigInt(sLenMap[hashAlg]), 16);
+                
+                mechanism.parameter = params;
+            }
 
             this.pkcs11.C_SignInit(
                 this.session,

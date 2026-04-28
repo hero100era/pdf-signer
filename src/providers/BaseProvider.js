@@ -123,6 +123,27 @@ export class BaseProvider {
     }
 
     /**
+     * Validate a certificate chain's integrity and signatures.
+     * @param {pkijs.Certificate[]} pkijsChain
+     * @throws {ValidationError} If the chain is invalid
+     */
+    async _validateCertificateChain(pkijsChain) {
+        const verifySignatures = this.config.verifyChain !== false;
+        const trustedRoots = CertificateUtils.parsePemChain(
+            this.config.trustedRoots || "",
+        );
+        const result = await CertificateUtils.validateChain(pkijsChain, {
+            verifySignatures,
+            trustedRoots,
+        });
+        if (!result.valid) {
+            throw new ValidationError(
+                `Certificate chain validation failed: ${result.reason}`,
+            );
+        }
+    }
+
+    /**
      * Clear sensitive configuration data after initialization
      */
     clearSensitiveData() {

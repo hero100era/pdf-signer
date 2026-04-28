@@ -1,7 +1,7 @@
 import { PDFDocument, PDFName, PDFArray } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
-import { ValidationError } from "../utils/Errors.js";
+import { ValidationError, StructureError } from "../utils/Errors.js";
 
 /**
  * Extracts digital signatures from PDF documents.
@@ -30,15 +30,21 @@ export class SignatureExtractor {
       const results = await this._extractFromStructure(pdfDoc, pdfBuffer);
       if (results.length > 0) {
         this.logger.info(`[SignatureExtractor] Found ${results.length} signatures`);
-        return this._sortByRevision(results);
+        return SignatureExtractor.sortByRevision(results);
       }
       
       // Fall back to regex-based extraction
       this.logger.trace("[SignatureExtractor] Trying regex fallback");
-      return this._sortByRevision(this._extractFromFallback(pdfBuffer));
+      return SignatureExtractor.sortByRevision(this._extractFromFallback(pdfBuffer));
     } catch (error) {
-      this.logger.warn(`[SignatureExtractor] Extraction failed: ${error.message}`);
-      return [];
+      if (error instanceof ValidationError || error instanceof StructureError) {
+        throw error;
+      }
+      throw new StructureError(
+        `Failed to extract signatures from PDF: ${error.message}`,
+        "extraction-failed",
+        error,
+      );
     }
   }
 
@@ -79,19 +85,35 @@ export class SignatureExtractor {
     if (!(fieldsArray instanceof PDFArray)) return [];
 
     const results = [];
+    this._collectSignatures(pdfDoc, pdfBuffer, fieldsArray, results);
+    return results;
+  }
+
+  /**
+   * Recursively collect signatures from a fields array.
+   * @private
+   */
+  _collectSignatures(pdfDoc, pdfBuffer, fieldsArray, results) {
     for (let i = 0; i < fieldsArray.size(); i++) {
       const fieldRef = fieldsArray.get(i);
       const field = pdfDoc.context.lookup(fieldRef);
       if (!field) continue;
+
+      // Recurse into Kids
+      const kids = field.get(PDFName.of("Kids"));
+      if (kids instanceof PDFArray) {
+        this._collectSignatures(pdfDoc, pdfBuffer, kids, results);
+      }
+
+      // Check if it's a signature field
+      const fieldType = field.get(PDFName.of("FT"));
+      if (fieldType?.toString() !== "/Sig") continue;
 
       const vRef = field.get(PDFName.of("V"));
       if (!vRef) continue;
 
       const sigDict = pdfDoc.context.lookup(vRef);
       if (!sigDict) continue;
-
-      const fieldType = field.get(PDFName.of("FT"));
-      if (fieldType?.toString() !== "/Sig") continue;
 
       const fieldName = field.get(PDFName.of("T"))?.value || "Unknown";
       const sigInfo = this._extractFromDict(
@@ -104,8 +126,6 @@ export class SignatureExtractor {
         results.push({ ...sigInfo, fieldName });
       }
     }
-
-    return results;
   }
 
   /**
@@ -181,19 +201,20 @@ export class SignatureExtractor {
       return null;
     }
 
-    const pdfStr = pdfBuffer.toString("latin1");
-    const refPattern = new RegExp(
-      `(?:^|[\\r\\n])${sigDictRef.objectNumber}\\s+${sigDictRef.generationNumber}\\s+obj\\b`,
-      "g",
-    );
-    const refMatch = refPattern.exec(pdfStr);
-    if (!refMatch) return null;
-
-    const objStart = refMatch.index + refMatch[0].length;
-    const objEnd = pdfStr.indexOf("endobj", objStart);
+    const objHeader = Buffer.from(`\n${sigDictRef.objectNumber} ${sigDictRef.generationNumber} obj`);
+    let objStart = pdfBuffer.lastIndexOf(objHeader);
+    if (objStart !== -1) {
+      objStart += objHeader.length;
+    } else {
+      const altHeader = Buffer.from(`${sigDictRef.objectNumber} ${sigDictRef.generationNumber} obj`);
+      const altStart = pdfBuffer.indexOf(altHeader);
+      if (altStart === -1) return null;
+      objStart = altStart + altHeader.length;
+    }
+    const objEnd = pdfBuffer.indexOf(Buffer.from("endobj"), objStart);
     if (objEnd === -1) return null;
 
-    const objText = pdfStr.slice(objStart, objEnd);
+    const objText = pdfBuffer.slice(objStart, objEnd).toString("latin1");
     const byteRangeMatch = objText.match(
       /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/,
     );
@@ -239,9 +260,9 @@ export class SignatureExtractor {
   /**
    * Sort signatures by PDF revision order.
    * Later revisions have larger ByteRange offsets.
-   * @private
+   * @param {Array<{byteRange?: number[]}>} signatures
    */
-  _sortByRevision(signatures) {
+  static sortByRevision(signatures) {
     return [...signatures].sort((left, right) => {
       const leftOffset = left?.byteRange?.[1] ?? -1;
       const rightOffset = right?.byteRange?.[1] ?? -1;

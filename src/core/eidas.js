@@ -18,7 +18,8 @@ import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import crypto from "crypto";
 import { BufferUtils } from "../utils/BufferUtils.js";
-import { HASH_ALGORITHMS } from "./oids.js";
+import { HASH_ALGORITHMS, CMS_ATTRIBUTES } from "./oids.js";
+import { normalizeHashName } from "./algorithms.js";
 
 // PAdES SubFilter values per ETSI EN 319 142-1
 export const PADES_SUBFILTERS = {
@@ -48,17 +49,7 @@ export const EIDAS_LEVELS = {
     LTA: "lta-level",
 };
 
-/**
- * OID for id-aa-signingCertificateV2 (required for CAdES-BES)
- * RFC 5035 / ETSI EN 319 122-01
- */
-export const OID_SIGNING_CERTIFICATE_V2 = "1.2.840.113549.1.9.16.2.47";
-
-/**
- * OID for id-aa-ets-archiveTimestampV2 (for PAdES-LTA)
- * ETSI EN 319 122-1
- */
-export const OID_ARCHIVE_TIMESTAMP_V2 = "1.2.840.113549.1.9.16.2.48";
+// OIDs formerly defined here are now imported from ./oids.js (CMS_ATTRIBUTES)
 
 /**
  * Build ESSCertIDv2 structure for signing-certificate-v2 attribute
@@ -75,7 +66,7 @@ export function buildESSCertIDv2(cert, hashAlgorithm = "SHA-256") {
     }
 
     const certDer = cert.toSchema().toBER(false);
-    const certHash = crypto.createHash(hashAlgorithm.toLowerCase().replace("-", ""))
+    const certHash = crypto.createHash(normalizeHashName(hashAlgorithm))
         .update(Buffer.from(certDer))
         .digest();
 
@@ -140,7 +131,7 @@ export function buildSigningCertificateV2Attribute(cert, hashAlgorithm = "SHA-25
     });
 
     return new pkijs.Attribute({
-        type: OID_SIGNING_CERTIFICATE_V2,
+        type: CMS_ATTRIBUTES.SIGNING_CERTIFICATE_V2,
         values: [signingCertV2],
     });
 }

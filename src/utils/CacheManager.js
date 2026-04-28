@@ -1,8 +1,7 @@
 /**
  * Generic TTL cache with optional LRU eviction.
  *
- * Shared infrastructure used by ProviderPool and OCSPBatcher
- * to eliminate duplicated cache logic.
+ * Generic TTL cache with LRU eviction, usable by any component needing caching.
  */
 export class CacheManager {
   /**

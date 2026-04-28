@@ -2,7 +2,7 @@
 import { SignatureContext } from "./SignatureContext.js";
 import { ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
-import { getHashAlgorithm } from "./algorithms.js";
+import { getHashAlgorithm, normalizeHashName } from "./algorithms.js";
 import { EIDAS_LEVELS, buildSigningCertificateV2Attribute } from "./eidas.js";
 
 /**
@@ -30,18 +30,20 @@ export class SigningPipeline {
    * Execute the full signing pipeline.
    * @param {Buffer} pdfBuffer
    * @param {import("../providers/BaseProvider.js").BaseProvider} provider
-   * @param {object} options - Resolved SigningConfig
+   * @param {{ algorithm: string, eidasLevel: string, includeLTV: boolean,
+   *   includeTimestamp: boolean, logger: object }} opts - Resolved SigningConfig
    * @param {object} [metadata]
    * @returns {Promise<Buffer>} Signed PDF
    */
-  async sign(pdfBuffer, provider, options, metadata = {}) {
-    const context = new SignatureContext(pdfBuffer, { ...options, ...metadata });
-    const logger = options.logger;
+  async sign(pdfBuffer, provider, opts, metadata = {}) {
+    const context = new SignatureContext(pdfBuffer, { ...opts, ...metadata });
+    const { logger, includeLTV, eidasLevel } = opts;
+    const signOpts = { algorithm: opts.algorithm, eidasLevel, logger };
 
     await this._prepareContext(context, provider);
 
-    if (options.includeLTV) {
-      await this._collectValidationData(context, options, logger);
+    if (includeLTV) {
+      await this._collectValidationData(context, opts, logger);
     }
 
     const { pdfBytes, byteRange, signatureOffset, signatureLength } =
@@ -49,7 +51,7 @@ export class SigningPipeline {
 
     const bytesToSign = this.pdfProcessor.extractBytesToSign(pdfBytes, byteRange);
     const cmsSignature = await this._createSignatureStructure(
-      context, provider, bytesToSign, options, logger,
+      context, provider, bytesToSign, signOpts,
     );
 
     if (cmsSignature.length * 2 > signatureLength) {
@@ -61,7 +63,7 @@ export class SigningPipeline {
     );
     await context.updatePdfBuffer(signedPdf);
 
-    return this._finalizeSignature(context, signedPdf, cmsSignature, options, logger);
+    return this._finalizeSignature(context, signedPdf, cmsSignature, eidasLevel, includeLTV, logger);
   }
 
   /**
@@ -70,17 +72,19 @@ export class SigningPipeline {
    * @param {object} options - Resolved SigningConfig
    * @returns {Promise<Buffer>}
    */
-  async addDocumentTimestamp(pdfBuffer, options) {
+  async addDocumentTimestamp(pdfBuffer, { algorithm, logger } = {}, cachedPdfDoc = null) {
     if (!this.timestampProvider) {
       throw new ValidationError("LTA level requires timestampProvider");
     }
 
-    const context = new SignatureContext(pdfBuffer, options);
+    const context = new SignatureContext(pdfBuffer, { algorithm, logger });
+    if (cachedPdfDoc) context.injectPdfDoc(cachedPdfDoc);
+
     const { pdfBytes, byteRange, signatureOffset, signatureLength } =
       await this.pdfProcessor.prepare(context, { invisible: true, isDocumentTimestamp: true });
 
     const bytesToSign = this.pdfProcessor.extractBytesToSign(pdfBytes, byteRange);
-    const hashAlgorithm = getHashAlgorithm(options.algorithm);
+    const hashAlgorithm = getHashAlgorithm(algorithm);
     const timestampToken = await this.timestampProvider.getTimestamp(bytesToSign, hashAlgorithm);
 
     return this.pdfProcessor.insertSignature(
@@ -109,18 +113,17 @@ export class SigningPipeline {
     context.setLtvData(ltvData);
   }
 
-  async _createSignatureStructure(context, provider, bytesToSign, options, logger) {
-    const hashAlgorithm = getHashAlgorithm(options.algorithm);
-    const hashAlgName = hashAlgorithm.toLowerCase().replace("-", "");
+  async _createSignatureStructure(context, provider, bytesToSign, { algorithm, eidasLevel, logger }) {
+    const hashAlgorithm = getHashAlgorithm(algorithm);
 
-    if (hashAlgName === "sha1" && options.eidasLevel !== EIDAS_LEVELS.LEGACY) {
+    if (normalizeHashName(hashAlgorithm) === "sha1" && eidasLevel !== EIDAS_LEVELS.LEGACY) {
       throw new Error(
-        `SHA-1 is not permitted for eIDAS ${options.eidasLevel} signatures.`,
+        `SHA-1 is not permitted for eIDAS ${eidasLevel} signatures.`,
       );
     }
 
     const extraAttributes = [];
-    if (context.leafCert && options.eidasLevel !== EIDAS_LEVELS.LEGACY) {
+    if (context.leafCert && eidasLevel !== EIDAS_LEVELS.LEGACY) {
       extraAttributes.push(
         buildSigningCertificateV2Attribute(context.leafCert, hashAlgorithm),
       );
@@ -135,7 +138,7 @@ export class SigningPipeline {
     });
 
     logger.info("[SigningPipeline] Signing...");
-    const rawSignature = await provider.sign(authAttrBytes, options.algorithm);
+    const rawSignature = await provider.sign(authAttrBytes, algorithm);
 
     let tsaToken = null;
     if (this.timestampProvider) {
@@ -148,7 +151,7 @@ export class SigningPipeline {
       contentBuffer: bytesToSign,
       signature: rawSignature,
       certChainPems: context.certChainPems,
-      signatureAlgorithm: options.algorithm,
+      signatureAlgorithm: algorithm,
       hashAlgorithm,
       signingTime: context.signingTime,
       tsaResponse: tsaToken,
@@ -157,11 +160,10 @@ export class SigningPipeline {
     });
   }
 
-  async _finalizeSignature(context, signedPdf, cmsSignature, options, logger) {
-    if (options.includeLTV && context.ltvData) {
+  async _finalizeSignature(context, signedPdf, cmsSignature, eidasLevel, includeLTV, logger) {
+    if (includeLTV && context.ltvData) {
       logger.info("[SigningPipeline] Adding VRI entry for PAdES-LT...");
-      const { PDFDocument } = await import("pdf-lib");
-      const pdfDoc = await PDFDocument.load(signedPdf, { ignoreEncryption: true });
+      const pdfDoc = await context.getPdfDoc();
       const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
 
       const modifiedRefs = this.ltvManager.addVriEntry(
@@ -171,11 +173,15 @@ export class SigningPipeline {
       signedPdf = await this.pdfProcessor.incrementalUpdater.saveIncremental(
         pdfDoc, signedPdf, modifiedRefs, originalLargestObjNum,
       );
+      await context.updatePdfBuffer(signedPdf);
     }
 
-    if (options.eidasLevel === EIDAS_LEVELS.LTA) {
+    if (eidasLevel === EIDAS_LEVELS.LTA) {
       logger.info("[SigningPipeline] Appending Document Timestamp for PAdES-LTA...");
-      return this.addDocumentTimestamp(signedPdf, options);
+      return this.addDocumentTimestamp(
+        signedPdf,
+        { algorithm: context.options.algorithm, logger },
+      );
     }
 
     return signedPdf;

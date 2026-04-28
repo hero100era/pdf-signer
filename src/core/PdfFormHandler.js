@@ -44,7 +44,10 @@ export class PdfFormHandler {
         let dssDict = pdfDoc.catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
         if (!dssDict) {
             dssDict = pdfDoc.context.obj({ Type: PDFName.of("DSS") });
-            pdfDoc.catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
+            pdfDoc.catalog.set(
+                PDFName.of("DSS"),
+                pdfDoc.context.register(dssDict),
+            );
         }
 
         if (certs.length > 0) {
@@ -144,9 +147,8 @@ export class PdfFormHandler {
      */
     getOrCreateAcroForm(pdfDoc) {
         // Use high-level API to ensure everything is properly registered
-        const form = pdfDoc.getForm();
         const catalog = pdfDoc.catalog;
-        
+
         // Ensure standard signature flags are set
         let acroForm = catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
         if (!acroForm) {
@@ -155,19 +157,20 @@ export class PdfFormHandler {
             const acroFormRef = pdfDoc.context.register(acroForm);
             catalog.set(PDFName.of("AcroForm"), acroFormRef);
         }
-        
+
         acroForm.set(PDFName.of("SigFlags"), PDFNumber.of(3));
         acroForm.set(PDFName.of("NeedAppearances"), PDFBool.False);
-        
+
         if (!acroForm.has(PDFName.of("Fields"))) {
             acroForm.set(PDFName.of("Fields"), pdfDoc.context.obj([]));
         }
-        
+
         return acroForm;
     }
 
     /**
      * Get all AcroForm fields as resolved PDF objects.
+     * Recursively traverses nested fields (Kids).
      */
     getFields(pdfDoc) {
         const acroForm = this.getOrCreateAcroForm(pdfDoc);
@@ -177,15 +180,31 @@ export class PdfFormHandler {
         }
 
         const resolvedFields = [];
-        for (let index = 0; index < fields.size(); index++) {
-            const fieldRef = fields.get(index);
+        this._collectFields(pdfDoc, fields, resolvedFields);
+        return resolvedFields;
+    }
+
+    /**
+     * Recursively collect fields from a fields array.
+     * @private
+     */
+    _collectFields(pdfDoc, fieldsArray, result) {
+        for (let index = 0; index < fieldsArray.size(); index++) {
+            const fieldRef = fieldsArray.get(index);
             const field = pdfDoc.context.lookup(fieldRef);
-            if (field) {
-                resolvedFields.push(field);
+            if (!field) continue;
+
+            // If it has Kids, it's a parent node (potentially also a field, but usually just a container)
+            const kids = field.get(PDFName.of("Kids"));
+            if (kids instanceof PDFArray) {
+                this._collectFields(pdfDoc, kids, result);
+            }
+
+            // If it has a field type, it's a terminal field node
+            if (field.has(PDFName.of("FT"))) {
+                result.push(field);
             }
         }
-
-        return resolvedFields;
     }
 
     /**

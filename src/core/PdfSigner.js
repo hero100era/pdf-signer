@@ -44,7 +44,10 @@ export class PdfSigner {
     this.verifier = deps.verifier || new SignatureVerifier({
       verifyChain: this.options.verifyChain,
       logger: this.logger,
-      deps: { extractor: this.extractor, pdfProcessor: this.pdfProcessor },
+      deps: {
+        extractor: this.extractor,
+        byteRange: deps.byteRange || this.pdfProcessor.byteRange,
+      },
     });
   }
 

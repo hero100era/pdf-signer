@@ -111,16 +111,46 @@ describe("PdfSigner", () => {
         expect(signed.toString("latin1")).toContain("/SubFilter /adbe.pkcs7.detached");
     });
 
-    it("passes shared extractor and processor instances into the verifier", async () => {
+    it("passes shared extractor and byteRange instances into the verifier", async () => {
         const pdfProcessor = new PdfProcessor();
         const extractor = new SignatureExtractor();
         const customSigner = new PdfSigner(
             { algorithm: "SHA256withRSA", verifyChain: false },
-            { pdfProcessor, extractor },
+            { extractor, pdfProcessor },
         );
 
-        expect(customSigner.verifier.pdfProcessor).toBe(pdfProcessor);
         expect(customSigner.verifier.extractor).toBe(extractor);
+        expect(customSigner.verifier.byteRange).toBe(pdfProcessor.byteRange);
+    });
+
+    it("preserves LT DSS/VRI data when appending the LTA document timestamp", async () => {
+        const fakeTimestampProvider = {
+            getTimestamp: async () => Buffer.alloc(1500, 1),
+        };
+        const signer = new PdfSigner(
+            {
+                algorithm: "SHA256withRSA",
+                eidasLevel: EIDAS_LEVELS.LTA,
+                includeLTV: true,
+                includeTimestamp: true,
+                tsaUrl: "http://example.com",
+                verifyChain: false,
+            },
+            { timestampProvider: fakeTimestampProvider },
+        );
+
+        signer.ltvManager.fetchLtvData = async () => ({
+            certs: [Buffer.from("fake-cert")],
+            ocsps: [],
+            crls: [],
+        });
+
+        const signed = await signer.sign(pdfBuffer, provider);
+        const pdfText = signed.toString("latin1");
+
+        expect(pdfText).toContain("/Type /DocTimeStamp");
+        expect(pdfText).toContain("/DSS");
+        expect(pdfText).toContain("/VRI");
     });
 });
 
