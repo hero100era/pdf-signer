@@ -22,6 +22,10 @@
         "pkcs11js": "^2.1.6",
         "pkijs": "^3.4.0"
     },
+    "overrides": {
+        "protobufjs": "~7.5.5",
+        "uuid": "^14.0.0"
+    },
     "devDependencies": {
         "oxlint": "^1.62.0",
         "vitest": "^4.1.5"
