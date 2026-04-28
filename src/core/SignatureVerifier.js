@@ -9,7 +9,7 @@ import { RFC3161Protocol } from "../utils/RFC3161Protocol.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
-import { isPAdESBaselineCompliant } from "./eidas.js";
+import { isPAdESBaselineCompliant, EIDAS_LEVELS } from "./eidas.js";
 import { CMS_ATTRIBUTES, HASH_ALGORITHMS } from "./oids.js";
 
 /**
@@ -20,21 +20,17 @@ export class SignatureVerifier {
    * @param {Object} [options]
    * @param {boolean} [options.verifyChain=true] - Verify certificate chain
    * @param {import("../utils/Logger.js").Logger} [options.logger] - Custom logger
-   * @param {Object} [deps] - Dependency injection for testing
-   * @param {SignatureExtractor} [deps.extractor] - Custom signature extractor
-   * @param {PdfProcessor} [deps.pdfProcessor] - Custom PDF processor
+   * @param {Object} [options.deps] - Dependency injection for testing
+   * @param {SignatureExtractor} [options.deps.extractor] - Custom signature extractor
+   * @param {PdfProcessor} [options.deps.pdfProcessor] - Custom PDF processor
    */
-  constructor(options = {}, deps = {}) {
-    const resolvedDeps = options.deps
-      ? { ...options.deps, ...deps }
-      : deps;
-
+  constructor(options = {}) {
     this.verifyChain = options.verifyChain ?? true;
     this.logger = options.logger || defaultLogger;
     this.extractor =
-      resolvedDeps.extractor || new SignatureExtractor({ logger: this.logger });
+      options.deps?.extractor || new SignatureExtractor({ logger: this.logger });
     this.pdfProcessor =
-      resolvedDeps.pdfProcessor ||
+      options.deps?.pdfProcessor ||
       new PdfProcessor({ logger: this.logger });
   }
 
@@ -121,9 +117,9 @@ export class SignatureVerifier {
 
     // eIDAS: For T-level and above, timestamp MUST be valid
     if (
-      eidasCompliance.eidasLevel === "T" ||
-      eidasCompliance.eidasLevel === "LT" ||
-      eidasCompliance.eidasLevel === "LTA"
+      eidasCompliance.eidasLevel === EIDAS_LEVELS.T ||
+      eidasCompliance.eidasLevel === EIDAS_LEVELS.LT ||
+      eidasCompliance.eidasLevel === EIDAS_LEVELS.LTA
     ) {
       if (!eidasCompliance.timestampValid) {
         return {
@@ -198,19 +194,19 @@ export class SignatureVerifier {
       timestampError,
       hasLTV,
       hasDss,
-      eidasLevel: "B-Baseline",
+      eidasLevel: EIDAS_LEVELS.BASELINE,
       isQSCD: this._detectQSCDFromCerts(signedData),
     };
 
     // Determine detected eIDAS level
     if (hasLTV && isDocTimeStamp && timestampValid) {
-      eidasCompliance.eidasLevel = "LTA";
+      eidasCompliance.eidasLevel = EIDAS_LEVELS.LTA;
     } else if (hasLTV && timestampValid) {
-      eidasCompliance.eidasLevel = "LT";
+      eidasCompliance.eidasLevel = EIDAS_LEVELS.LT;
     } else if (hasTimestamp && timestampValid) {
-      eidasCompliance.eidasLevel = "T";
+      eidasCompliance.eidasLevel = EIDAS_LEVELS.T;
     } else if (hasTimestamp && !timestampValid) {
-      eidasCompliance.eidasLevel = "T";
+      eidasCompliance.eidasLevel = EIDAS_LEVELS.T;
     }
 
     return eidasCompliance;
@@ -243,6 +239,8 @@ export class SignatureVerifier {
         );
 
         const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
+        if (!hashAlg) throw new Error("Could not determine hash algorithm from TSTInfo");
+
         const sigHash = crypto.createHash(hashAlg).update(sigValue).digest();
 
         await RFC3161Protocol.validateToken(tspToken, sigHash, undefined, {
@@ -258,6 +256,8 @@ export class SignatureVerifier {
       try {
         const tspToken = sigInfo.signature;
         const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
+        if (!hashAlg) throw new Error("Could not determine hash algorithm from DocTimeStamp TSTInfo");
+
         const sigHash = crypto.createHash(hashAlg).update(bytesToVerify).digest();
 
         await RFC3161Protocol.validateToken(tspToken, sigHash, undefined, {
@@ -305,8 +305,8 @@ export class SignatureVerifier {
 
       return oidToHash[hashAlgOid] || "sha256";
     } catch (e) {
-      this.logger.warn(`[SignatureVerifier] Failed to extract hash algorithm from TSTInfo, defaulting to sha256: ${e.message}`);
-      return "sha256";
+      this.logger.error(`[SignatureVerifier] Failed to extract hash algorithm from TSTInfo: ${e.message}`);
+      return "";
     }
   }
 

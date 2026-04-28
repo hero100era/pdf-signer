@@ -46,9 +46,8 @@ export class PdfProcessor {
     
     // 1. Manage DSS for LTV
     if (context.ltvData) {
-      this.logger.info("[PdfProcessor] Embedding DSS for integrated LTV...");
+      this.logger.info("[PdfProcessor] Embedding DSS for LTV...");
       this.formHandler.addDSS(pdfDoc, context.ltvData);
-      this.formHandler.addVRI(pdfDoc, null, context.ltvData);
     }
 
     const hasExistingSignatures = this.formHandler.hasSignedField(pdfDoc);
@@ -127,6 +126,11 @@ export class PdfProcessor {
     }
 
     const paddedSignature = signatureHex.padEnd(signatureLength, "0");
+    if (signatureHex.length < signatureLength) {
+      this.logger.trace(
+        `[PdfProcessor] Signature padded: ${signatureHex.length} hex chars -> ${signatureLength} (${signatureLength - signatureHex.length} zero bytes added)`,
+      );
+    }
     const result = Buffer.from(pdfBytes);
     Buffer.from(paddedSignature).copy(result, signatureOffset);
     return result;

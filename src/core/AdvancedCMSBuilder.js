@@ -50,7 +50,7 @@ export class AdvancedCMSBuilder {
   buildAuthenticatedAttributes({
     contentBuffer,
     hashAlgorithm = "SHA-256",
-    signingTime = new Date(),
+    signingTime,
     signerCert = null,
     eidasLevel = EIDAS_LEVELS.BASELINE,
   }) {
@@ -76,7 +76,7 @@ export class AdvancedCMSBuilder {
     ];
 
     // signing-time attribute is OPTIONAL for CAdES-BES per ETSI EN 319 122-1
-    // but recommended for general use
+    // but recommended for general use. Include unless explicitly omitted (null/undefined).
     if (signingTime) {
       attributes.push(new pkijs.Attribute({
         type: CMS_ATTRIBUTES.SIGNING_TIME,
@@ -188,7 +188,6 @@ export class AdvancedCMSBuilder {
     }
 
     if (tsaResponse) {
-      const signerInfo = cmsSignedData.signerInfos[0];
       signerInfo.unsignedAttrs = new pkijs.SignedAndUnsignedAttributes({
         type: 1,
         attributes: [

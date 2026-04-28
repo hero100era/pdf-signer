@@ -18,11 +18,8 @@
 import { BaseProvider } from "./BaseProvider.js";
 import crypto from "crypto";
 import {
-    createInitError,
-    createSignError,
     createMissingConfigError,
     ProviderError,
-    ValidationError,
 } from "../utils/Errors.js";
 import {
     assertSupportedSignatureAlgorithm,
@@ -75,31 +72,22 @@ export class BaseKMSProvider extends BaseProvider {
 
     /**
      * Wrap initialization errors with provider context.
-     * Subclasses should call this in their initialize() catch block.
-     * 
+     * Delegates to BaseProvider._wrapError.
      * @param {Error} error - The caught error
      * @throws {ProviderError|ValidationError}
      */
     handleInitError(error) {
-        if (error instanceof ValidationError || error instanceof ProviderError) {
-            throw error;
-        }
-        throw createInitError(this.constructor.name, error.message, error);
+        throw this._wrapError(error, "initialization");
     }
 
     /**
      * Wrap signing errors with provider context.
-     * Subclasses should call this in their sign() catch block.
-     * 
+     * Delegates to BaseProvider._wrapError.
      * @param {Error} error - The caught error
-     * @param {string} operation - Operation description (optional)
      * @throws {ProviderError}
      */
     handleSignError(error) {
-        if (error instanceof ValidationError || error instanceof ProviderError) {
-            throw error;
-        }
-        throw createSignError(this.constructor.name, error.message, error);
+        this._wrapError(error, "signing");
     }
 
     /**
@@ -133,7 +121,7 @@ export class BaseKMSProvider extends BaseProvider {
         try {
             return await this.performSign(dataToSign, algorithm);
         } catch (error) {
-            this.handleSignError(error);
+            throw this._wrapError(error, "signing");
         }
     }
 }

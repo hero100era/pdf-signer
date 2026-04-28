@@ -48,7 +48,7 @@ describe("PAdES-LTA Level Compliance", () => {
             expect(results.length).toBeGreaterThanOrEqual(1);
 
             const latest = results[results.length - 1];
-            expect(latest.eidasCompliance.eidasLevel).toBe("LTA");
+            expect(latest.eidasCompliance.eidasLevel).toBe(EIDAS_LEVELS.LTA);
             expect(latest.eidasCompliance.hasLTV).toBe(true);
             expect(latest.eidasCompliance.hasTimestamp).toBe(true);
             expect(latest.eidasCompliance.timestampValid).toBe(true);

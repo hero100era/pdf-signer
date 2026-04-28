@@ -241,7 +241,7 @@ describe("eIDAS Compliance Fixes Verification", () => {
 
             expect(result.hasDss).toBe(true);
             expect(result.hasLTV).toBe(false);
-            expect(result.eidasLevel).toBe("B-Baseline");
+            expect(result.eidasLevel).toBe(EIDAS_LEVELS.BASELINE);
 
             timestampSpy.mockRestore();
             qscdSpy.mockRestore();
@@ -334,7 +334,7 @@ describe("eIDAS Compliance Fixes Verification", () => {
             expect(result.valid).toBe(true);
             expect(result.eidasCompliance).toBeDefined();
             expect(result.eidasCompliance.padesBaseline).toBe(true);
-            expect(result.eidasCompliance.eidasLevel).toBe("B-Baseline");
+            expect(result.eidasCompliance.eidasLevel).toBe(EIDAS_LEVELS.BASELINE);
         });
     });
 });

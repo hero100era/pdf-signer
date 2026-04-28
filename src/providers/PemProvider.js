@@ -62,24 +62,19 @@ export class PemProvider extends BaseProvider {
                 );
             }
 
+            // Build full chain (leaf + intermediates), deduplicating
             let chainPems = [certPem];
-            if (this.config.chainPath) {
-                const chainContent = await readFile(
-                    this.config.chainPath,
-                    "utf-8",
-                );
-                chainPems = CertificateUtils.parsePemChain(chainContent).map(
-                    (c) => CertificateUtils.toPem(c),
-                );
-            } else if (this.config.chainPem) {
-                const certs = CertificateUtils.parsePemChain(
-                    this.config.chainPem,
-                );
-                chainPems = certs.map((c) => CertificateUtils.toPem(c));
+
+            const chainSource = this.config.chainPath
+                ? await readFile(this.config.chainPath, "utf-8")
+                : this.config.chainPem || null;
+
+            if (chainSource) {
+                chainPems = this._buildChainWithDedup(certPem, cert, chainSource);
             }
 
-            const certsInChain = CertificateUtils.parsePemChain(
-                [certPem, ...chainPems].join("\n"),
+            const certsInChain = chainPems.map((pem) =>
+                CertificateUtils.fromPem(pem),
             );
             const verifyChain = this.config.verifyChain !== false;
             const chainResult = await CertificateUtils.validateChain(
@@ -126,6 +121,17 @@ export class PemProvider extends BaseProvider {
                 error,
             );
         }
+    }
+
+    _buildChainWithDedup(certPem, cert, chainSource) {
+        const parsed = CertificateUtils.parsePemChain(chainSource);
+        const leafSubjectHex = CertificateUtils.getSubjectHex(cert);
+        const chainPems = parsed.map((c) => CertificateUtils.toPem(c));
+
+        if (parsed.length > 0 && CertificateUtils.getSubjectHex(parsed[0]) === leafSubjectHex) {
+            return chainPems;
+        }
+        return [certPem, ...chainPems];
     }
 
     async destroy() {

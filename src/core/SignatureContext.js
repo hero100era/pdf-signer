@@ -42,10 +42,9 @@ export class SignatureContext {
    */
   async updatePdfBuffer(newBuffer) {
     this.pdfBuffer = newBuffer;
-    // We don't invalidate pdfDoc because we want to keep using the same instance
-    // for subsequent incremental updates in the same session (like LTA).
-    // However, if we just inserted a signature, the buffer changed but the
-    // PDFDocument instance (pdfDoc) in memory is still mostly valid for high-level operations.
+    // The buffer has been mutated (signature inserted), so the cached pdfDoc
+    // is stale. Force a fresh load on next access.
+    this.pdfDoc = null;
   }
 
   setCertChain(certChainPems, leafCert) {

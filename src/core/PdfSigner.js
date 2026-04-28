@@ -25,13 +25,12 @@ import {
   createEIDASParameters,
 } from "./eidas.js";
 
-setupPkijs();
-
 /**
  * Main class for signing and verifying PDF documents.
  */
 export class PdfSigner {
   constructor(options = {}, deps = {}) {
+    setupPkijs();
     const eidasParams = createEIDASParameters({
       level: options.eidasLevel || EIDAS_LEVELS.BASELINE,
       includeTimestamp: options.includeTimestamp,

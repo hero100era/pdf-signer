@@ -86,17 +86,17 @@ describe("SignatureVerifier", () => {
       expect(verifier.pdfProcessor).toBeInstanceOf(PdfProcessor);
     });
 
-    it("should still accept injected deps via the second constructor argument", async () => {
+    it("should accept injected deps via options.deps", async () => {
       const customExtractor = new SignatureExtractor();
       const customHandler = new PdfProcessor();
 
-      const verifier = new SignatureVerifier(
-        { verifyChain: false },
-        {
+      const verifier = new SignatureVerifier({
+        verifyChain: false,
+        deps: {
           extractor: customExtractor,
           pdfProcessor: customHandler,
         },
-      );
+      });
 
       expect(verifier.extractor).toBe(customExtractor);
       expect(verifier.pdfProcessor).toBe(customHandler);

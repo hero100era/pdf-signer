@@ -127,20 +127,11 @@ export class BaseProvider {
             );
         }
 
-        // Check certificate validity period (eIDAS requirement)
+        // Check certificate validity period — warn here at init time;
+        // PdfSigner._prepareContext() validates against actual signingTime.
         if (CertificateUtils.isExpired(cert)) {
-            throw new ValidationError(
-                "The certificate has expired. " +
-                "eIDAS requires a valid certificate within its validity period.",
-            );
-        }
-
-        // Check certificate not yet valid
-        const now = new Date();
-        if (now < cert.notBefore.value) {
-            throw new ValidationError(
-                "The certificate is not yet valid. " +
-                "eIDAS requires a certificate within its validity period.",
+            this.logger.warn(
+                "The certificate has expired. Signing with a signingTime within the validity period is still allowed."
             );
         }
 

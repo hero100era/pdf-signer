@@ -99,15 +99,14 @@ export class ProviderPool {
      * @private
      */
     _getCacheKey(type, config) {
-        // Create a hash of the config to use as cache key
-        const configStr = JSON.stringify({
-            type,
-            ...config,
-            // Exclude sensitive data like passwords from cache key
-            password: undefined,
-            secretKey: undefined,
-        });
-        
+        // Hash the full config (including sensitive fields) to prevent cache
+        // collisions where different keys/passwords would return the wrong provider.
+        // Binary Buffers can't be JSON.stringify'd, so serialize them as hex.
+        const safeConfig = {};
+        for (const [key, value] of Object.entries({ type, ...config })) {
+            safeConfig[key] = Buffer.isBuffer(value) ? value.toString('hex') : value;
+        }
+        const configStr = JSON.stringify(safeConfig);
         const hash = crypto.createHash('sha256').update(configStr).digest('hex');
         return `${type}:${hash}`;
     }
