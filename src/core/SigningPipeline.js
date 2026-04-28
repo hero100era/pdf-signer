@@ -1,0 +1,183 @@
+// src/core/SigningPipeline.js
+import { SignatureContext } from "./SignatureContext.js";
+import { ValidationError, CryptoError } from "../utils/Errors.js";
+import { CertificateUtils } from "../utils/CertificateUtils.js";
+import { getHashAlgorithm } from "./algorithms.js";
+import { EIDAS_LEVELS, buildSigningCertificateV2Attribute } from "./eidas.js";
+
+/**
+ * Encapsulates the full signing flow as a sequenced pipeline.
+ *
+ * Extracted from PdfSigner so the orchestration is independently testable
+ * and PdfSigner becomes a thin facade over configuration + verification.
+ */
+export class SigningPipeline {
+  /**
+   * @param {object} deps
+   * @param {PdfProcessor} deps.pdfProcessor
+   * @param {AdvancedCMSBuilder} deps.cmsBuilder
+   * @param {LtvManager} deps.ltvManager
+   * @param {TimestampProvider} [deps.timestampProvider]
+   */
+  constructor(deps) {
+    this.pdfProcessor = deps.pdfProcessor;
+    this.cmsBuilder = deps.cmsBuilder;
+    this.ltvManager = deps.ltvManager;
+    this.timestampProvider = deps.timestampProvider || null;
+  }
+
+  /**
+   * Execute the full signing pipeline.
+   * @param {Buffer} pdfBuffer
+   * @param {import("../providers/BaseProvider.js").BaseProvider} provider
+   * @param {object} options - Resolved SigningConfig
+   * @param {object} [metadata]
+   * @returns {Promise<Buffer>} Signed PDF
+   */
+  async sign(pdfBuffer, provider, options, metadata = {}) {
+    const context = new SignatureContext(pdfBuffer, { ...options, ...metadata });
+    const logger = options.logger;
+
+    await this._prepareContext(context, provider);
+
+    if (options.includeLTV) {
+      await this._collectValidationData(context, options, logger);
+    }
+
+    const { pdfBytes, byteRange, signatureOffset, signatureLength } =
+      await this.pdfProcessor.prepare(context, metadata);
+
+    const bytesToSign = this.pdfProcessor.extractBytesToSign(pdfBytes, byteRange);
+    const cmsSignature = await this._createSignatureStructure(
+      context, provider, bytesToSign, options, logger,
+    );
+
+    if (cmsSignature.length * 2 > signatureLength) {
+      throw new CryptoError("CMS size exceeds placeholder.", "cms_too_large");
+    }
+
+    let signedPdf = this.pdfProcessor.insertSignature(
+      pdfBytes, cmsSignature, signatureOffset, signatureLength,
+    );
+    await context.updatePdfBuffer(signedPdf);
+
+    return this._finalizeSignature(context, signedPdf, cmsSignature, options, logger);
+  }
+
+  /**
+   * Add a Document Timestamp for PAdES-LTA.
+   * @param {Buffer} pdfBuffer
+   * @param {object} options - Resolved SigningConfig
+   * @returns {Promise<Buffer>}
+   */
+  async addDocumentTimestamp(pdfBuffer, options) {
+    if (!this.timestampProvider) {
+      throw new ValidationError("LTA level requires timestampProvider");
+    }
+
+    const context = new SignatureContext(pdfBuffer, options);
+    const { pdfBytes, byteRange, signatureOffset, signatureLength } =
+      await this.pdfProcessor.prepare(context, { invisible: true, isDocumentTimestamp: true });
+
+    const bytesToSign = this.pdfProcessor.extractBytesToSign(pdfBytes, byteRange);
+    const hashAlgorithm = getHashAlgorithm(options.algorithm);
+    const timestampToken = await this.timestampProvider.getTimestamp(bytesToSign, hashAlgorithm);
+
+    return this.pdfProcessor.insertSignature(
+      pdfBytes, timestampToken, signatureOffset, signatureLength,
+    );
+  }
+
+  // ── Pipeline steps ────────────────────────────────────────────────────────
+
+  async _prepareContext(context, provider) {
+    provider.ensureInitialized();
+    const certChainPems = await provider.getCertificateChain();
+    const leafCert = CertificateUtils.fromPem(certChainPems[0]);
+
+    if (context.signingTime < leafCert.notBefore.value ||
+        context.signingTime > leafCert.notAfter.value) {
+      throw new ValidationError("Signing time is outside certificate validity period.");
+    }
+
+    context.setCertChain(certChainPems, leafCert);
+  }
+
+  async _collectValidationData(context, options, logger) {
+    logger.info("[SigningPipeline] Fetching LTV data...");
+    const ltvData = await this.ltvManager.fetchLtvData(context.certChainPems, options);
+    context.setLtvData(ltvData);
+  }
+
+  async _createSignatureStructure(context, provider, bytesToSign, options, logger) {
+    const hashAlgorithm = getHashAlgorithm(options.algorithm);
+    const hashAlgName = hashAlgorithm.toLowerCase().replace("-", "");
+
+    if (hashAlgName === "sha1" && options.eidasLevel !== EIDAS_LEVELS.LEGACY) {
+      throw new Error(
+        `SHA-1 is not permitted for eIDAS ${options.eidasLevel} signatures.`,
+      );
+    }
+
+    const extraAttributes = [];
+    if (context.leafCert && options.eidasLevel !== EIDAS_LEVELS.LEGACY) {
+      extraAttributes.push(
+        buildSigningCertificateV2Attribute(context.leafCert, hashAlgorithm),
+      );
+    }
+
+    const authAttrBytes = this.cmsBuilder.buildAuthenticatedAttributesBytes({
+      contentBuffer: bytesToSign,
+      hashAlgorithm,
+      signingTime: context.signingTime,
+      signerCert: context.leafCert,
+      extraAttributes,
+    });
+
+    logger.info("[SigningPipeline] Signing...");
+    const rawSignature = await provider.sign(authAttrBytes, options.algorithm);
+
+    let tsaToken = null;
+    if (this.timestampProvider) {
+      logger.info("[SigningPipeline] Timestamping...");
+      tsaToken = await this.timestampProvider.getTimestamp(rawSignature, hashAlgorithm);
+    }
+
+    logger.info("[SigningPipeline] Building CMS...");
+    return this.cmsBuilder.buildSignedData({
+      contentBuffer: bytesToSign,
+      signature: rawSignature,
+      certChainPems: context.certChainPems,
+      signatureAlgorithm: options.algorithm,
+      hashAlgorithm,
+      signingTime: context.signingTime,
+      tsaResponse: tsaToken,
+      ltvData: context.ltvData,
+      extraAttributes,
+    });
+  }
+
+  async _finalizeSignature(context, signedPdf, cmsSignature, options, logger) {
+    if (options.includeLTV && context.ltvData) {
+      logger.info("[SigningPipeline] Adding VRI entry for PAdES-LT...");
+      const { PDFDocument } = await import("pdf-lib");
+      const pdfDoc = await PDFDocument.load(signedPdf, { ignoreEncryption: true });
+      const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
+
+      const modifiedRefs = this.ltvManager.addVriEntry(
+        pdfDoc, cmsSignature, context.ltvData, this.pdfProcessor.formHandler,
+      );
+
+      signedPdf = await this.pdfProcessor.incrementalUpdater.saveIncremental(
+        pdfDoc, signedPdf, modifiedRefs, originalLargestObjNum,
+      );
+    }
+
+    if (options.eidasLevel === EIDAS_LEVELS.LTA) {
+      logger.info("[SigningPipeline] Appending Document Timestamp for PAdES-LTA...");
+      return this.addDocumentTimestamp(signedPdf, options);
+    }
+
+    return signedPdf;
+  }
+}

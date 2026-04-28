@@ -13,7 +13,6 @@
  */
 
 import forge from "node-forge";
-import { readFile } from "fs/promises";
 import { BaseProvider } from "./BaseProvider.js";
 import { ProviderError, ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
@@ -21,6 +20,7 @@ import {
     assertSupportedSignatureAlgorithm,
     getNodeHashName,
 } from "../core/algorithms.js";
+import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
 export class P12Provider extends BaseProvider {
     constructor(config) {
@@ -30,8 +30,7 @@ export class P12Provider extends BaseProvider {
 
     async initialize() {
         try {
-            const p12Buffer = this.config.p12Buffer || 
-                              (this.config.p12Path ? await readFile(this.config.p12Path) : null);
+            const p12Buffer = await resolveFileOrInline(this.config, "p12Path", "p12Buffer");
 
             if (!p12Buffer) {
                 throw new ValidationError("P12Provider requires either p12Path or p12Buffer");

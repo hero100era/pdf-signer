@@ -1,6 +1,27 @@
 // src/core/ProviderConfigSchema.js
 
+import { readFile } from "fs/promises";
 import { ValidationError } from "../utils/Errors.js";
+
+/**
+ * Resolve a config value that can be either a file path or inline content.
+ * If fileField is set on the config, reads that file. Otherwise returns the
+ * inlineField value. Returns null when neither is provided.
+ *
+ * @param {object} config - Provider configuration object
+ * @param {string} fileField - Key for the file path (e.g. "certPath")
+ * @param {string} inlineField - Key for the inline content (e.g. "certPem")
+ * @param {string} [encoding] - Encoding to pass to readFile; omit for Buffer
+ * @returns {Promise<Buffer|string|null>}
+ */
+export async function resolveFileOrInline(config, fileField, inlineField, encoding) {
+    if (config[fileField]) {
+        return encoding
+            ? readFile(config[fileField], encoding)
+            : readFile(config[fileField]);
+    }
+    return config[inlineField] ?? null;
+}
 
 export const ProviderType = {
     PEM: "pem",
@@ -10,6 +31,15 @@ export const ProviderType = {
     CLOUD_KMS: "cloud-kms",
     AZURE_KV: "azure-kv",
 };
+
+function createKmsConfig(options = {}, fields = {}) {
+    return {
+        ...fields,
+        credentials: options.credentials,
+        certificatePem: options.certificatePem,
+        certificateChainPems: options.certificateChainPems,
+    };
+}
 
 /**
  * Normalize provider config options to a consistent format.
@@ -38,28 +68,21 @@ export function createProviderConfig(type, options = {}) {
             certLabel: options.certLabel,
             certPath: options.certPath,
         }),
-        [ProviderType.AWS_KMS]: () => ({
+        [ProviderType.AWS_KMS]: () => createKmsConfig(options, {
             keyId: options.keyId,
             region: options.region,
-            credentials: options.credentials,
         }),
-        [ProviderType.CLOUD_KMS]: () => ({
+        [ProviderType.CLOUD_KMS]: () => createKmsConfig(options, {
             projectId: options.projectId,
             locationId: options.locationId,
             keyRingId: options.keyRingId,
             keyId: options.keyId,
             keyVersionId: options.keyVersionId,
-            credentials: options.credentials,
-            certificatePem: options.certificatePem,
-            certificateChainPems: options.certificateChainPems,
         }),
-        [ProviderType.AZURE_KV]: () => ({
+        [ProviderType.AZURE_KV]: () => createKmsConfig(options, {
             vaultUrl: options.vaultUrl,
             keyName: options.keyName,
             keyVersion: options.keyVersion,
-            credentials: options.credentials,
-            certificatePem: options.certificatePem,
-            certificateChainPems: options.certificateChainPems,
         }),
     };
 
@@ -81,9 +104,9 @@ export function validateProviderConfig(type, config) {
         [ProviderType.PEM]: [],
         [ProviderType.P12]: [],
         [ProviderType.SOFTHSM]: ["pin"],
-        [ProviderType.AWS_KMS]: ["keyId"],
-        [ProviderType.CLOUD_KMS]: ["projectId", "locationId", "keyRingId", "keyId"],
-        [ProviderType.AZURE_KV]: ["vaultUrl", "keyName"],
+        [ProviderType.AWS_KMS]: ["keyId", "certificatePem"],
+        [ProviderType.CLOUD_KMS]: ["projectId", "locationId", "keyRingId", "keyId", "certificatePem"],
+        [ProviderType.AZURE_KV]: ["vaultUrl", "keyName", "certificatePem"],
     };
 
     const required = requiredFields[type];

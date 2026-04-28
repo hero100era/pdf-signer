@@ -7,7 +7,6 @@
  * both RSA and ECDSA keys. It uses Node.js built-in crypto for signing operations.
  */
 
-import { readFile } from "fs/promises";
 import crypto from "crypto";
 import { BaseProvider } from "./BaseProvider.js";
 import { ValidationError, CryptoError } from "../utils/Errors.js";
@@ -16,6 +15,7 @@ import {
     assertSupportedSignatureAlgorithm,
     getHashAlgorithm,
 } from "../core/algorithms.js";
+import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
 export class PemProvider extends BaseProvider {
     constructor(config) {
@@ -25,24 +25,14 @@ export class PemProvider extends BaseProvider {
 
     async initialize() {
         try {
-            const certPem = this.config.certPath
-                ? await readFile(this.config.certPath, "utf-8")
-                : this.config.certPem;
-
+            const certPem = await resolveFileOrInline(this.config, "certPath", "certPem", "utf-8");
             if (!certPem) {
-                throw new ValidationError(
-                    "PemProvider requires either certPath or certPem",
-                );
+                throw new ValidationError("PemProvider requires either certPath or certPem");
             }
 
-            const keyPem = this.config.keyPath
-                ? await readFile(this.config.keyPath, "utf-8")
-                : this.config.keyPem;
-
+            const keyPem = await resolveFileOrInline(this.config, "keyPath", "keyPem", "utf-8");
             if (!keyPem) {
-                throw new ValidationError(
-                    "PemProvider requires either keyPath or keyPem",
-                );
+                throw new ValidationError("PemProvider requires either keyPath or keyPem");
             }
 
             const cert = CertificateUtils.fromPem(certPem);
@@ -65,9 +55,7 @@ export class PemProvider extends BaseProvider {
             // Build full chain (leaf + intermediates), deduplicating
             let chainPems = [certPem];
 
-            const chainSource = this.config.chainPath
-                ? await readFile(this.config.chainPath, "utf-8")
-                : this.config.chainPem || null;
+            const chainSource = await resolveFileOrInline(this.config, "chainPath", "chainPem", "utf-8");
 
             if (chainSource) {
                 chainPems = this._buildChainWithDedup(certPem, cert, chainSource);

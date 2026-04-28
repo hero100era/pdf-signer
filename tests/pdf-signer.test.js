@@ -131,7 +131,7 @@ describe("OCSPChecker", () => {
     it("should be instantiated with default options", () => {
         expect(checker).toBeDefined();
         expect(typeof checker.check).toBe("function");
-        expect(checker.options.timeout).toBe(10000);
+        expect(checker.timeout).toBe(10000);
     });
 
     it("should handle certificate without OCSP URL", async () => {

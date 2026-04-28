@@ -1,136 +1,45 @@
 // src/utils/OCSPChecker.js
 import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
-import { defaultLogger } from "./Logger.js";
 import { BufferUtils } from "./BufferUtils.js";
-import { fetchWithTimeout } from "./HttpUtils.js";
-import { CERTIFICATE_EXTENSIONS } from "../core/oids.js";
-import { SIGNATURE_ALGORITHMS, OCSP_OIDS } from "../core/oids.js";
+import { RevocationChecker } from "./RevocationChecker.js";
+import { CERTIFICATE_EXTENSIONS, SIGNATURE_ALGORITHMS, OCSP_OIDS } from "../core/oids.js";
 
-export class OCSPChecker {
-  constructor(options = {}) {
-    this.options = {
-      timeout: options.timeout || parseInt(process.env.OCSP_TIMEOUT, 10) || 10000,
+export class OCSPChecker extends RevocationChecker {
+  static defaultTimeout = parseInt(process.env.OCSP_TIMEOUT, 10) || 10000;
+
+  get _name() { return "OCSP"; }
+  get _noUrlReason() { return "No OCSP URL"; }
+
+  async _checkWithUrl(url, cert, issuerCert) {
+    const hashAlgo = this._selectOCSPHashAlgorithm(issuerCert);
+    this.logger.trace(`Using ${hashAlgo} for OCSP request`);
+
+    const ocspReq = new pkijs.OCSPRequest();
+    await ocspReq.createForCertificate(cert, {
+      hashAlgorithm: hashAlgo,
+      issuerCertificate: issuerCert,
+    });
+
+    const ocspRequestBuffer = Buffer.from(ocspReq.toSchema().toBER(false));
+
+    const { buffer: responseBuffer } = await this._fetchBuffer(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/ocsp-request" },
+      body: ocspRequestBuffer,
+    }, this.timeout);
+
+    const ocspRes = pkijs.OCSPResponse.fromBER(BufferUtils.toArrayBuffer(responseBuffer));
+    const result = await ocspRes.getCertificateStatus(cert, issuerCert);
+    this.logger.trace(`OCSP status result: ${JSON.stringify(result)}`);
+
+    return {
+      status: RevocationChecker.STATUS_MAP[result.status] || RevocationChecker.STATUS.UNKNOWN,
+      responseBytes: responseBuffer,
     };
-    this.logger = options.logger || defaultLogger;
   }
 
-  /**
-   * Check OCSP status for a certificate
-   * @param {pkijs.Certificate} cert
-   * @param {pkijs.Certificate} issuerCert
-   */
-  async check(cert, issuerCert) {
-    try {
-      const ocspUrl = this._getOCSPUrl(cert);
-      if (!ocspUrl) return { status: "unknown", reason: "No OCSP URL" };
-
-      this.logger.info(`Checking OCSP: ${ocspUrl}`);
-
-      // Detect appropriate hash algorithm from issuer certificate
-      // Modern CAs prefer SHA-256 for OCSP requests; fall back to SHA-1 for older ones
-      const hashAlgo = this._selectOCSPHashAlgorithm(issuerCert);
-      this.logger.trace(`Using ${hashAlgo} for OCSP request`);
-
-      const ocspReq = new pkijs.OCSPRequest();
-      await ocspReq.createForCertificate(cert, {
-        hashAlgorithm: hashAlgo,
-        issuerCertificate: issuerCert,
-      });
-
-      const ocspRequestBuffer = Buffer.from(ocspReq.toSchema().toBER(false));
-
-      const response = await fetchWithTimeout(ocspUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/ocsp-request" },
-        body: ocspRequestBuffer,
-      }, this.options.timeout);
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-
-      const arrayBuffer = await response.arrayBuffer();
-      const responseBuffer = Buffer.from(arrayBuffer);
-      const ocspRes = pkijs.OCSPResponse.fromBER(BufferUtils.toArrayBuffer(responseBuffer));
-
-      const status = await ocspRes.getCertificateStatus(cert, issuerCert);
-      this.logger.trace(`OCSP status result: ${JSON.stringify(status)}`);
-
-      const statusMap = {
-        0: "good",
-        1: "revoked",
-        2: "unknown",
-      };
-
-      return {
-        status: statusMap[status.status] || "unknown",
-        responseBytes: responseBuffer,
-      };
-    } catch (error) {
-      this.logger.error(`OCSP failed: ${error.message}`);
-      return { status: "unknown", reason: error.message };
-    }
-  }
-
-  /**
-   * Select appropriate hash algorithm for OCSP request.
-   * Prefers SHA-256 for modern CAs, falls back to SHA-1 for older ones.
-   *
-   * Algorithm selection:
-   * 1. If issuer cert uses SHA-256 or higher, use SHA-256
-   * 2. Otherwise, use SHA-1 for backward compatibility
-   *
-   * OID to Algorithm Mapping Reference:
-   * RSA Signatures:
-   * 1.2.840.113549.1.1.5 = sha1WithRSAEncryption (legacy, but SHA-256 capable)
-   * 1.2.840.113549.1.1.11 = sha256WithRSAEncryption
-   * 1.2.840.113549.1.1.12 = sha384WithRSAEncryption
-   * 1.2.840.113549.1.1.13 = sha512WithRSAEncryption
-   *
-   * ECDSA Signatures:
-   * 1.2.840.10045.4.3.2 = ecdsa-with-SHA256
-   * 1.2.840.10045.4.3.3 = ecdsa-with-SHA384
-   * 1.2.840.10045.4.3.4 = ecdsa-with-SHA512
-   *
-   * @private
-   * @param {pkijs.Certificate} issuerCert - The issuer certificate
-   * @returns {string} - Hash algorithm name ("SHA-256" or "SHA-1")
-   */
-  _selectOCSPHashAlgorithm(issuerCert) {
-    // Algorithm OID to recommended hash algorithm mapping
-    // Maps signature algorithm OIDs to OCSP hash preference
-    const OID_ALGORITHM_MAP = {
-      // RSA signatures - prefer SHA-256 for modern algorithms
-      [SIGNATURE_ALGORITHMS.SHA256_WITH_RSA]: "SHA-256",
-      [SIGNATURE_ALGORITHMS.SHA384_WITH_RSA]: "SHA-256",
-      [SIGNATURE_ALGORITHMS.SHA512_WITH_RSA]: "SHA-256",
-      "1.2.840.113549.1.1.5": "SHA-256", // sha1WithRSAEncryption (legacy but SHA-256 capable)
-
-      // ECDSA signatures - prefer SHA-256 for modern algorithms
-      [SIGNATURE_ALGORITHMS.SHA256_WITH_ECDSA]: "SHA-256",
-      [SIGNATURE_ALGORITHMS.SHA384_WITH_ECDSA]: "SHA-256",
-      [SIGNATURE_ALGORITHMS.SHA512_WITH_ECDSA]: "SHA-256",
-    };
-
-    try {
-      if (!issuerCert || !issuerCert.signatureAlgorithm) {
-        return "SHA-256"; // Default to SHA-256 for modern CAs
-      }
-
-      // Check the issuer cert's signature algorithm OID
-      const algId = issuerCert.signatureAlgorithm.algorithmId;
-
-      // Look up the algorithm in the mapping table
-      // If found, use mapped value; otherwise fall back to SHA-1 for old algorithms
-      return OID_ALGORITHM_MAP[algId] || "SHA-1";
-    } catch (error) {
-      this.logger.trace(`Error detecting hash algorithm, defaulting to SHA-256: ${error.message}`);
-      return "SHA-256";
-    }
-  }
-
-  _getOCSPUrl(cert) {
+  _getUrl(cert) {
     const aia = cert.extensions?.find(ext => ext.extnID === CERTIFICATE_EXTENSIONS.AUTHORITY_INFO_ACCESS);
     if (!aia) return null;
 
@@ -138,16 +47,40 @@ export class OCSPChecker {
       const aiaAsn1 = asn1js.fromBER(aia.extnValue.valueBlock.valueHex).result;
       for (const desc of aiaAsn1.valueBlock.value) {
         const method = desc.valueBlock.value[0].valueBlock.toString();
-        if (method === OCSP_OIDS.ACCESS_METHOD) { // OCSP access method OID
+        if (method === OCSP_OIDS.ACCESS_METHOD) {
           const location = desc.valueBlock.value[1];
           if (location.idBlock.tagNumber === 6) {
             return Buffer.from(location.valueBlock.valueHex).toString();
           }
         }
       }
-    } catch (e) {
-      return null;
-    }
+    } catch (_e) { /* fall through */ }
     return null;
+  }
+
+  /**
+   * Select appropriate hash algorithm for OCSP request.
+   * Prefers SHA-256 for modern CAs, falls back to SHA-1 for older ones.
+   * @private
+   */
+  _selectOCSPHashAlgorithm(issuerCert) {
+    const OID_ALGORITHM_MAP = {
+      [SIGNATURE_ALGORITHMS.SHA256_WITH_RSA]: "SHA-256",
+      [SIGNATURE_ALGORITHMS.SHA384_WITH_RSA]: "SHA-256",
+      [SIGNATURE_ALGORITHMS.SHA512_WITH_RSA]: "SHA-256",
+      "1.2.840.113549.1.1.5": "SHA-256",
+      [SIGNATURE_ALGORITHMS.SHA256_WITH_ECDSA]: "SHA-256",
+      [SIGNATURE_ALGORITHMS.SHA384_WITH_ECDSA]: "SHA-256",
+      [SIGNATURE_ALGORITHMS.SHA512_WITH_ECDSA]: "SHA-256",
+    };
+
+    try {
+      if (!issuerCert?.signatureAlgorithm) return "SHA-256";
+      const algId = issuerCert.signatureAlgorithm.algorithmId;
+      return OID_ALGORITHM_MAP[algId] || "SHA-1";
+    } catch (error) {
+      this.logger.trace(`Error detecting hash algorithm, defaulting to SHA-256: ${error.message}`);
+      return "SHA-256";
+    }
   }
 }

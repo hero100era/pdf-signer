@@ -11,14 +11,15 @@
 
 import crypto from 'crypto';
 import { CertificateUtils } from './CertificateUtils.js';
+import { CacheManager } from './CacheManager.js';
 
 export class OCSPBatcher {
     constructor(options = {}) {
-        this.timeout = options.timeout || 30000; // 30 seconds
-        this.maxParallel = options.maxParallel || 5; // Max concurrent requests
-        this.responseCache = new Map(); // certHash → { response, timestamp }
-        this.cacheTTL = options.cacheTTL || 60 * 60 * 1000; // 1 hour
-        this.ocspChecker = options.ocspChecker; // Injected OCSPChecker instance
+        this.timeout = options.timeout || 30000;
+        this.maxParallel = options.maxParallel || 5;
+        this.cacheTTL = options.cacheTTL || 60 * 60 * 1000;
+        this.ocspChecker = options.ocspChecker;
+        this.cache = new CacheManager({ ttl: this.cacheTTL });
     }
 
     /**
@@ -31,18 +32,17 @@ export class OCSPBatcher {
             return [];
         }
 
-        // Separate cached and uncached certificates
         const uncached = [];
         const cached = [];
 
         for (const certData of certificates) {
             const hash = this._getCertHash(certData.cert);
-            const cacheEntry = this.responseCache.get(hash);
+            const cachedResponse = this.cache.get(hash);
 
-            if (cacheEntry && !this._isCacheExpired(cacheEntry)) {
+            if (cachedResponse !== undefined) {
                 cached.push({
                     ...certData,
-                    ocspResponse: cacheEntry.response,
+                    ocspResponse: cachedResponse,
                     fromCache: true,
                 });
             } else {
@@ -50,35 +50,22 @@ export class OCSPBatcher {
             }
         }
 
-        // Fetch uncached responses in parallel batches
         const fetched = await this._fetchInBatches(uncached);
 
-        // Cache the fetched responses
         for (const result of fetched) {
-            this.responseCache.set(result.hash, {
-                response: result.ocspResponse,
-                timestamp: Date.now(),
-            });
+            this.cache.set(result.hash, result.ocspResponse);
         }
 
-        // Combine cached and fetched results
         return [...cached, ...fetched];
     }
 
-    /**
-     * Clear the response cache
-     */
     clearCache() {
-        this.responseCache.clear();
+        this.cache.clear();
     }
 
-    /**
-     * Get cache statistics
-     * @returns {object}
-     */
     getStats() {
         return {
-            cachedResponses: this.responseCache.size,
+            cachedResponses: this.cache.size,
             cacheTTL: this.cacheTTL,
             maxParallel: this.maxParallel,
         };
@@ -151,13 +138,6 @@ export class OCSPBatcher {
         return crypto.createHash('sha256').update(der).digest('hex');
     }
 
-    /**
-     * Internal: Check if cache entry is expired
-     * @private
-     */
-    _isCacheExpired(entry) {
-        return Date.now() - entry.timestamp > this.cacheTTL;
-    }
 }
 
 // Factory function

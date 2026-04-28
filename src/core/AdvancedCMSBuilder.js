@@ -16,28 +16,39 @@ import {
   SIGNATURE_ALGORITHMS,
 } from "./oids.js";
 import { ValidationError } from "../utils/Errors.js";
-import {
-  buildSigningCertificateV2Attribute,
-  EIDAS_LEVELS,
-} from "./eidas.js";
-
 /**
- * Builds CMS SignedData using pkijs
+ * Builds CMS SignedData using pkijs.
+ *
+ * Pure CMS structure builder — has no knowledge of eIDAS policy.
+ * Callers are responsible for SHA-1 enforcement and deciding which
+ * authenticated attributes to include.
  */
 export class AdvancedCMSBuilder {
+  /**
+   * Build authenticated attributes and return them as DER-encoded bytes.
+   * These bytes are what gets signed (the "signed attributes" in CMS).
+   *
+   * @param {object} opts
+   * @param {Buffer} opts.contentBuffer
+   * @param {string} [opts.hashAlgorithm="SHA-256"]
+   * @param {Date} [opts.signingTime]
+   * @param {pkijs.Certificate} [opts.signerCert]
+   * @param {pkijs.Attribute[]} [opts.extraAttributes] — caller-supplied attributes
+   *   (e.g. signing-certificate-v2). Always included, never filtered.
+   */
   buildAuthenticatedAttributesBytes({
     contentBuffer,
     hashAlgorithm = "SHA-256",
     signingTime = new Date(),
     signerCert = null,
-    eidasLevel = EIDAS_LEVELS.BASELINE,
+    extraAttributes = [],
   }) {
     const attributes = this.buildAuthenticatedAttributes({
       contentBuffer,
       hashAlgorithm,
       signingTime,
       signerCert,
-      eidasLevel,
+      extraAttributes,
     });
 
     const signedAttributesSet = new asn1js.Set({
@@ -52,12 +63,9 @@ export class AdvancedCMSBuilder {
     hashAlgorithm = "SHA-256",
     signingTime,
     signerCert = null,
-    eidasLevel = EIDAS_LEVELS.BASELINE,
+    extraAttributes = [],
   }) {
     const hashAlgName = hashAlgorithm.toLowerCase().replace("-", "");
-    if (hashAlgName === "sha1" && eidasLevel !== EIDAS_LEVELS.LEGACY) {
-      throw new Error(`SHA-1 is not permitted for eIDAS ${eidasLevel} signatures. Use SHA-256 or higher.`);
-    }
 
     const contentDigest = crypto
       .createHash(hashAlgName)
@@ -75,8 +83,6 @@ export class AdvancedCMSBuilder {
       }),
     ];
 
-    // signing-time attribute is OPTIONAL for CAdES-BES per ETSI EN 319 122-1
-    // but recommended for general use. Include unless explicitly omitted (null/undefined).
     if (signingTime) {
       attributes.push(new pkijs.Attribute({
         type: CMS_ATTRIBUTES.SIGNING_TIME,
@@ -84,12 +90,7 @@ export class AdvancedCMSBuilder {
       }));
     }
 
-    // signing-certificate-v2 is REQUIRED for CAdES-BES/PAdES-B-Baseline
-    // per ETSI EN 319 122-1 Section 5.2.2
-    if (signerCert && eidasLevel !== EIDAS_LEVELS.LEGACY) {
-      const signingCertAttr = buildSigningCertificateV2Attribute(signerCert, hashAlgorithm);
-      attributes.push(signingCertAttr);
-    }
+    attributes.push(...extraAttributes);
 
     return attributes.sort((a, b) => a.type.localeCompare(b.type));
   }
@@ -103,7 +104,7 @@ export class AdvancedCMSBuilder {
     signingTime = new Date(),
     tsaResponse = null,
     ltvData = null,
-    eidasLevel = EIDAS_LEVELS.BASELINE,
+    extraAttributes = [],
   }) {
     if (!contentBuffer || !Buffer.isBuffer(contentBuffer)) {
       throw new ValidationError("contentBuffer must be a Buffer");
@@ -122,7 +123,7 @@ export class AdvancedCMSBuilder {
       hashAlgorithm,
       signingTime,
       signerCert: leafCert,
-      eidasLevel,
+      extraAttributes,
     });
 
     const sigAlgOid = getSignatureAlgorithmOID(signatureAlgorithm);

@@ -118,6 +118,7 @@ import { PdfSigner, createProvider } from "pdf-signer";
 const provider = await createProvider("aws-kms", {
     keyId: "your-kms-key-id",
     region: "us-east-1",
+    certificatePem: process.env.SIGNING_CERT_PEM,
     credentials: {
         accessKeyId: "...",
         secretAccessKey: "...",
@@ -126,6 +127,25 @@ const provider = await createProvider("aws-kms", {
 
 await provider.initialize();
 // ... rest of the signing logic remains the same ...
+```
+
+### Sign with a Unified KMS Provider
+
+```javascript
+import { KMSProvider, awsDriver } from "pdf-signer";
+
+const provider = new KMSProvider({
+    driver: awsDriver,
+    keyId: "your-kms-key-id",
+    region: "us-east-1",
+    certificatePem: process.env.SIGNING_CERT_PEM,
+    credentials: {
+        accessKeyId: "...",
+        secretAccessKey: "...",
+    },
+});
+
+await provider.initialize();
 ```
 
 ### Sign with SoftHSM (PKCS#11)
@@ -181,6 +201,44 @@ const provider = new P12Provider({
 });
 await provider.initialize();
 ```
+
+#### `SoftHSMProvider(config)`
+
+Creates a provider for PKCS#11-compatible HSMs, including SoftHSM.
+
+- **`config`**:
+  - `libraryPath` (string): Path to the PKCS#11 module.
+  - `slot` (number): Token slot index.
+  - `pin` (string): User PIN for the token.
+  - `keyLabel` (string): Label of the private key object.
+  - `certLabel` (string): Optional label of the certificate object.
+  - `certPath` (string): Optional PEM path used when the token does not expose the full chain.
+
+#### `KMSProvider(config)`
+
+Creates a provider for cloud KMS backends through a driver.
+
+- **`config`**:
+  - `driver` (object): One of `awsDriver`, `cloudKMSDriver`, or `azureKeyVaultDriver`.
+  - `certificatePem` (string): PEM-encoded leaf signing certificate. Required.
+  - `certificateChainPems` (string[]): Optional PEM-encoded certificate chain.
+  - `credentials` (object): Optional cloud-provider credentials.
+
+Provider-specific fields:
+
+- `awsDriver`:
+  - `keyId` (string): AWS KMS key ID or ARN.
+  - `region` (string): AWS region.
+- `cloudKMSDriver`:
+  - `projectId` (string): GCP project ID.
+  - `locationId` (string): KMS location.
+  - `keyRingId` (string): KMS key ring name.
+  - `keyId` (string): KMS key name.
+  - `keyVersionId` (string): Optional key version.
+- `azureKeyVaultDriver`:
+  - `vaultUrl` (string): Azure Key Vault URL.
+  - `keyName` (string): Key name.
+  - `keyVersion` (string): Optional key version.
 
 ### `PdfSigner(options)`
 
@@ -335,11 +393,12 @@ HSM_PIN=1234 TSA_URL=http://timestamp.digicert.com bun examples/sign-with-sofths
 
 | Provider | Type | Description |
 | :--- | :--- | :--- |
+| `PemProvider` | File | Signs using PEM certificate and key material. |
 | `P12Provider` | File | Signs using a `.p12`/`.pfx` certificate file. |
 | `SoftHSMProvider` | PKCS#11 | Integrates with Hardware/Software HSMs via PKCS#11. |
-| `AWSKMSProvider` | Cloud KMS | Signs using AWS KMS asymmetric keys. |
-| `CloudKMSProvider` | Cloud KMS | Signs using Google Cloud KMS HSM or software keys. |
-| `AzureKeyVaultProvider`| Cloud KMS | Signs using Azure Key Vault Keys. |
+| `KMSProvider` + `awsDriver` | Cloud KMS | Signs using AWS KMS asymmetric keys. |
+| `KMSProvider` + `cloudKMSDriver` | Cloud KMS | Signs using Google Cloud KMS HSM or software keys. |
+| `KMSProvider` + `azureKeyVaultDriver` | Cloud KMS | Signs using Azure Key Vault Keys. |
 
 ## Dependencies
 

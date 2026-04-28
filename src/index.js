@@ -12,15 +12,15 @@ export { BaseProvider } from "./providers/BaseProvider.js";
 export { P12Provider } from "./providers/P12Provider.js";
 export { PemProvider } from "./providers/PemProvider.js";
 export { SoftHSMProvider } from "./providers/SoftHSMProvider.js";
-export { CloudKMSProvider } from "./providers/CloudKMSProvider.js";
-export { AWSKMSProvider } from "./providers/AWSKMSProvider.js";
-export { AzureKeyVaultProvider } from "./providers/AzureKeyVaultProvider.js";
+export { KMSProvider } from "./providers/KMSProvider.js";
+export { awsDriver, cloudKMSDriver, azureKeyVaultDriver } from "./providers/drivers/index.js";
 
 // Timestamp support
 export { TimestampProvider } from "./utils/TimestampProvider.js";
 
 // Certificate utilities
 export { CertificateUtils, ATTRIBUTE_OIDS, EXTENSION_OIDS } from "./utils/CertificateUtils.js";
+export { CertificateValidator } from "./utils/CertificateValidator.js";
 
 // Configuration constants
 export * from "./core/constants.js";
@@ -41,8 +41,11 @@ export {
 // ============================================================================
 
 // Signature internals (for advanced customization)
+export { SigningConfig } from "./core/SigningConfig.js";
+export { ByteRangeManager } from "./core/ByteRangeManager.js";
 export { PdfProcessor } from "./core/PdfProcessor.js";
 export { SignatureContext } from "./core/SignatureContext.js";
+export { SigningPipeline } from "./core/SigningPipeline.js";
 export { LtvManager } from "./core/LtvManager.js";
 export { SignatureExtractor } from "./core/SignatureExtractor.js";
 export { AdvancedCMSBuilder } from "./core/AdvancedCMSBuilder.js";
@@ -51,13 +54,14 @@ export { SignatureVerifier } from "./core/SignatureVerifier.js";
 export { PdfIncrementalUpdater } from "./core/PdfIncrementalUpdater.js";
 
 // Provider configuration
-import { 
+import {
     ProviderType,
     validateProviderConfig,
     createProviderConfig,
+    resolveFileOrInline,
 } from "./core/ProviderConfigSchema.js";
 
-export { ProviderType, validateProviderConfig, createProviderConfig };
+export { ProviderType, validateProviderConfig, createProviderConfig, resolveFileOrInline };
 
 // Provider pooling (for high-performance scenarios)
 export { ProviderPool } from "./core/ProviderPool.js";
@@ -65,9 +69,13 @@ export { ProviderPool } from "./core/ProviderPool.js";
 // Buffer utilities
 export { BufferUtils } from "./utils/BufferUtils.js";
 
+// Revocation checking
+export { RevocationChecker } from "./utils/RevocationChecker.js";
+export { OCSPChecker } from "./utils/OCSPChecker.js";
+export { CRLChecker } from "./utils/CRLChecker.js";
+
 // OCSP utilities
 export { OCSPBatcher } from "./utils/OCSPBatcher.js";
-export { OCSPChecker } from "./utils/OCSPChecker.js";
 
 // Timestamp internals
 export { RFC3161Protocol } from "./utils/RFC3161Protocol.js";
@@ -101,19 +109,19 @@ export async function createProvider(type, config = {}) {
             return new SoftHSMProvider(normalizedConfig);
         },
         "aws-kms": async () => {
-            const { AWSKMSProvider } =
-                await import("./providers/AWSKMSProvider.js");
-            return new AWSKMSProvider(normalizedConfig);
+            const { KMSProvider } = await import("./providers/KMSProvider.js");
+            const { awsDriver } = await import("./providers/drivers/AWSDriver.js");
+            return new KMSProvider({ ...normalizedConfig, driver: awsDriver });
         },
         "cloud-kms": async () => {
-            const { CloudKMSProvider } =
-                await import("./providers/CloudKMSProvider.js");
-            return new CloudKMSProvider(normalizedConfig);
+            const { KMSProvider } = await import("./providers/KMSProvider.js");
+            const { cloudKMSDriver } = await import("./providers/drivers/CloudKMSDriver.js");
+            return new KMSProvider({ ...normalizedConfig, driver: cloudKMSDriver });
         },
         "azure-kv": async () => {
-            const { AzureKeyVaultProvider } =
-                await import("./providers/AzureKeyVaultProvider.js");
-            return new AzureKeyVaultProvider(normalizedConfig);
+            const { KMSProvider } = await import("./providers/KMSProvider.js");
+            const { azureKeyVaultDriver } = await import("./providers/drivers/AzureKeyVaultDriver.js");
+            return new KMSProvider({ ...normalizedConfig, driver: azureKeyVaultDriver });
         },
     };
 
