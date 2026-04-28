@@ -15,8 +15,7 @@ export class PdfProcessor {
     this.logger = options.logger || defaultLogger;
     this.byteRange = options.byteRange || new ByteRangeManager();
     this.incrementalUpdater =
-      options.incrementalUpdater ||
-      new PdfIncrementalUpdater({ logger: this.logger });
+      options.incrementalUpdater || new PdfIncrementalUpdater({ logger: this.logger });
     this.formHandler =
       options.formHandler ||
       new PdfFormHandler({
@@ -24,8 +23,7 @@ export class PdfProcessor {
         signaturePlaceholderSize: options.signaturePlaceholderSize,
       });
     this.appearanceBuilder =
-      options.appearanceBuilder ||
-      new SignatureAppearanceBuilder({ logger: this.logger });
+      options.appearanceBuilder || new SignatureAppearanceBuilder({ logger: this.logger });
   }
 
   /**
@@ -39,7 +37,7 @@ export class PdfProcessor {
       ...context.options,
       ...metadata,
     };
-    
+
     // 1. Manage DSS for LTV
     if (context.ltvData) {
       this.logger.info("[PdfProcessor] Embedding DSS for LTV...");
@@ -106,7 +104,7 @@ export class PdfProcessor {
 
     return {
       pdfBytes: finalPdf,
-      ...byteRangeInfo
+      ...byteRangeInfo,
     };
   }
 

@@ -8,8 +8,12 @@ import { CERTIFICATE_EXTENSIONS, SIGNATURE_ALGORITHMS, OCSP_OIDS } from "../core
 export class OCSPChecker extends RevocationChecker {
   static defaultTimeout = parseInt(process.env.OCSP_TIMEOUT, 10) || 10000;
 
-  get _name() { return "OCSP"; }
-  get _noUrlReason() { return "No OCSP URL"; }
+  get _name() {
+    return "OCSP";
+  }
+  get _noUrlReason() {
+    return "No OCSP URL";
+  }
 
   async _checkWithUrl(url, cert, issuerCert) {
     const hashAlgo = this._selectOCSPHashAlgorithm(issuerCert);
@@ -23,11 +27,15 @@ export class OCSPChecker extends RevocationChecker {
 
     const ocspRequestBuffer = Buffer.from(ocspReq.toSchema().toBER(false));
 
-    const { buffer: responseBuffer } = await this._fetchBuffer(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/ocsp-request" },
-      body: ocspRequestBuffer,
-    }, this.timeout);
+    const { buffer: responseBuffer } = await this._fetchBuffer(
+      url,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/ocsp-request" },
+        body: ocspRequestBuffer,
+      },
+      this.timeout,
+    );
 
     const ocspRes = pkijs.OCSPResponse.fromBER(BufferUtils.toArrayBuffer(responseBuffer));
     const result = await ocspRes.getCertificateStatus(cert, issuerCert);
@@ -40,7 +48,9 @@ export class OCSPChecker extends RevocationChecker {
   }
 
   _getUrl(cert) {
-    const aia = cert.extensions?.find(ext => ext.extnID === CERTIFICATE_EXTENSIONS.AUTHORITY_INFO_ACCESS);
+    const aia = cert.extensions?.find(
+      (ext) => ext.extnID === CERTIFICATE_EXTENSIONS.AUTHORITY_INFO_ACCESS,
+    );
     if (!aia) return null;
 
     try {
@@ -54,7 +64,9 @@ export class OCSPChecker extends RevocationChecker {
           }
         }
       }
-    } catch (_e) { /* fall through */ }
+    } catch (_e) {
+      /* fall through */
+    }
     return null;
   }
 

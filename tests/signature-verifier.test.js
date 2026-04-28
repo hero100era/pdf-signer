@@ -9,10 +9,13 @@ import { ByteRangeManager } from "../src/core/ByteRangeManager.js";
 import { SignatureVerifier } from "../src/core/SignatureVerifier.js";
 
 if (crypto.webcrypto) {
-  pkijs.setEngine("nodejs", new pkijs.CryptoEngine({
-    crypto,
-    substituteSource: crypto.webcrypto
-  }));
+  pkijs.setEngine(
+    "nodejs",
+    new pkijs.CryptoEngine({
+      crypto,
+      substituteSource: crypto.webcrypto,
+    }),
+  );
 }
 
 async function createTestPdf() {

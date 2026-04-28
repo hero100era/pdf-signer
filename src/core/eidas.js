@@ -23,11 +23,11 @@ import { normalizeHashName } from "./algorithms.js";
 
 // PAdES SubFilter values per ETSI EN 319 142-1
 export const PADES_SUBFILTERS = {
-    BASIC: "ETSI.CAdES.detached",
-    BASELINE: "ETSI.CAdES.detached",
-    T_LEVEL: "ETSI.CAdES.detached",
-    LT_LEVEL: "ETSI.CAdES.detached",
-    LTA_LEVEL: "ETSI.CAdES.detached",
+  BASIC: "ETSI.CAdES.detached",
+  BASELINE: "ETSI.CAdES.detached",
+  T_LEVEL: "ETSI.CAdES.detached",
+  LT_LEVEL: "ETSI.CAdES.detached",
+  LTA_LEVEL: "ETSI.CAdES.detached",
 };
 
 // Legacy Adobe SubFilter (not eIDAS compliant but widely supported)
@@ -37,16 +37,16 @@ export const LEGACY_SUBFILTER = "adbe.pkcs7.detached";
  * eIDAS compliance levels
  */
 export const EIDAS_LEVELS = {
-    /** Not eIDAS compliant - legacy Adobe PPKLite */
-    LEGACY: "legacy",
-    /** PAdES-B-Baseline - basic CAdES-BES signature */
-    BASELINE: "baseline",
-    /** PAdES-T - includes trusted timestamp */
-    T: "t-level",
-    /** PAdES-LT - includes validation data (DSS) */
-    LT: "lt-level",
-    /** PAdES-LTA - includes archival timestamp */
-    LTA: "lta-level",
+  /** Not eIDAS compliant - legacy Adobe PPKLite */
+  LEGACY: "legacy",
+  /** PAdES-B-Baseline - basic CAdES-BES signature */
+  BASELINE: "baseline",
+  /** PAdES-T - includes trusted timestamp */
+  T: "t-level",
+  /** PAdES-LT - includes validation data (DSS) */
+  LT: "lt-level",
+  /** PAdES-LTA - includes archival timestamp */
+  LTA: "lta-level",
 };
 
 // OIDs formerly defined here are now imported from ./oids.js (CMS_ATTRIBUTES)
@@ -61,48 +61,46 @@ export const EIDAS_LEVELS = {
  * @throws {Error} If SHA-1 is used (not allowed for eIDAS)
  */
 export function buildESSCertIDv2(cert, hashAlgorithm = "SHA-256") {
-    if (hashAlgorithm.toUpperCase() === "SHA-1" || hashAlgorithm.toUpperCase() === "SHA1") {
-        throw new Error("SHA-1 is not permitted for eIDAS compliant signatures per ETSI TS 119 312");
-    }
+  if (hashAlgorithm.toUpperCase() === "SHA-1" || hashAlgorithm.toUpperCase() === "SHA1") {
+    throw new Error("SHA-1 is not permitted for eIDAS compliant signatures per ETSI TS 119 312");
+  }
 
-    const certDer = cert.toSchema().toBER(false);
-    const certHash = crypto.createHash(normalizeHashName(hashAlgorithm))
-        .update(Buffer.from(certDer))
-        .digest();
+  const certDer = cert.toSchema().toBER(false);
+  const certHash = crypto
+    .createHash(normalizeHashName(hashAlgorithm))
+    .update(Buffer.from(certDer))
+    .digest();
 
-    // Algorithm identifier for SHA-256
-    const hashAlgOid = HASH_ALGORITHMS[hashAlgorithm] || HASH_ALGORITHMS["SHA-256"];
-    const algorithmIdentifier = new asn1js.Sequence({
+  // Algorithm identifier for SHA-256
+  const hashAlgOid = HASH_ALGORITHMS[hashAlgorithm] || HASH_ALGORITHMS["SHA-256"];
+  const algorithmIdentifier = new asn1js.Sequence({
+    value: [new asn1js.ObjectIdentifier({ value: hashAlgOid }), new asn1js.Null()],
+  });
+
+  // IssuerSerial structure
+  const issuerSerial = new asn1js.Sequence({
+    value: [
+      // GeneralNames containing the issuer name
+      new asn1js.Sequence({
         value: [
-            new asn1js.ObjectIdentifier({ value: hashAlgOid }),
-            new asn1js.Null(),
+          new asn1js.Constructed({
+            idBlock: { tagClass: 2, tagNumber: 4 },
+            value: [cert.issuer.toSchema()],
+          }),
         ],
-    });
+      }),
+      // Serial number
+      new asn1js.Integer({ valueHex: cert.serialNumber.valueBlock.valueHex }),
+    ],
+  });
 
-    // IssuerSerial structure
-    const issuerSerial = new asn1js.Sequence({
-        value: [
-            // GeneralNames containing the issuer name
-            new asn1js.Sequence({
-                value: [
-                    new asn1js.Constructed({
-                        idBlock: { tagClass: 2, tagNumber: 4 },
-                        value: [cert.issuer.toSchema()],
-                    }),
-                ],
-            }),
-            // Serial number
-            new asn1js.Integer({ valueHex: cert.serialNumber.valueBlock.valueHex }),
-        ],
-    });
-
-    return new asn1js.Sequence({
-        value: [
-            algorithmIdentifier,
-            new asn1js.OctetString({ valueHex: BufferUtils.toArrayBuffer(certHash) }),
-            issuerSerial,
-        ],
-    });
+  return new asn1js.Sequence({
+    value: [
+      algorithmIdentifier,
+      new asn1js.OctetString({ valueHex: BufferUtils.toArrayBuffer(certHash) }),
+      issuerSerial,
+    ],
+  });
 }
 
 /**
@@ -119,21 +117,21 @@ export function buildESSCertIDv2(cert, hashAlgorithm = "SHA-256") {
  * @returns {pkijs.Attribute} SigningCertificateV2 attribute
  */
 export function buildSigningCertificateV2Attribute(cert, hashAlgorithm = "SHA-256") {
-    const essCertId = buildESSCertIDv2(cert, hashAlgorithm);
+  const essCertId = buildESSCertIDv2(cert, hashAlgorithm);
 
-    const signingCertV2 = new asn1js.Sequence({
-        value: [
-            // certs: SEQUENCE OF ESSCertIDv2
-            new asn1js.Sequence({
-                value: [essCertId],
-            }),
-        ],
-    });
+  const signingCertV2 = new asn1js.Sequence({
+    value: [
+      // certs: SEQUENCE OF ESSCertIDv2
+      new asn1js.Sequence({
+        value: [essCertId],
+      }),
+    ],
+  });
 
-    return new pkijs.Attribute({
-        type: CMS_ATTRIBUTES.SIGNING_CERTIFICATE_V2,
-        values: [signingCertV2],
-    });
+  return new pkijs.Attribute({
+    type: CMS_ATTRIBUTES.SIGNING_CERTIFICATE_V2,
+    values: [signingCertV2],
+  });
 }
 
 /**
@@ -154,12 +152,12 @@ export function buildSigningCertificateV2Attribute(cert, hashAlgorithm = "SHA-25
  * @returns {boolean} True if PAdES-B-Baseline compliant
  */
 export function isPAdESBaselineCompliant(options) {
-    return (
-        options.subFilter === PADES_SUBFILTERS.BASIC &&
-        options.hasSigningCertificateV2 === true &&
-        options.hasContentType === true &&
-        options.hasMessageDigest === true
-    );
+  return (
+    options.subFilter === PADES_SUBFILTERS.BASIC &&
+    options.hasSigningCertificateV2 === true &&
+    options.hasContentType === true &&
+    options.hasMessageDigest === true
+  );
 }
 
 /**
@@ -169,10 +167,10 @@ export function isPAdESBaselineCompliant(options) {
  * @returns {string} PDF SubFilter value
  */
 export function getPAdESSubFilter(level = EIDAS_LEVELS.BASELINE) {
-    if (level === EIDAS_LEVELS.LEGACY) {
-        return LEGACY_SUBFILTER;
-    }
-    return PADES_SUBFILTERS.BASIC;
+  if (level === EIDAS_LEVELS.LEGACY) {
+    return LEGACY_SUBFILTER;
+  }
+  return PADES_SUBFILTERS.BASIC;
 }
 
 /**
@@ -182,9 +180,7 @@ export function getPAdESSubFilter(level = EIDAS_LEVELS.BASELINE) {
  * @returns {boolean} True if timestamp required
  */
 export function requiresTimestamp(level) {
-    return level === EIDAS_LEVELS.T ||
-           level === EIDAS_LEVELS.LT ||
-           level === EIDAS_LEVELS.LTA;
+  return level === EIDAS_LEVELS.T || level === EIDAS_LEVELS.LT || level === EIDAS_LEVELS.LTA;
 }
 
 /**
@@ -194,8 +190,7 @@ export function requiresTimestamp(level) {
  * @returns {boolean} True if DSS required
  */
 export function requiresValidationData(level) {
-    return level === EIDAS_LEVELS.LT ||
-           level === EIDAS_LEVELS.LTA;
+  return level === EIDAS_LEVELS.LT || level === EIDAS_LEVELS.LTA;
 }
 
 /**
@@ -205,7 +200,7 @@ export function requiresValidationData(level) {
  * @returns {boolean} True if archival timestamp required
  */
 export function requiresArchivalTimestamp(level) {
-    return level === EIDAS_LEVELS.LTA;
+  return level === EIDAS_LEVELS.LTA;
 }
 
 /**
@@ -218,11 +213,11 @@ export function requiresArchivalTimestamp(level) {
  * @returns {Object} DSS dictionary content
  */
 export function buildValidationData(certs = [], ocsps = [], crls = []) {
-    return {
-        certs,
-        ocsps,
-        crls,
-    };
+  return {
+    certs,
+    ocsps,
+    crls,
+  };
 }
 
 /**
@@ -234,14 +229,14 @@ export function buildValidationData(certs = [], ocsps = [], crls = []) {
  * @returns {Object} Signature parameters
  */
 export function createEIDASParameters(options = {}) {
-    const level = options.level || EIDAS_LEVELS.BASELINE;
+  const level = options.level || EIDAS_LEVELS.BASELINE;
 
-    return {
-        level,
-        subFilter: getPAdESSubFilter(level),
-        includeTimestamp: options.includeTimestamp ?? requiresTimestamp(level),
-        includeValidationData: requiresValidationData(level),
-        includeArchivalTimestamp: requiresArchivalTimestamp(level),
-        requireSigningCertificateV2: level !== EIDAS_LEVELS.LEGACY,
-    };
+  return {
+    level,
+    subFilter: getPAdESSubFilter(level),
+    includeTimestamp: options.includeTimestamp ?? requiresTimestamp(level),
+    includeValidationData: requiresValidationData(level),
+    includeArchivalTimestamp: requiresArchivalTimestamp(level),
+    requireSigningCertificateV2: level !== EIDAS_LEVELS.LEGACY,
+  };
 }

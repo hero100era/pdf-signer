@@ -27,8 +27,7 @@ export class SignatureVerifier {
   constructor(options = {}) {
     this.verifyChain = options.verifyChain ?? true;
     this.logger = options.logger || defaultLogger;
-    this.extractor =
-      options.deps?.extractor || new SignatureExtractor({ logger: this.logger });
+    this.extractor = options.deps?.extractor || new SignatureExtractor({ logger: this.logger });
     this.byteRange = options.deps?.byteRange || new ByteRangeManager();
   }
 
@@ -54,9 +53,10 @@ export class SignatureVerifier {
    */
   async verifyAll(pdfBuffer) {
     try {
-      const sigInfos = SignatureExtractor.sortByRevision(await this.extractor.extractAll(pdfBuffer));
-      if (sigInfos.length === 0)
-        return [{ valid: false, reason: "No signature found" }];
+      const sigInfos = SignatureExtractor.sortByRevision(
+        await this.extractor.extractAll(pdfBuffer),
+      );
+      if (sigInfos.length === 0) return [{ valid: false, reason: "No signature found" }];
 
       const context = new SignatureContext(pdfBuffer, {});
       const pdfDoc = await context.getPdfDoc();
@@ -67,9 +67,7 @@ export class SignatureVerifier {
           const result = await this._verifySignature(sigInfo, pdfBuffer, pdfDoc);
           results.push(result);
         } catch (e) {
-          this.logger.error(
-            `Verification of ${sigInfo.fieldName} failed: ${e.message}`,
-          );
+          this.logger.error(`Verification of ${sigInfo.fieldName} failed: ${e.message}`);
           results.push({
             valid: false,
             reason: e.message,
@@ -90,13 +88,8 @@ export class SignatureVerifier {
    * @private
    */
   async _verifySignature(sigInfo, pdfBuffer, pdfDoc) {
-    const bytesToVerify = this.byteRange.extractBytesToSign(
-      pdfBuffer,
-      sigInfo.byteRange,
-    );
-    const cms = pkijs.ContentInfo.fromBER(
-      BufferUtils.toArrayBuffer(sigInfo.signature),
-    );
+    const bytesToVerify = this.byteRange.extractBytesToSign(pdfBuffer, sigInfo.byteRange);
+    const cms = pkijs.ContentInfo.fromBER(BufferUtils.toArrayBuffer(sigInfo.signature));
     const signedData = new pkijs.SignedData({
       schema: cms.content,
     });
@@ -108,10 +101,14 @@ export class SignatureVerifier {
       checkChain,
     });
 
-    const isValid =
-      result === true || result?.signatureVerify === true;
+    const isValid = result === true || result?.signatureVerify === true;
 
-    const eidasCompliance = await this._checkEidasCompliance(sigInfo, signedData, bytesToVerify, pdfDoc);
+    const eidasCompliance = await this._checkEidasCompliance(
+      sigInfo,
+      signedData,
+      bytesToVerify,
+      pdfDoc,
+    );
 
     // eIDAS: For T-level and above, timestamp MUST be valid
     if (
@@ -123,8 +120,7 @@ export class SignatureVerifier {
         return {
           valid: false,
           reason:
-            eidasCompliance.timestampError ||
-            "Timestamp validation failed for T-level or above",
+            eidasCompliance.timestampError || "Timestamp validation failed for T-level or above",
           fieldName: sigInfo.fieldName,
           eidasCompliance,
         };
@@ -151,9 +147,7 @@ export class SignatureVerifier {
     const hasSigningCertificateV2 = signedAttrs.some(
       (attr) => attr.type === CMS_ATTRIBUTES.SIGNING_CERTIFICATE_V2,
     );
-    const hasContentType = signedAttrs.some(
-      (attr) => attr.type === CMS_ATTRIBUTES.CONTENT_TYPE,
-    );
+    const hasContentType = signedAttrs.some((attr) => attr.type === CMS_ATTRIBUTES.CONTENT_TYPE);
     const hasMessageDigest = signedAttrs.some(
       (attr) => attr.type === CMS_ATTRIBUTES.MESSAGE_DIGEST,
     );
@@ -174,9 +168,7 @@ export class SignatureVerifier {
     }
 
     const subFilterStr = sigInfo.subFilter?.toString() || "";
-    const subFilter = subFilterStr.startsWith("/")
-      ? subFilterStr.slice(1)
-      : subFilterStr;
+    const subFilter = subFilterStr.startsWith("/") ? subFilterStr.slice(1) : subFilterStr;
 
     const eidasCompliance = {
       padesBaseline: isDocTimeStamp
@@ -215,26 +207,19 @@ export class SignatureVerifier {
    * @private
    */
   async _validateTimestamps(sigInfo, signerInfo, unsignedAttrs, bytesToVerify) {
-    const tspAttr = unsignedAttrs.find(
-      (attr) => attr.type === CMS_ATTRIBUTES.TIMESTAMP_TOKEN,
-    );
+    const tspAttr = unsignedAttrs.find((attr) => attr.type === CMS_ATTRIBUTES.TIMESTAMP_TOKEN);
     const hasTimestamp = !!tspAttr;
     let timestampValid = false;
     let timestampError = null;
 
     const subFilterStr = sigInfo.subFilter?.toString() || "";
-    const subFilter = subFilterStr.startsWith("/")
-      ? subFilterStr.slice(1)
-      : subFilterStr;
-    const isDocTimeStamp =
-      sigInfo.type === "DocTimeStamp" || subFilter === "ETSI.RFC3161";
+    const subFilter = subFilterStr.startsWith("/") ? subFilterStr.slice(1) : subFilterStr;
+    const isDocTimeStamp = sigInfo.type === "DocTimeStamp" || subFilter === "ETSI.RFC3161";
 
     if (hasTimestamp) {
       try {
         const tspToken = Buffer.from(tspAttr.values[0].toBER(false));
-        const sigValue = Buffer.from(
-          signerInfo.signature.valueBlock.valueHex,
-        );
+        const sigValue = Buffer.from(signerInfo.signature.valueBlock.valueHex);
 
         const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
         if (!hashAlg) throw new Error("Could not determine hash algorithm from TSTInfo");
@@ -254,7 +239,8 @@ export class SignatureVerifier {
       try {
         const tspToken = sigInfo.signature;
         const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
-        if (!hashAlg) throw new Error("Could not determine hash algorithm from DocTimeStamp TSTInfo");
+        if (!hashAlg)
+          throw new Error("Could not determine hash algorithm from DocTimeStamp TSTInfo");
 
         const sigHash = crypto.createHash(hashAlg).update(bytesToVerify).digest();
 
@@ -279,16 +265,12 @@ export class SignatureVerifier {
    */
   _extractTSTInfoHashAlgorithm(tspTokenBuffer) {
     try {
-      const asn1 = asn1js.fromBER(
-        BufferUtils.toArrayBuffer(tspTokenBuffer),
-      );
+      const asn1 = asn1js.fromBER(BufferUtils.toArrayBuffer(tspTokenBuffer));
       const contentInfo = new pkijs.ContentInfo({ schema: asn1.result });
       const signedData = new pkijs.SignedData({
         schema: contentInfo.content,
       });
-      const tstInfoAsn1 = asn1js.fromBER(
-        signedData.encapContentInfo.eContent.valueBlock.valueHex,
-      );
+      const tstInfoAsn1 = asn1js.fromBER(signedData.encapContentInfo.eContent.valueBlock.valueHex);
       const tstInfo = new pkijs.TSTInfo({ schema: tstInfoAsn1.result });
 
       const hashAlgOid = tstInfo.messageImprint.hashAlgorithm.algorithmId;
@@ -303,7 +285,9 @@ export class SignatureVerifier {
 
       return oidToHash[hashAlgOid] || "sha256";
     } catch (e) {
-      this.logger.error(`[SignatureVerifier] Failed to extract hash algorithm from TSTInfo: ${e.message}`);
+      this.logger.error(
+        `[SignatureVerifier] Failed to extract hash algorithm from TSTInfo: ${e.message}`,
+      );
       return "";
     }
   }
@@ -314,8 +298,7 @@ export class SignatureVerifier {
    */
   _detectQSCDFromCerts(signedData) {
     try {
-      if (!signedData.certificates || signedData.certificates.length === 0)
-        return false;
+      if (!signedData.certificates || signedData.certificates.length === 0) return false;
       const leafCert = signedData.certificates[0];
       return CertificateUtils.getQCStatements(leafCert).onQSCD;
     } catch (e) {

@@ -1,140 +1,138 @@
 // src/core/algorithms.js
 
-import {
-    HASH_ALGORITHMS,
-} from "./oids.js";
+import { HASH_ALGORITHMS } from "./oids.js";
 
 /**
  * Unified algorithm configuration.
  * Single source of truth for all algorithm mappings.
  */
 export const ALGORITHMS = {
-    SHA256withRSA: {
-        hash: "SHA-256",
-        scheme: "rsa",
-        oid: "1.2.840.113549.1.1.11",
-        aws: "RSASSA_PKCS1_V1_5_SHA_256",
-        pkcs11: "CKM_SHA256_RSA_PKCS",
-        azure: "RS256",
-    },
-    SHA384withRSA: {
-        hash: "SHA-384",
-        scheme: "rsa",
-        oid: "1.2.840.113549.1.1.12",
-        aws: "RSASSA_PKCS1_V1_5_SHA_384",
-        pkcs11: "CKM_SHA384_RSA_PKCS",
-        azure: "RS384",
-    },
-    SHA512withRSA: {
-        hash: "SHA-512",
-        scheme: "rsa",
-        oid: "1.2.840.113549.1.1.13",
-        aws: "RSASSA_PKCS1_V1_5_SHA_512",
-        pkcs11: "CKM_SHA512_RSA_PKCS",
-        azure: "RS512",
-    },
-    SHA256withRSAandMGF1: {
-        hash: "SHA-256",
-        scheme: "pss",
-        oid: "1.2.840.113549.1.1.10",
-        aws: "RSASSA_PSS_SHA_256",
-        pkcs11: "CKM_SHA256_RSA_PKCS_PSS",
-        azure: "PS256",
-    },
-    SHA384withRSAandMGF1: {
-        hash: "SHA-384",
-        scheme: "pss",
-        oid: "1.2.840.113549.1.1.10",
-        aws: "RSASSA_PSS_SHA_384",
-        pkcs11: "CKM_SHA384_RSA_PKCS_PSS",
-        azure: "PS384",
-    },
-    SHA512withRSAandMGF1: {
-        hash: "SHA-512",
-        scheme: "pss",
-        oid: "1.2.840.113549.1.1.10",
-        aws: "RSASSA_PSS_SHA_512",
-        pkcs11: "CKM_SHA512_RSA_PKCS_PSS",
-        azure: "PS512",
-    },
-    SHA256withECDSA: {
-        hash: "SHA-256",
-        scheme: "ecdsa",
-        oid: "1.2.840.10045.4.3.2",
-        aws: "ECDSA_SHA_256",
-        pkcs11: "CKM_ECDSA_SHA256",
-        azure: "ES256",
-    },
-    SHA384withECDSA: {
-        hash: "SHA-384",
-        scheme: "ecdsa",
-        oid: "1.2.840.10045.4.3.3",
-        aws: "ECDSA_SHA_384",
-        pkcs11: "CKM_ECDSA_SHA384",
-        azure: "ES384",
-    },
-    SHA512withECDSA: {
-        hash: "SHA-512",
-        scheme: "ecdsa",
-        oid: "1.2.840.10045.4.3.4",
-        aws: "ECDSA_SHA_512",
-        pkcs11: "CKM_ECDSA_SHA512",
-        azure: "ES512",
-    },
+  SHA256withRSA: {
+    hash: "SHA-256",
+    scheme: "rsa",
+    oid: "1.2.840.113549.1.1.11",
+    aws: "RSASSA_PKCS1_V1_5_SHA_256",
+    pkcs11: "CKM_SHA256_RSA_PKCS",
+    azure: "RS256",
+  },
+  SHA384withRSA: {
+    hash: "SHA-384",
+    scheme: "rsa",
+    oid: "1.2.840.113549.1.1.12",
+    aws: "RSASSA_PKCS1_V1_5_SHA_384",
+    pkcs11: "CKM_SHA384_RSA_PKCS",
+    azure: "RS384",
+  },
+  SHA512withRSA: {
+    hash: "SHA-512",
+    scheme: "rsa",
+    oid: "1.2.840.113549.1.1.13",
+    aws: "RSASSA_PKCS1_V1_5_SHA_512",
+    pkcs11: "CKM_SHA512_RSA_PKCS",
+    azure: "RS512",
+  },
+  SHA256withRSAandMGF1: {
+    hash: "SHA-256",
+    scheme: "pss",
+    oid: "1.2.840.113549.1.1.10",
+    aws: "RSASSA_PSS_SHA_256",
+    pkcs11: "CKM_SHA256_RSA_PKCS_PSS",
+    azure: "PS256",
+  },
+  SHA384withRSAandMGF1: {
+    hash: "SHA-384",
+    scheme: "pss",
+    oid: "1.2.840.113549.1.1.10",
+    aws: "RSASSA_PSS_SHA_384",
+    pkcs11: "CKM_SHA384_RSA_PKCS_PSS",
+    azure: "PS384",
+  },
+  SHA512withRSAandMGF1: {
+    hash: "SHA-512",
+    scheme: "pss",
+    oid: "1.2.840.113549.1.1.10",
+    aws: "RSASSA_PSS_SHA_512",
+    pkcs11: "CKM_SHA512_RSA_PKCS_PSS",
+    azure: "PS512",
+  },
+  SHA256withECDSA: {
+    hash: "SHA-256",
+    scheme: "ecdsa",
+    oid: "1.2.840.10045.4.3.2",
+    aws: "ECDSA_SHA_256",
+    pkcs11: "CKM_ECDSA_SHA256",
+    azure: "ES256",
+  },
+  SHA384withECDSA: {
+    hash: "SHA-384",
+    scheme: "ecdsa",
+    oid: "1.2.840.10045.4.3.3",
+    aws: "ECDSA_SHA_384",
+    pkcs11: "CKM_ECDSA_SHA384",
+    azure: "ES384",
+  },
+  SHA512withECDSA: {
+    hash: "SHA-512",
+    scheme: "ecdsa",
+    oid: "1.2.840.10045.4.3.4",
+    aws: "ECDSA_SHA_512",
+    pkcs11: "CKM_ECDSA_SHA512",
+    azure: "ES512",
+  },
 };
 
 export const SUPPORTED_SIGNATURE_ALGORITHMS = new Set(Object.keys(ALGORITHMS));
 
 export function assertSupportedSignatureAlgorithm(algorithm) {
-    if (!SUPPORTED_SIGNATURE_ALGORITHMS.has(algorithm)) {
-        throw new Error(
-            `Unsupported signature algorithm "${algorithm}". Supported: ${Array.from(SUPPORTED_SIGNATURE_ALGORITHMS).join(", ")}`
-        );
-    }
+  if (!SUPPORTED_SIGNATURE_ALGORITHMS.has(algorithm)) {
+    throw new Error(
+      `Unsupported signature algorithm "${algorithm}". Supported: ${Array.from(SUPPORTED_SIGNATURE_ALGORITHMS).join(", ")}`,
+    );
+  }
 }
 
 export function getHashAlgorithm(algorithm) {
-    assertSupportedSignatureAlgorithm(algorithm);
-    return ALGORITHMS[algorithm].hash;
+  assertSupportedSignatureAlgorithm(algorithm);
+  return ALGORITHMS[algorithm].hash;
 }
 
 export function getNodeHashName(algorithm) {
-    return getHashAlgorithm(algorithm).replace("-", "").toLowerCase();
+  return getHashAlgorithm(algorithm).replace("-", "").toLowerCase();
 }
 
 /**
  * Normalize a hash algorithm name (e.g. "SHA-256") to Node.js crypto name ("sha256").
  */
 export function normalizeHashName(hashAlgorithm) {
-    return hashAlgorithm.toLowerCase().replace("-", "");
+  return hashAlgorithm.toLowerCase().replace("-", "");
 }
 
 export function getSignatureScheme(algorithm) {
-    assertSupportedSignatureAlgorithm(algorithm);
-    return ALGORITHMS[algorithm].scheme;
+  assertSupportedSignatureAlgorithm(algorithm);
+  return ALGORITHMS[algorithm].scheme;
 }
 
 export function getHashOID(algorithmOrHash) {
-    const hash = ALGORITHMS[algorithmOrHash]?.hash || algorithmOrHash;
-    return HASH_ALGORITHMS[hash] || HASH_ALGORITHMS.SHA256;
+  const hash = ALGORITHMS[algorithmOrHash]?.hash || algorithmOrHash;
+  return HASH_ALGORITHMS[hash] || HASH_ALGORITHMS.SHA256;
 }
 
 export function getSignatureAlgorithmOID(algorithm) {
-    return ALGORITHMS[algorithm]?.oid;
+  return ALGORITHMS[algorithm]?.oid;
 }
 
 // Provider-specific getters
 export function getAWSKMSAlgorithm(algorithm) {
-    assertSupportedSignatureAlgorithm(algorithm);
-    return ALGORITHMS[algorithm].aws;
+  assertSupportedSignatureAlgorithm(algorithm);
+  return ALGORITHMS[algorithm].aws;
 }
 
 export function getPKCS11Mechanism(algorithm) {
-    assertSupportedSignatureAlgorithm(algorithm);
-    return ALGORITHMS[algorithm].pkcs11;
+  assertSupportedSignatureAlgorithm(algorithm);
+  return ALGORITHMS[algorithm].pkcs11;
 }
 
 export function getAzureKeyVaultAlgorithm(algorithm) {
-    assertSupportedSignatureAlgorithm(algorithm);
-    return ALGORITHMS[algorithm].azure;
+  assertSupportedSignatureAlgorithm(algorithm);
+  return ALGORITHMS[algorithm].azure;
 }

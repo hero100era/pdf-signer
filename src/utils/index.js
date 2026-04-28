@@ -12,9 +12,9 @@ export { RFC3161Protocol } from "./RFC3161Protocol.js";
 export { HttpTimestampClient } from "./HttpTimestampClient.js";
 export { fetchWithTimeout } from "./HttpUtils.js";
 export {
-    PdfSignerError,
-    ProviderError,
-    ValidationError,
-    StructureError,
-    CryptoError,
+  PdfSignerError,
+  ProviderError,
+  ValidationError,
+  StructureError,
+  CryptoError,
 } from "./Errors.js";

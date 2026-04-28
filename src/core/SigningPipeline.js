@@ -51,7 +51,10 @@ export class SigningPipeline {
 
     const bytesToSign = this.pdfProcessor.extractBytesToSign(pdfBytes, byteRange);
     const cmsSignature = await this._createSignatureStructure(
-      context, provider, bytesToSign, signOpts,
+      context,
+      provider,
+      bytesToSign,
+      signOpts,
     );
 
     if (cmsSignature.length * 2 > signatureLength) {
@@ -59,11 +62,21 @@ export class SigningPipeline {
     }
 
     let signedPdf = this.pdfProcessor.insertSignature(
-      pdfBytes, cmsSignature, signatureOffset, signatureLength,
+      pdfBytes,
+      cmsSignature,
+      signatureOffset,
+      signatureLength,
     );
     await context.updatePdfBuffer(signedPdf);
 
-    return this._finalizeSignature(context, signedPdf, cmsSignature, eidasLevel, includeLTV, logger);
+    return this._finalizeSignature(
+      context,
+      signedPdf,
+      cmsSignature,
+      eidasLevel,
+      includeLTV,
+      logger,
+    );
   }
 
   /**
@@ -88,7 +101,10 @@ export class SigningPipeline {
     const timestampToken = await this.timestampProvider.getTimestamp(bytesToSign, hashAlgorithm);
 
     return this.pdfProcessor.insertSignature(
-      pdfBytes, timestampToken, signatureOffset, signatureLength,
+      pdfBytes,
+      timestampToken,
+      signatureOffset,
+      signatureLength,
     );
   }
 
@@ -99,8 +115,10 @@ export class SigningPipeline {
     const certChainPems = await provider.getCertificateChain();
     const leafCert = CertificateUtils.fromPem(certChainPems[0]);
 
-    if (context.signingTime < leafCert.notBefore.value ||
-        context.signingTime > leafCert.notAfter.value) {
+    if (
+      context.signingTime < leafCert.notBefore.value ||
+      context.signingTime > leafCert.notAfter.value
+    ) {
       throw new ValidationError("Signing time is outside certificate validity period.");
     }
 
@@ -113,20 +131,21 @@ export class SigningPipeline {
     context.setLtvData(ltvData);
   }
 
-  async _createSignatureStructure(context, provider, bytesToSign, { algorithm, eidasLevel, logger }) {
+  async _createSignatureStructure(
+    context,
+    provider,
+    bytesToSign,
+    { algorithm, eidasLevel, logger },
+  ) {
     const hashAlgorithm = getHashAlgorithm(algorithm);
 
     if (normalizeHashName(hashAlgorithm) === "sha1" && eidasLevel !== EIDAS_LEVELS.LEGACY) {
-      throw new Error(
-        `SHA-1 is not permitted for eIDAS ${eidasLevel} signatures.`,
-      );
+      throw new Error(`SHA-1 is not permitted for eIDAS ${eidasLevel} signatures.`);
     }
 
     const extraAttributes = [];
     if (context.leafCert && eidasLevel !== EIDAS_LEVELS.LEGACY) {
-      extraAttributes.push(
-        buildSigningCertificateV2Attribute(context.leafCert, hashAlgorithm),
-      );
+      extraAttributes.push(buildSigningCertificateV2Attribute(context.leafCert, hashAlgorithm));
     }
 
     const authAttrBytes = this.cmsBuilder.buildAuthenticatedAttributesBytes({
@@ -167,21 +186,24 @@ export class SigningPipeline {
       const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
 
       const modifiedRefs = this.ltvManager.addVriEntry(
-        pdfDoc, cmsSignature, context.ltvData, this.pdfProcessor.formHandler,
+        pdfDoc,
+        cmsSignature,
+        context.ltvData,
+        this.pdfProcessor.formHandler,
       );
 
       signedPdf = await this.pdfProcessor.incrementalUpdater.saveIncremental(
-        pdfDoc, signedPdf, modifiedRefs, originalLargestObjNum,
+        pdfDoc,
+        signedPdf,
+        modifiedRefs,
+        originalLargestObjNum,
       );
       await context.updatePdfBuffer(signedPdf);
     }
 
     if (eidasLevel === EIDAS_LEVELS.LTA) {
       logger.info("[SigningPipeline] Appending Document Timestamp for PAdES-LTA...");
-      return this.addDocumentTimestamp(
-        signedPdf,
-        { algorithm: context.options.algorithm, logger },
-      );
+      return this.addDocumentTimestamp(signedPdf, { algorithm: context.options.algorithm, logger });
     }
 
     return signedPdf;

@@ -1,10 +1,6 @@
 // src/core/ByteRangeManager.js
 import { StructureError, CryptoError } from "../utils/Errors.js";
-import {
-  BYTERANGE_PLACEHOLDER,
-  MIN_SIGNATURE_HEX,
-  MAX_SIGNATURE_HEX,
-} from "./constants.js";
+import { BYTERANGE_PLACEHOLDER, MIN_SIGNATURE_HEX, MAX_SIGNATURE_HEX } from "./constants.js";
 
 /**
  * Manages ByteRange placeholder discovery and signature insertion in PDF buffers.
@@ -27,11 +23,13 @@ export class ByteRangeManager {
     while (searchPos > 0) {
       byteRangeOffset = pdfBytes.lastIndexOf(brSearch, searchPos);
       if (byteRangeOffset === -1) break;
-      
+
       // Check if this match follows our placeholder pattern by converting only a small slice
-      const slice = pdfBytes.slice(byteRangeOffset, Math.min(pdfBytes.length, byteRangeOffset + 128)).toString("latin1");
+      const slice = pdfBytes
+        .slice(byteRangeOffset, Math.min(pdfBytes.length, byteRangeOffset + 128))
+        .toString("latin1");
       const pattern = new RegExp(
-        `^\\/ByteRange\\s*\\[\\s*0\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s*\\]`
+        `^\\/ByteRange\\s*\\[\\s*0\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s+${BYTERANGE_PLACEHOLDER}\\s*\\]`,
       );
       const match = pattern.exec(slice);
       if (match) {
@@ -48,7 +46,10 @@ export class ByteRangeManager {
     // Find start of dictionary backwards from ByteRange
     const dictStart = pdfBytes.lastIndexOf(Buffer.from("<<"), byteRangeOffset);
     if (dictStart === -1) {
-      throw new StructureError("Could not find start of signature dictionary", "missing-dict-start");
+      throw new StructureError(
+        "Could not find start of signature dictionary",
+        "missing-dict-start",
+      );
     }
 
     // Search for /Contents within a reasonable distance from the dictionary start
@@ -57,13 +58,19 @@ export class ByteRangeManager {
     const contentsMatch = /\/Contents\s*</g.exec(searchArea);
 
     if (!contentsMatch) {
-      throw new StructureError("Signature placeholder not found - /Contents missing", "missing-contents");
+      throw new StructureError(
+        "Signature placeholder not found - /Contents missing",
+        "missing-contents",
+      );
     }
 
     const signatureOffset = dictStart + contentsMatch.index + contentsMatch[0].length;
     const signatureEnd = pdfBytes.indexOf(Buffer.from(">"), signatureOffset);
     if (signatureEnd === -1) {
-      throw new StructureError("Invalid signature placeholder - hex string not closed", "invalid-hex-closure");
+      throw new StructureError(
+        "Invalid signature placeholder - hex string not closed",
+        "invalid-hex-closure",
+      );
     }
 
     const signatureLength = signatureEnd - signatureOffset;
@@ -81,7 +88,10 @@ export class ByteRangeManager {
    * Write the actual ByteRange values into the placeholder.
    */
   applyByteRange(pdfBytes, info) {
-    const replacement = `/ByteRange [${info.byteRange.join(" ")}]`.padEnd(info.placeholderLength, " ");
+    const replacement = `/ByteRange [${info.byteRange.join(" ")}]`.padEnd(
+      info.placeholderLength,
+      " ",
+    );
     const result = Buffer.from(pdfBytes);
     result.write(replacement, info.placeholderOffset, "latin1");
     return result;

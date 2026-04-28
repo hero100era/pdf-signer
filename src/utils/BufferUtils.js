@@ -9,10 +9,7 @@ export class BufferUtils {
    * Convert Node.js Buffer to ArrayBuffer for WebCrypto/pkijs compatibility.
    */
   static toArrayBuffer(buffer) {
-    return buffer.buffer.slice(
-      buffer.byteOffset,
-      buffer.byteOffset + buffer.byteLength
-    );
+    return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
   }
 
   /**
@@ -28,15 +25,16 @@ export class BufferUtils {
    */
   static trimAsn1Padding(buffer) {
     try {
-      const asn1 = asn1js.fromBER(buffer.buffer.slice(
-        buffer.byteOffset,
-        buffer.byteOffset + buffer.byteLength
-      ));
+      const asn1 = asn1js.fromBER(
+        buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength),
+      );
       if (asn1.offset > 0) {
         return buffer.subarray(0, asn1.offset);
       }
     } catch (e) {
-      defaultLogger.trace(`[BufferUtils] ASN.1 parsing failed in trimAsn1Padding, falling back to byte trimming: ${e.message}`);
+      defaultLogger.trace(
+        `[BufferUtils] ASN.1 parsing failed in trimAsn1Padding, falling back to byte trimming: ${e.message}`,
+      );
     }
 
     let end = buffer.length;

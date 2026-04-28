@@ -51,7 +51,7 @@ export class CertificateUtils {
   static parsePemChain(pemChain) {
     const pemRegex = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
     const matches = pemChain.match(pemRegex) || [];
-    return matches.map(pem => this.fromPem(pem));
+    return matches.map((pem) => this.fromPem(pem));
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -59,7 +59,7 @@ export class CertificateUtils {
   // ─────────────────────────────────────────────────────────────────────────
 
   static getAttribute(cert, oid) {
-    const attribute = cert.subject.typesAndValues.find(tv => tv.type === oid);
+    const attribute = cert.subject.typesAndValues.find((tv) => tv.type === oid);
     return attribute?.value.valueBlock.value || "";
   }
 
@@ -68,7 +68,9 @@ export class CertificateUtils {
   }
 
   static getIssuerCN(cert) {
-    const attribute = cert.issuer.typesAndValues.find(tv => tv.type === ATTRIBUTE_OIDS.COMMON_NAME);
+    const attribute = cert.issuer.typesAndValues.find(
+      (tv) => tv.type === ATTRIBUTE_OIDS.COMMON_NAME,
+    );
     return attribute?.value.valueBlock.value || "Unknown";
   }
 
@@ -81,7 +83,7 @@ export class CertificateUtils {
   }
 
   static isCA(cert) {
-    const ext = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.BASIC_CONSTRAINTS);
+    const ext = cert.extensions?.find((e) => e.extnID === EXTENSION_OIDS.BASIC_CONSTRAINTS);
     if (!ext) return false;
     try {
       const bc = asn1js.fromBER(ext.extnValue.valueBlock.valueHex).result;
@@ -101,14 +103,13 @@ export class CertificateUtils {
     return new Date() < cert.notBefore.value;
   }
 
-
   static isQualified(cert) {
     const stats = this.getQCStatements(cert);
     return stats.isQualified;
   }
 
   static getQCStatements(cert) {
-    const ext = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.QC_STATEMENTS);
+    const ext = cert.extensions?.find((e) => e.extnID === EXTENSION_OIDS.QC_STATEMENTS);
     const result = {
       isQualified: false,
       onQSCD: false,
@@ -155,7 +156,9 @@ export class CertificateUtils {
         }
       }
     } catch (e) {
-      defaultLogger.trace(`[CertificateUtils] Failed to parse QC Statements extension: ${e.message}`);
+      defaultLogger.trace(
+        `[CertificateUtils] Failed to parse QC Statements extension: ${e.message}`,
+      );
     }
 
     return result;
@@ -182,13 +185,14 @@ export class CertificateUtils {
     let bitLength = 0;
     let curve = null;
 
-    if (algOid === "1.2.840.113549.1.1.1") { // rsaEncryption
+    if (algOid === "1.2.840.113549.1.1.1") {
+      // rsaEncryption
       algorithm = "RSA";
       try {
         const rsaKey = asn1js.fromBER(spki.subjectPublicKey.valueBlock.valueHex);
         // RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }
         const modulus = rsaKey.result.valueBlock.value[0];
-        bitLength = (modulus.valueBlock.valueHex.byteLength * 8);
+        bitLength = modulus.valueBlock.valueHex.byteLength * 8;
         // Handle cases where the first byte is 0x00 (leading zero for twos complement positive)
         if (new Uint8Array(modulus.valueBlock.valueHex)[0] === 0) {
           bitLength -= 8;
@@ -197,7 +201,8 @@ export class CertificateUtils {
         defaultLogger.trace(`[CertificateUtils] Failed to parse RSA public key: ${e.message}`);
         bitLength = 0;
       }
-    } else if (algOid === "1.2.840.10045.2.1") { // id-ecPublicKey
+    } else if (algOid === "1.2.840.10045.2.1") {
+      // id-ecPublicKey
       algorithm = "ECDSA";
       const params = spki.algorithm.algorithmParams;
       if (params instanceof asn1js.ObjectIdentifier) {
@@ -233,8 +238,12 @@ export class CertificateUtils {
       },
       issuer: {
         CN: this.getIssuerCN(cert),
-        O: cert.issuer.typesAndValues.find(tv => tv.type === ATTRIBUTE_OIDS.ORGANIZATION)?.value.valueBlock.value || "",
-        C: cert.issuer.typesAndValues.find(tv => tv.type === ATTRIBUTE_OIDS.COUNTRY)?.value.valueBlock.value || "",
+        O:
+          cert.issuer.typesAndValues.find((tv) => tv.type === ATTRIBUTE_OIDS.ORGANIZATION)?.value
+            .valueBlock.value || "",
+        C:
+          cert.issuer.typesAndValues.find((tv) => tv.type === ATTRIBUTE_OIDS.COUNTRY)?.value
+            .valueBlock.value || "",
       },
       serialNumber: this.getSerialNumber(cert),
       validity: {
@@ -249,7 +258,7 @@ export class CertificateUtils {
         onQSCD: qc.onQSCD,
         pdsUrls: qc.pdsUrls,
         types: qc.types,
-      }
+      },
     };
   }
 
@@ -264,11 +273,11 @@ export class CertificateUtils {
     const remaining = [...certs];
 
     // Find leaf certificate
-    let leaf = remaining.find(cert => !this.isCA(cert));
+    let leaf = remaining.find((cert) => !this.isCA(cert));
     if (!leaf) {
-      leaf = remaining.find(cert => {
+      leaf = remaining.find((cert) => {
         const sHex = this.getSubjectHex(cert);
-        return !remaining.some(other => other !== cert && this.getIssuerHex(other) === sHex);
+        return !remaining.some((other) => other !== cert && this.getIssuerHex(other) === sHex);
       });
     }
     if (!leaf) leaf = remaining[0];
@@ -279,7 +288,7 @@ export class CertificateUtils {
     while (remaining.length > 0) {
       const current = sorted[sorted.length - 1];
       const iHex = this.getIssuerHex(current);
-      const nextIndex = remaining.findIndex(c => this.getSubjectHex(c) === iHex);
+      const nextIndex = remaining.findIndex((c) => this.getSubjectHex(c) === iHex);
       if (nextIndex === -1) break;
 
       const next = remaining[nextIndex];
@@ -317,7 +326,7 @@ export class CertificateUtils {
       if (this.getIssuerHex(chain[i]) !== this.getSubjectHex(chain[i + 1])) {
         return {
           valid: false,
-          reason: `Chain broken between ${this.getSubjectCN(chain[i])} and ${this.getSubjectCN(chain[i + 1])}`
+          reason: `Chain broken between ${this.getSubjectCN(chain[i])} and ${this.getSubjectCN(chain[i + 1])}`,
         };
       }
     }
@@ -335,14 +344,14 @@ export class CertificateUtils {
         if (!result.result) {
           return {
             valid: false,
-            reason: `Chain signature verification failed: ${result.resultMessage}`
+            reason: `Chain signature verification failed: ${result.resultMessage}`,
           };
         }
 
         // Manual Path Length Constraint Check
         for (let i = 1; i < chain.length; i++) {
           const cert = chain[i];
-          const bcExt = cert.extensions?.find(e => e.extnID === EXTENSION_OIDS.BASIC_CONSTRAINTS);
+          const bcExt = cert.extensions?.find((e) => e.extnID === EXTENSION_OIDS.BASIC_CONSTRAINTS);
           if (bcExt) {
             try {
               const bc = asn1js.fromBER(bcExt.extnValue.valueBlock.valueHex).result;
@@ -353,13 +362,16 @@ export class CertificateUtils {
                 if (distanceToLeaf > pathLen) {
                   return {
                     valid: false,
-                    reason: `Path length constraint exceeded at ${this.getSubjectCN(cert)}. ` +
-                      `Limit: ${pathLen}, Current: ${distanceToLeaf}`
+                    reason:
+                      `Path length constraint exceeded at ${this.getSubjectCN(cert)}. ` +
+                      `Limit: ${pathLen}, Current: ${distanceToLeaf}`,
                   };
                 }
               }
             } catch (e) {
-              defaultLogger.trace(`[CertificateUtils] Failed to parse pathLenConstraint for ${this.getSubjectCN(cert)}: ${e.message}`);
+              defaultLogger.trace(
+                `[CertificateUtils] Failed to parse pathLenConstraint for ${this.getSubjectCN(cert)}: ${e.message}`,
+              );
             }
           }
         }

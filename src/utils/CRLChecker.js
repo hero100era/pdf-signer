@@ -8,13 +8,21 @@ import { CERTIFICATE_EXTENSIONS } from "../core/oids.js";
 export class CRLChecker extends RevocationChecker {
   static defaultTimeout = parseInt(process.env.CRL_TIMEOUT, 10) || 20000;
 
-  get _name() { return "CRL"; }
-  get _noUrlReason() { return "No CRL Distribution Point"; }
+  get _name() {
+    return "CRL";
+  }
+  get _noUrlReason() {
+    return "No CRL Distribution Point";
+  }
 
   async _checkWithUrl(url, cert, issuerCert) {
-    const { buffer: crlBuffer } = await this._fetchBuffer(url, {
-      method: "GET",
-    }, this.timeout);
+    const { buffer: crlBuffer } = await this._fetchBuffer(
+      url,
+      {
+        method: "GET",
+      },
+      this.timeout,
+    );
 
     const crl = pkijs.CertificateRevocationList.fromBER(BufferUtils.toArrayBuffer(crlBuffer));
 
@@ -28,7 +36,7 @@ export class CRLChecker extends RevocationChecker {
     if (crl.revokedCertificates) {
       const serialHex = cert.serialNumber.valueBlock.toHexString();
       isRevoked = crl.revokedCertificates.some(
-        rc => rc.userCertificate.valueBlock.toHexString() === serialHex
+        (rc) => rc.userCertificate.valueBlock.toHexString() === serialHex,
       );
     }
 
@@ -39,13 +47,15 @@ export class CRLChecker extends RevocationChecker {
   }
 
   _getUrl(cert) {
-    const cdp = cert.extensions?.find(ext => ext.extnID === CERTIFICATE_EXTENSIONS.CRL_DISTRIBUTION_POINTS);
+    const cdp = cert.extensions?.find(
+      (ext) => ext.extnID === CERTIFICATE_EXTENSIONS.CRL_DISTRIBUTION_POINTS,
+    );
     if (!cdp) return null;
 
     try {
       const asn1 = asn1js.fromBER(cdp.extnValue.valueBlock.valueHex).result;
       for (const dp of asn1.valueBlock.value) {
-        const distPoint = dp.valueBlock.value.find(v => v.idBlock.tagNumber === 0);
+        const distPoint = dp.valueBlock.value.find((v) => v.idBlock.tagNumber === 0);
         if (!distPoint) continue;
 
         const fullName = distPoint.valueBlock.value[0];
@@ -57,7 +67,9 @@ export class CRLChecker extends RevocationChecker {
           }
         }
       }
-    } catch (_e) { /* fall through */ }
+    } catch (_e) {
+      /* fall through */
+    }
     return null;
   }
 }

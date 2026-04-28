@@ -12,118 +12,106 @@ import { BaseProvider } from "./BaseProvider.js";
 import { ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import {
-    assertSupportedSignatureAlgorithm,
-    getHashAlgorithm,
-    getSignatureScheme,
+  assertSupportedSignatureAlgorithm,
+  getHashAlgorithm,
+  getSignatureScheme,
 } from "../core/algorithms.js";
 import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
 export class PemProvider extends BaseProvider {
-    constructor(config) {
-        super(config);
-        this.privateKey = null;
+  constructor(config) {
+    super(config);
+    this.privateKey = null;
+  }
+
+  async initialize() {
+    try {
+      const certPem = await resolveFileOrInline(this.config, "certPath", "certPem", "utf-8");
+      if (!certPem) {
+        throw new ValidationError("PemProvider requires either certPath or certPem");
+      }
+
+      const keyPem = await resolveFileOrInline(this.config, "keyPath", "keyPem", "utf-8");
+      if (!keyPem) {
+        throw new ValidationError("PemProvider requires either keyPath or keyPem");
+      }
+
+      const cert = CertificateUtils.fromPem(certPem);
+      this.validateSigningCertificate(cert);
+
+      try {
+        this.privateKey = crypto.createPrivateKey({
+          key: keyPem,
+          format: "pem",
+          passphrase: this.config.keyPassphrase,
+        });
+      } catch (error) {
+        throw new CryptoError(`Failed to load private key: ${error.message}`, "key_load", error);
+      }
+
+      // Build full chain (leaf + intermediates), deduplicating
+      let chainPems = [certPem];
+
+      const chainSource = await resolveFileOrInline(this.config, "chainPath", "chainPem", "utf-8");
+
+      if (chainSource) {
+        chainPems = this._buildChainWithDedup(certPem, cert, chainSource);
+      }
+
+      const certsInChain = chainPems.map((pem) => CertificateUtils.fromPem(pem));
+      await this._validateCertificateChain(certsInChain);
+
+      this.setCertificates(certPem, chainPems);
+
+      this.clearSensitiveData();
+      this.initialized = true;
+      this.logger.info(`PemProvider initialized with cert: ${CertificateUtils.getSubjectCN(cert)}`);
+    } catch (error) {
+      this._wrapError(error, "initialization");
     }
+  }
 
-    async initialize() {
-        try {
-            const certPem = await resolveFileOrInline(this.config, "certPath", "certPem", "utf-8");
-            if (!certPem) {
-                throw new ValidationError("PemProvider requires either certPath or certPem");
-            }
+  async sign(dataToSign, algorithm = "SHA256withRSA") {
+    this.ensureInitialized();
+    assertSupportedSignatureAlgorithm(algorithm);
 
-            const keyPem = await resolveFileOrInline(this.config, "keyPath", "keyPem", "utf-8");
-            if (!keyPem) {
-                throw new ValidationError("PemProvider requires either keyPath or keyPem");
-            }
+    try {
+      const hashAlgorithm = getHashAlgorithm(algorithm);
+      const scheme = getSignatureScheme(algorithm);
 
-            const cert = CertificateUtils.fromPem(certPem);
-            this.validateSigningCertificate(cert);
+      const sign = crypto.createSign(hashAlgorithm);
+      sign.update(dataToSign);
 
-            try {
-                this.privateKey = crypto.createPrivateKey({
-                    key: keyPem,
-                    format: "pem",
-                    passphrase: this.config.keyPassphrase,
-                });
-            } catch (error) {
-                throw new CryptoError(
-                    `Failed to load private key: ${error.message}`,
-                    "key_load",
-                    error,
-                );
-            }
+      let signOptions = this.privateKey;
+      if (scheme === "pss") {
+        const PSS_SALT_LENGTHS = { "SHA-256": 32, "SHA-384": 48, "SHA-512": 64 };
+        signOptions = {
+          key: this.privateKey,
+          padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
+          saltLength: PSS_SALT_LENGTHS[hashAlgorithm] || 32,
+        };
+      }
 
-            // Build full chain (leaf + intermediates), deduplicating
-            let chainPems = [certPem];
-
-            const chainSource = await resolveFileOrInline(this.config, "chainPath", "chainPem", "utf-8");
-
-            if (chainSource) {
-                chainPems = this._buildChainWithDedup(certPem, cert, chainSource);
-            }
-
-            const certsInChain = chainPems.map((pem) =>
-                CertificateUtils.fromPem(pem),
-            );
-            await this._validateCertificateChain(certsInChain);
-
-            this.setCertificates(certPem, chainPems);
-
-            this.clearSensitiveData();
-            this.initialized = true;
-            this.logger.info(
-                `PemProvider initialized with cert: ${CertificateUtils.getSubjectCN(cert)}`,
-            );
-        } catch (error) {
-            this._wrapError(error, "initialization");
-        }
+      return sign.sign(signOptions);
+    } catch (error) {
+      throw new CryptoError(`PEM signing failed: ${error.message}`, "sign", error);
     }
+  }
 
-    async sign(dataToSign, algorithm = "SHA256withRSA") {
-        this.ensureInitialized();
-        assertSupportedSignatureAlgorithm(algorithm);
+  _buildChainWithDedup(certPem, cert, chainSource) {
+    const parsed = CertificateUtils.parsePemChain(chainSource);
+    const leafSubjectHex = CertificateUtils.getSubjectHex(cert);
+    const chainPems = parsed.map((c) => CertificateUtils.toPem(c));
 
-        try {
-            const hashAlgorithm = getHashAlgorithm(algorithm);
-            const scheme = getSignatureScheme(algorithm);
-
-            const sign = crypto.createSign(hashAlgorithm);
-            sign.update(dataToSign);
-
-            let signOptions = this.privateKey;
-            if (scheme === "pss") {
-                const PSS_SALT_LENGTHS = { "SHA-256": 32, "SHA-384": 48, "SHA-512": 64 };
-                signOptions = {
-                    key: this.privateKey,
-                    padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-                    saltLength: PSS_SALT_LENGTHS[hashAlgorithm] || 32,
-                };
-            }
-
-            return sign.sign(signOptions);
-        } catch (error) {
-            throw new CryptoError(
-                `PEM signing failed: ${error.message}`,
-                "sign",
-                error,
-            );
-        }
+    if (parsed.length > 0 && CertificateUtils.getSubjectHex(parsed[0]) === leafSubjectHex) {
+      return chainPems;
     }
+    return [certPem, ...chainPems];
+  }
 
-    _buildChainWithDedup(certPem, cert, chainSource) {
-        const parsed = CertificateUtils.parsePemChain(chainSource);
-        const leafSubjectHex = CertificateUtils.getSubjectHex(cert);
-        const chainPems = parsed.map((c) => CertificateUtils.toPem(c));
-
-        if (parsed.length > 0 && CertificateUtils.getSubjectHex(parsed[0]) === leafSubjectHex) {
-            return chainPems;
-        }
-        return [certPem, ...chainPems];
-    }
-
-    async destroy() {
-        this.privateKey = null;
-        this.clearSensitiveData();
-        await super.destroy();
-    }
+  async destroy() {
+    this.privateKey = null;
+    this.clearSensitiveData();
+    await super.destroy();
+  }
 }

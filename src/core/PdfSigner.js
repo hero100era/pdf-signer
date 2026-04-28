@@ -24,31 +24,37 @@ export class PdfSigner {
     this.options = SigningConfig.resolve(options);
     this.logger = this.options.logger;
 
-    this.pdfProcessor = deps.pdfProcessor || new PdfProcessor({
-      signaturePlaceholderSize: this.options.signaturePlaceholderSize,
-      logger: this.logger,
-    });
+    this.pdfProcessor =
+      deps.pdfProcessor ||
+      new PdfProcessor({
+        signaturePlaceholderSize: this.options.signaturePlaceholderSize,
+        logger: this.logger,
+      });
 
     this.ltvManager = deps.ltvManager || new LtvManager({ logger: this.logger });
 
     this.timestampProvider = this._createTimestampProvider(deps);
 
-    this.pipeline = deps.pipeline || new SigningPipeline({
-      pdfProcessor: this.pdfProcessor,
-      cmsBuilder: deps.cmsBuilder || new AdvancedCMSBuilder(),
-      ltvManager: this.ltvManager,
-      timestampProvider: this.timestampProvider,
-    });
+    this.pipeline =
+      deps.pipeline ||
+      new SigningPipeline({
+        pdfProcessor: this.pdfProcessor,
+        cmsBuilder: deps.cmsBuilder || new AdvancedCMSBuilder(),
+        ltvManager: this.ltvManager,
+        timestampProvider: this.timestampProvider,
+      });
 
     this.extractor = deps.extractor || new SignatureExtractor({ logger: this.logger });
-    this.verifier = deps.verifier || new SignatureVerifier({
-      verifyChain: this.options.verifyChain,
-      logger: this.logger,
-      deps: {
-        extractor: this.extractor,
-        byteRange: deps.byteRange || this.pdfProcessor.byteRange,
-      },
-    });
+    this.verifier =
+      deps.verifier ||
+      new SignatureVerifier({
+        verifyChain: this.options.verifyChain,
+        logger: this.logger,
+        deps: {
+          extractor: this.extractor,
+          byteRange: deps.byteRange || this.pdfProcessor.byteRange,
+        },
+      });
   }
 
   /**
@@ -94,11 +100,14 @@ export class PdfSigner {
 
   _createTimestampProvider(deps) {
     if (!this.options.includeTimestamp || !this.options.tsaUrl) return null;
-    return deps.timestampProvider || new TimestampProvider({
-      url: this.options.tsaUrl,
-      username: this.options.tsaUsername,
-      password: this.options.tsaPassword,
-      logger: this.logger,
-    });
+    return (
+      deps.timestampProvider ||
+      new TimestampProvider({
+        url: this.options.tsaUrl,
+        username: this.options.tsaUsername,
+        password: this.options.tsaPassword,
+        logger: this.logger,
+      })
+    );
   }
 }

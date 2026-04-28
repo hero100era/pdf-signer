@@ -4,219 +4,210 @@ import { BaseProvider } from "./BaseProvider.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { ProviderError } from "../utils/Errors.js";
 import {
-    assertSupportedSignatureAlgorithm,
-    getPKCS11Mechanism,
-    getSignatureScheme,
-    getHashAlgorithm,
+  assertSupportedSignatureAlgorithm,
+  getPKCS11Mechanism,
+  getSignatureScheme,
+  getHashAlgorithm,
 } from "../core/algorithms.js";
 
 const require = createRequire(import.meta.url);
 
 export class SoftHSMProvider extends BaseProvider {
-    constructor(config) {
-        super(config);
-        this.pkcs11 = null;
-        this.session = null;
-        this.privateKeyHandle = null;
-        this.isQSCD = true; // HSM based
-    }
+  constructor(config) {
+    super(config);
+    this.pkcs11 = null;
+    this.session = null;
+    this.privateKeyHandle = null;
+    this.isQSCD = true; // HSM based
+  }
 
-    async initialize() {
-        try {
-            // Dynamically import pkcs11js (CommonJS module)
-            const Pkcs11js = require("pkcs11js");
-            this.pkcs11 = new Pkcs11js.PKCS11();
+  async initialize() {
+    try {
+      // Dynamically import pkcs11js (CommonJS module)
+      const Pkcs11js = require("pkcs11js");
+      this.pkcs11 = new Pkcs11js.PKCS11();
 
-            // Load PKCS#11 library
-            const libraryPath =
-                this.config.libraryPath ||
-                process.env.HSM_LIB ||
-                "/usr/lib/softhsm/libsofthsm2.so";
-            this.pkcs11.load(libraryPath);
-            this.pkcs11.C_Initialize();
+      // Load PKCS#11 library
+      const libraryPath =
+        this.config.libraryPath || process.env.HSM_LIB || "/usr/lib/softhsm/libsofthsm2.so";
+      this.pkcs11.load(libraryPath);
+      this.pkcs11.C_Initialize();
 
-            // Get slot list and find our slot
-            const slots = this.pkcs11.C_GetSlotList(true);
-            if (slots.length === 0) {
-                throw new ProviderError("No HSM slots found. Is SoftHSM initialized?", "SoftHSMProvider");
-            }
+      // Get slot list and find our slot
+      const slots = this.pkcs11.C_GetSlotList(true);
+      if (slots.length === 0) {
+        throw new ProviderError("No HSM slots found. Is SoftHSM initialized?", "SoftHSMProvider");
+      }
 
-            const slotIndex = this.config.slot ?? parseInt(process.env.HSM_SLOT || "0", 10);
-            if (slotIndex >= slots.length) {
-                throw new ProviderError(
-                    `Slot ${slotIndex} not found. Available slots: ${slots.length}`,
-                    "SoftHSMProvider"
-                );
-            }
+      const slotIndex = this.config.slot ?? parseInt(process.env.HSM_SLOT || "0", 10);
+      if (slotIndex >= slots.length) {
+        throw new ProviderError(
+          `Slot ${slotIndex} not found. Available slots: ${slots.length}`,
+          "SoftHSMProvider",
+        );
+      }
 
-            const slot = slots[slotIndex];
-            const slotInfo = this.pkcs11.C_GetSlotInfo(slot);
-            this.logger.info(`[SoftHSM] Using HSM slot: ${slotInfo.slotDescription.trim()}`);
+      const slot = slots[slotIndex];
+      const slotInfo = this.pkcs11.C_GetSlotInfo(slot);
+      this.logger.info(`[SoftHSM] Using HSM slot: ${slotInfo.slotDescription.trim()}`);
 
-            // Open session
-            this.session = this.pkcs11.C_OpenSession(
-                slot,
-                Pkcs11js.CKF_SERIAL_SESSION | Pkcs11js.CKF_RW_SESSION,
-            );
+      // Open session
+      this.session = this.pkcs11.C_OpenSession(
+        slot,
+        Pkcs11js.CKF_SERIAL_SESSION | Pkcs11js.CKF_RW_SESSION,
+      );
 
-            // Login with PIN
-            const pin = this.config.pin || process.env.HSM_PIN;
-            if (!pin) {
-                throw new ProviderError("HSM_PIN is not provided in config or environment", "SoftHSMProvider");
-            }
+      // Login with PIN
+      const pin = this.config.pin || process.env.HSM_PIN;
+      if (!pin) {
+        throw new ProviderError(
+          "HSM_PIN is not provided in config or environment",
+          "SoftHSMProvider",
+        );
+      }
 
-            this.pkcs11.C_Login(
-                this.session,
-                Pkcs11js.CKU_USER,
-                pin,
-            );
+      this.pkcs11.C_Login(this.session, Pkcs11js.CKU_USER, pin);
 
       // Clear PIN from config after successful login
       this.config.pin = null;
 
-            // Find private key by label
-            this.privateKeyHandle = await this._findPrivateKey(Pkcs11js);
+      // Find private key by label
+      this.privateKeyHandle = await this._findPrivateKey(Pkcs11js);
 
-            // Load certificates
-            await this._loadCertificate(Pkcs11js);
+      // Load certificates
+      await this._loadCertificate(Pkcs11js);
 
-            this.initialized = true;
-            this.logger.info("[SoftHSM] SoftHSMProvider initialized successfully");
-        } catch (error) {
+      this.initialized = true;
+      this.logger.info("[SoftHSM] SoftHSMProvider initialized successfully");
+    } catch (error) {
       await this._cleanup();
       this._wrapError(error, "initialization");
     }
   }
 
   async sign(dataToSign, algorithm = "SHA256withRSA") {
-        this.ensureInitialized();
-        assertSupportedSignatureAlgorithm(algorithm);
+    this.ensureInitialized();
+    assertSupportedSignatureAlgorithm(algorithm);
 
-        try {
-            const Pkcs11js = require("pkcs11js");
-            const scheme = getSignatureScheme(algorithm);
-            const mechanismName = getPKCS11Mechanism(algorithm);
-            
-            const mechanism = { mechanism: Pkcs11js[mechanismName] };
+    try {
+      const Pkcs11js = require("pkcs11js");
+      const scheme = getSignatureScheme(algorithm);
+      const mechanismName = getPKCS11Mechanism(algorithm);
 
-            if (scheme === "pss") {
-                const hashAlg = getHashAlgorithm(algorithm);
-                const mgfMap = {
-                    "SHA-256": Pkcs11js.CKG_MGF1_SHA256,
-                    "SHA-384": Pkcs11js.CKG_MGF1_SHA384,
-                    "SHA-512": Pkcs11js.CKG_MGF1_SHA512,
-                };
-                const hashMap = {
-                    "SHA-256": Pkcs11js.CKM_SHA256,
-                    "SHA-384": Pkcs11js.CKM_SHA384,
-                    "SHA-512": Pkcs11js.CKM_SHA512,
-                };
-                const sLenMap = { "SHA-256": 32, "SHA-384": 48, "SHA-512": 64 };
+      const mechanism = { mechanism: Pkcs11js[mechanismName] };
 
-                // CK_RSA_PKCS_PSS_PARAMS: { hashAlg, mgf, sLen }
-                const params = Buffer.alloc(24);
-                params.writeBigUInt64LE(BigInt(hashMap[hashAlg]), 0);
-                params.writeBigUInt64LE(BigInt(mgfMap[hashAlg]), 8);
-                params.writeBigUInt64LE(BigInt(sLenMap[hashAlg]), 16);
-                
-                mechanism.parameter = params;
-            }
+      if (scheme === "pss") {
+        const hashAlg = getHashAlgorithm(algorithm);
+        const mgfMap = {
+          "SHA-256": Pkcs11js.CKG_MGF1_SHA256,
+          "SHA-384": Pkcs11js.CKG_MGF1_SHA384,
+          "SHA-512": Pkcs11js.CKG_MGF1_SHA512,
+        };
+        const hashMap = {
+          "SHA-256": Pkcs11js.CKM_SHA256,
+          "SHA-384": Pkcs11js.CKM_SHA384,
+          "SHA-512": Pkcs11js.CKM_SHA512,
+        };
+        const sLenMap = { "SHA-256": 32, "SHA-384": 48, "SHA-512": 64 };
 
-            this.pkcs11.C_SignInit(
-                this.session,
-                mechanism,
-                this.privateKeyHandle,
-            );
-            const signature = this.pkcs11.C_Sign(
-                this.session,
-                dataToSign,
-                Buffer.alloc(this._getMaxSignatureSize(algorithm)),
-            );
+        // CK_RSA_PKCS_PSS_PARAMS: { hashAlg, mgf, sLen }
+        const params = Buffer.alloc(24);
+        params.writeBigUInt64LE(BigInt(hashMap[hashAlg]), 0);
+        params.writeBigUInt64LE(BigInt(mgfMap[hashAlg]), 8);
+        params.writeBigUInt64LE(BigInt(sLenMap[hashAlg]), 16);
 
-            return Buffer.from(signature);
-        } catch (error) {
+        mechanism.parameter = params;
+      }
+
+      this.pkcs11.C_SignInit(this.session, mechanism, this.privateKeyHandle);
+      const signature = this.pkcs11.C_Sign(
+        this.session,
+        dataToSign,
+        Buffer.alloc(this._getMaxSignatureSize(algorithm)),
+      );
+
+      return Buffer.from(signature);
+    } catch (error) {
       this._wrapError(error, "signing");
     }
+  }
+
+  async destroy() {
+    await this._cleanup();
+    await super.destroy();
+  }
+
+  async _findPrivateKey(Pkcs11js) {
+    const keyLabel = Buffer.from(this.config.keyLabel || "signing-key");
+
+    const classBuf = Buffer.alloc(8);
+    classBuf.writeUInt32LE(Pkcs11js.CKO_PRIVATE_KEY, 0);
+
+    this.pkcs11.C_FindObjectsInit(this.session, [
+      { type: Pkcs11js.CKA_CLASS, value: classBuf }, // CKO_PRIVATE_KEY
+      { type: Pkcs11js.CKA_LABEL, value: keyLabel },
+    ]);
+
+    const objects = this.pkcs11.C_FindObjects(this.session, 1);
+    this.pkcs11.C_FindObjectsFinal(this.session);
+
+    if (objects.length === 0) {
+      throw new ProviderError(
+        `Private key with label '${this.config.keyLabel}' not found in HSM`,
+        "SoftHSMProvider",
+      );
     }
 
-    async destroy() {
-        await this._cleanup();
-        await super.destroy();
+    return objects[0];
+  }
+
+  async _loadCertificate(Pkcs11js) {
+    if (this.config.certPath) {
+      const { readFile } = await import("fs/promises");
+      const certPem = await readFile(this.config.certPath, "utf8");
+      const cert = CertificateUtils.fromPem(certPem);
+      this.validateSigningCertificate(cert);
+      this.setCertificates(certPem, [certPem]);
+      return;
     }
 
-    async _findPrivateKey(Pkcs11js) {
-        const keyLabel = Buffer.from(this.config.keyLabel || "signing-key");
+    const certLabel = Buffer.from(this.config.certLabel || this.config.keyLabel || "signing-cert");
 
-        const classBuf = Buffer.alloc(8);
-        classBuf.writeUInt32LE(Pkcs11js.CKO_PRIVATE_KEY, 0);
+    const classBuf = Buffer.alloc(8);
+    classBuf.writeUInt32LE(Pkcs11js.CKO_CERTIFICATE, 0);
 
-        this.pkcs11.C_FindObjectsInit(this.session, [
-            { type: Pkcs11js.CKA_CLASS, value: classBuf }, // CKO_PRIVATE_KEY
-            { type: Pkcs11js.CKA_LABEL, value: keyLabel },
-        ]);
+    this.pkcs11.C_FindObjectsInit(this.session, [
+      { type: Pkcs11js.CKA_CLASS, value: classBuf },
+      { type: Pkcs11js.CKA_LABEL, value: certLabel },
+    ]);
 
-        const objects = this.pkcs11.C_FindObjects(this.session, 1);
-        this.pkcs11.C_FindObjectsFinal(this.session);
+    const objects = this.pkcs11.C_FindObjects(this.session, 10);
+    this.pkcs11.C_FindObjectsFinal(this.session);
 
-        if (objects.length === 0) {
-            throw new ProviderError(
-                `Private key with label '${this.config.keyLabel}' not found in HSM`,
-                "SoftHSMProvider"
-            );
-        }
-
-        return objects[0];
+    if (objects.length === 0) {
+      throw new ProviderError(
+        `Certificate with label '${this.config.certLabel}' not found in HSM`,
+        "SoftHSMProvider",
+      );
     }
 
-    async _loadCertificate(Pkcs11js) {
-        if (this.config.certPath) {
-            const { readFile } = await import("fs/promises");
-            const certPem = await readFile(this.config.certPath, "utf8");
-            const cert = CertificateUtils.fromPem(certPem);
-            this.validateSigningCertificate(cert);
-            this.setCertificates(certPem, [certPem]);
-            return;
-        }
-
-        const certLabel = Buffer.from(
-            this.config.certLabel || this.config.keyLabel || "signing-cert",
-        );
-
-        const classBuf = Buffer.alloc(8);
-        classBuf.writeUInt32LE(Pkcs11js.CKO_CERTIFICATE, 0);
-
-        this.pkcs11.C_FindObjectsInit(this.session, [
-            { type: Pkcs11js.CKA_CLASS, value: classBuf },
-            { type: Pkcs11js.CKA_LABEL, value: certLabel },
-        ]);
-
-        const objects = this.pkcs11.C_FindObjects(this.session, 10);
-        this.pkcs11.C_FindObjectsFinal(this.session);
-
-        if (objects.length === 0) {
-            throw new ProviderError(
-                `Certificate with label '${this.config.certLabel}' not found in HSM`,
-                "SoftHSMProvider"
-            );
-        }
-
-        const hsmCerts = [];
-        for (const obj of objects) {
-            const attrs = this.pkcs11.C_GetAttributeValue(this.session, obj, [
-                { type: Pkcs11js.CKA_VALUE },
-            ]);
-            hsmCerts.push(CertificateUtils.fromDer(attrs[0].value));
-        }
-
-        const sortedChain = CertificateUtils.sortChain(hsmCerts);
-        this.validateSigningCertificate(sortedChain[0]);
-        this.setCertificates(
-            CertificateUtils.toPem(sortedChain[0]),
-            sortedChain.map(c => CertificateUtils.toPem(c))
-        );
+    const hsmCerts = [];
+    for (const obj of objects) {
+      const attrs = this.pkcs11.C_GetAttributeValue(this.session, obj, [
+        { type: Pkcs11js.CKA_VALUE },
+      ]);
+      hsmCerts.push(CertificateUtils.fromDer(attrs[0].value));
     }
 
-    _getMaxSignatureSize(algorithm) {
+    const sortedChain = CertificateUtils.sortChain(hsmCerts);
+    this.validateSigningCertificate(sortedChain[0]);
+    this.setCertificates(
+      CertificateUtils.toPem(sortedChain[0]),
+      sortedChain.map((c) => CertificateUtils.toPem(c)),
+    );
+  }
+
+  _getMaxSignatureSize(algorithm) {
     // RSA signatures: max 512 bytes (RSA-4096)
     if (algorithm && algorithm.includes("RSA")) return 512;
     // ECDSA signatures: max 132 bytes (P-521)
@@ -225,19 +216,19 @@ export class SoftHSMProvider extends BaseProvider {
     return 1024;
   }
 
-    async _cleanup() {
-        try {
-            if (this.session && this.pkcs11) {
-                this.pkcs11.C_Logout(this.session);
-                this.pkcs11.C_CloseSession(this.session);
-                this.pkcs11.C_Finalize();
-            }
-        } catch (error) {
-            this.logger.warn(`[SoftHSM] Cleanup warning: ${error.message}`);
-        } finally {
-            this.session = null;
-            this.privateKeyHandle = null;
-            this.pkcs11 = null;
-        }
+  async _cleanup() {
+    try {
+      if (this.session && this.pkcs11) {
+        this.pkcs11.C_Logout(this.session);
+        this.pkcs11.C_CloseSession(this.session);
+        this.pkcs11.C_Finalize();
+      }
+    } catch (error) {
+      this.logger.warn(`[SoftHSM] Cleanup warning: ${error.message}`);
+    } finally {
+      this.session = null;
+      this.privateKeyHandle = null;
+      this.pkcs11 = null;
     }
+  }
 }

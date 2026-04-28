@@ -47,36 +47,36 @@ import { readFile, writeFile } from "fs/promises";
 import { PdfSigner, PemProvider } from "pdf-signer";
 
 async function main() {
-    // 1. Initialize the provider
-    const provider = new PemProvider({
-        certPath: "./path/to/certificate.pem",
-        keyPath: "./path/to/private-key.pem",
-    });
-    await provider.initialize();
+  // 1. Initialize the provider
+  const provider = new PemProvider({
+    certPath: "./path/to/certificate.pem",
+    keyPath: "./path/to/private-key.pem",
+  });
+  await provider.initialize();
 
-    // 2. Configure the signer
-    const signer = new PdfSigner({
-        algorithm: "SHA256withRSA",
-        includeTimestamp: false,
-    });
+  // 2. Configure the signer
+  const signer = new PdfSigner({
+    algorithm: "SHA256withRSA",
+    includeTimestamp: false,
+  });
 
-    // 3. Read PDF
-    const pdfBuffer = await readFile("./document.pdf");
+  // 3. Read PDF
+  const pdfBuffer = await readFile("./document.pdf");
 
-    // 4. Sign PDF
-    const signedPdf = await signer.sign(pdfBuffer, provider, {
-        reason: "Contract Approval",
-        location: "Singapore",
-        pageIndex: 0,
-        rect: [50, 50, 250, 150], // [x1, y1, x2, y2]
-    });
+  // 4. Sign PDF
+  const signedPdf = await signer.sign(pdfBuffer, provider, {
+    reason: "Contract Approval",
+    location: "Singapore",
+    pageIndex: 0,
+    rect: [50, 50, 250, 150], // [x1, y1, x2, y2]
+  });
 
-    // 5. Save results
-    await writeFile("./document-signed.pdf", signedPdf);
-    console.log("PDF signed successfully!");
+  // 5. Save results
+  await writeFile("./document-signed.pdf", signedPdf);
+  console.log("PDF signed successfully!");
 
-    // Cleanup
-    await provider.destroy();
+  // Cleanup
+  await provider.destroy();
 }
 
 main().catch(console.error);
@@ -89,36 +89,36 @@ import { readFile, writeFile } from "fs/promises";
 import { PdfSigner, P12Provider } from "pdf-signer";
 
 async function main() {
-    // 1. Initialize the provider
-    const provider = new P12Provider({
-        p12Path: "./path/to/certificate.p12",
-        password: "your-password",
-    });
-    await provider.initialize();
+  // 1. Initialize the provider
+  const provider = new P12Provider({
+    p12Path: "./path/to/certificate.p12",
+    password: "your-password",
+  });
+  await provider.initialize();
 
-    // 2. Configure the signer
-    const signer = new PdfSigner({
-        algorithm: "SHA256withRSA",
-        includeTimestamp: false,
-    });
+  // 2. Configure the signer
+  const signer = new PdfSigner({
+    algorithm: "SHA256withRSA",
+    includeTimestamp: false,
+  });
 
-    // 3. Read PDF
-    const pdfBuffer = await readFile("./document.pdf");
+  // 3. Read PDF
+  const pdfBuffer = await readFile("./document.pdf");
 
-    // 4. Sign PDF
-    const signedPdf = await signer.sign(pdfBuffer, provider, {
-        reason: "Contract Approval",
-        location: "Singapore",
-        pageIndex: 0,
-        rect: [50, 50, 250, 150], // [x1, y1, x2, y2]
-    });
+  // 4. Sign PDF
+  const signedPdf = await signer.sign(pdfBuffer, provider, {
+    reason: "Contract Approval",
+    location: "Singapore",
+    pageIndex: 0,
+    rect: [50, 50, 250, 150], // [x1, y1, x2, y2]
+  });
 
-    // 5. Save results
-    await writeFile("./document-signed.pdf", signedPdf);
-    console.log("PDF signed successfully!");
+  // 5. Save results
+  await writeFile("./document-signed.pdf", signedPdf);
+  console.log("PDF signed successfully!");
 
-    // Cleanup
-    await provider.destroy();
+  // Cleanup
+  await provider.destroy();
 }
 
 main().catch(console.error);
@@ -130,13 +130,13 @@ main().catch(console.error);
 import { PdfSigner, createProvider } from "pdf-signer";
 
 const provider = await createProvider("aws-kms", {
-    keyId: "your-kms-key-id",
-    region: "us-east-1",
-    certificatePem: process.env.SIGNING_CERT_PEM,
-    credentials: {
-        accessKeyId: "...",
-        secretAccessKey: "...",
-    },
+  keyId: "your-kms-key-id",
+  region: "us-east-1",
+  certificatePem: process.env.SIGNING_CERT_PEM,
+  credentials: {
+    accessKeyId: "...",
+    secretAccessKey: "...",
+  },
 });
 
 await provider.initialize();
@@ -149,14 +149,14 @@ await provider.initialize();
 import { KMSProvider, awsDriver } from "pdf-signer";
 
 const provider = new KMSProvider({
-    driver: awsDriver,
-    keyId: "your-kms-key-id",
-    region: "us-east-1",
-    certificatePem: process.env.SIGNING_CERT_PEM,
-    credentials: {
-        accessKeyId: "...",
-        secretAccessKey: "...",
-    },
+  driver: awsDriver,
+  keyId: "your-kms-key-id",
+  region: "us-east-1",
+  certificatePem: process.env.SIGNING_CERT_PEM,
+  credentials: {
+    accessKeyId: "...",
+    secretAccessKey: "...",
+  },
 });
 
 await provider.initialize();
@@ -168,10 +168,10 @@ await provider.initialize();
 import { PdfSigner, SoftHSMProvider } from "pdf-signer";
 
 const provider = new SoftHSMProvider({
-    libraryPath: "/usr/lib/softhsm/libsofthsm2.so",
-    slot: 0,
-    pin: "1234",
-    keyLabel: "my-signing-key",
+  libraryPath: "/usr/lib/softhsm/libsofthsm2.so",
+  slot: 0,
+  pin: "1234",
+  keyLabel: "my-signing-key",
 });
 
 await provider.initialize();
@@ -189,8 +189,8 @@ Creates a provider instance from a provider type string.
 
 ```javascript
 const provider = await createProvider("pem", {
-    certPath: "./certs/certificate.pem",
-    keyPath: "./certs/private-key.pem",
+  certPath: "./certs/certificate.pem",
+  keyPath: "./certs/private-key.pem",
 });
 
 await provider.initialize();
@@ -210,8 +210,8 @@ Creates a provider for PEM-formatted certificates and private keys.
 
 ```javascript
 const provider = new PemProvider({
-    certPath: "./certs/certificate.pem",
-    keyPath: "./certs/private-key.pem",
+  certPath: "./certs/certificate.pem",
+  keyPath: "./certs/private-key.pem",
 });
 await provider.initialize();
 ```
@@ -226,8 +226,8 @@ Creates a provider for PKCS#12 (.p12/.pfx) certificates.
 
 ```javascript
 const provider = new P12Provider({
-    p12Path: "./certs/certificate.p12",
-    password: "your-password",
+  p12Path: "./certs/certificate.p12",
+  password: "your-password",
 });
 await provider.initialize();
 ```
@@ -326,20 +326,19 @@ Creates an RFC 3161 timestamp client.
 - `PADES_SUBFILTERS`: known PDF subfilter values
 - `getPAdESSubFilter(level)`: resolves the expected subfilter for an eIDAS level
 
-
 ## EU Regulation 910/2014 (eIDAS) Compliance
 
 This library supports creating PAdES signatures compliant with EU Regulation 910/2014 (eIDAS) for use in European cross-border digital transactions.
 
 ### eIDAS Compliance Levels
 
-| Level | Standard | SubFilter | Timestamp | Validation Data | Description |
-|-------|----------|-----------|-----------|-----------------|-------------|
-| `legacy` | Adobe | `adbe.pkcs7.detached` | Optional | No | Legacy Adobe compatibility |
-| `baseline` | PAdES-B | `ETSI.CAdES.detached` | No | No | Basic eIDAS compliance (default) |
-| `t-level` | PAdES-T | `ETSI.CAdES.detached` | Yes | No | Trusted signing time |
-| `lt-level` | PAdES-LT | `ETSI.CAdES.detached` | Yes | Yes | Long-term validation |
-| `lta-level` | PAdES-LTA | `ETSI.CAdES.detached` | Yes | Yes + Archive | Archival preservation |
+| Level       | Standard  | SubFilter             | Timestamp | Validation Data | Description                      |
+| ----------- | --------- | --------------------- | --------- | --------------- | -------------------------------- |
+| `legacy`    | Adobe     | `adbe.pkcs7.detached` | Optional  | No              | Legacy Adobe compatibility       |
+| `baseline`  | PAdES-B   | `ETSI.CAdES.detached` | No        | No              | Basic eIDAS compliance (default) |
+| `t-level`   | PAdES-T   | `ETSI.CAdES.detached` | Yes       | No              | Trusted signing time             |
+| `lt-level`  | PAdES-LT  | `ETSI.CAdES.detached` | Yes       | Yes             | Long-term validation             |
+| `lta-level` | PAdES-LTA | `ETSI.CAdES.detached` | Yes       | Yes + Archive   | Archival preservation            |
 
 ### eIDAS Example
 
@@ -347,20 +346,20 @@ This library supports creating PAdES signatures compliant with EU Regulation 910
 import { PdfSigner, PemProvider, EIDAS_LEVELS } from "pdf-signer";
 
 const provider = new PemProvider({
-    certPath: "./certificate.pem",
-    keyPath: "./private-key.pem",
+  certPath: "./certificate.pem",
+  keyPath: "./private-key.pem",
 });
 await provider.initialize();
 
 // Create PAdES-B-Baseline signature (eIDAS compliant)
 const signer = new PdfSigner({
-    algorithm: "SHA256withRSA",
-    eidasLevel: EIDAS_LEVELS.BASELINE, // or "baseline"
+  algorithm: "SHA256withRSA",
+  eidasLevel: EIDAS_LEVELS.BASELINE, // or "baseline"
 });
 
 const signedPdf = await signer.sign(pdfBuffer, provider, {
-    reason: "Contract Approval",
-    location: "Berlin, Germany",
+  reason: "Contract Approval",
+  location: "Berlin, Germany",
 });
 ```
 
@@ -368,15 +367,16 @@ const signedPdf = await signer.sign(pdfBuffer, provider, {
 
 ```javascript
 const signer = new PdfSigner({
-    algorithm: "SHA256withRSA",
-    eidasLevel: "t-level",
-    tsaUrl: "http://timestamp.digicert.com",
+  algorithm: "SHA256withRSA",
+  eidasLevel: "t-level",
+  tsaUrl: "http://timestamp.digicert.com",
 });
 ```
 
 ## Examples
 
 ### 1. Generate P12 Certificate
+
 To test P12 signing, you can generate a self-signed certificate:
 
 ```bash
@@ -388,7 +388,9 @@ openssl pkcs12 -export -out certs/test.p12 -inkey certs/key.pem -in certs/cert.p
 ```
 
 #### Test run with P12
+
 You can use various Time Stamping Authorities (TSA):
+
 - **DigiCert**: `http://timestamp.digicert.com`
 - **GlobalSign**: `http://timestamp.globalsign.com/tsa/r6advanced1`
 - **FreeTSA**: `https://freetsa.org/tsr`
@@ -406,6 +408,7 @@ P12_PASSWORD=test123 TSA_URL=http://timestamp.digicert.com bun examples/sign-wit
 To test with SoftHSM, you need to have `softhsm2` installed and initialized.
 
 #### Setup SoftHSM (Ubuntu/Debian)
+
 ```bash
 # 1. Install dependencies
 sudo apt-get install softhsm2 opensc
@@ -433,10 +436,13 @@ pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin 1234 --write-
 ```
 
 #### Troubleshooting: "The given slot does not exist"
+
 If you get this error when using `softhsm2-util --slot 0`, it often means the slot ID has been reassigned after initialization. Always use `--token "YourLabel"` instead of `--slot` for utility commands.
 
 #### Run the SoftHSM example
+
 `pkcs11js` is rebuilt during install via `postinstall`, which is required for the native addon to match the local Node runtime.
+
 ```bash
 export SOFTHSM2_CONF=$HOME/.softhsm/softhsm2.conf
 HSM_PIN=1234 TSA_URL=http://timestamp.digicert.com bun examples/sign-with-softhsm.js
@@ -444,14 +450,14 @@ HSM_PIN=1234 TSA_URL=http://timestamp.digicert.com bun examples/sign-with-sofths
 
 ## Supported Providers
 
-| Provider | Type | Description |
-| :--- | :--- | :--- |
-| `PemProvider` | File | Signs using PEM certificate and key material. |
-| `P12Provider` | File | Signs using a `.p12`/`.pfx` certificate file. |
-| `SoftHSMProvider` | PKCS#11 | Integrates with Hardware/Software HSMs via PKCS#11. |
-| `KMSProvider` + `awsDriver` | Cloud KMS | Signs using AWS KMS asymmetric keys. |
-| `KMSProvider` + `cloudKMSDriver` | Cloud KMS | Signs using Google Cloud KMS HSM or software keys. |
-| `KMSProvider` + `azureKeyVaultDriver` | Cloud KMS | Signs using Azure Key Vault Keys. |
+| Provider                              | Type      | Description                                         |
+| :------------------------------------ | :-------- | :-------------------------------------------------- |
+| `PemProvider`                         | File      | Signs using PEM certificate and key material.       |
+| `P12Provider`                         | File      | Signs using a `.p12`/`.pfx` certificate file.       |
+| `SoftHSMProvider`                     | PKCS#11   | Integrates with Hardware/Software HSMs via PKCS#11. |
+| `KMSProvider` + `awsDriver`           | Cloud KMS | Signs using AWS KMS asymmetric keys.                |
+| `KMSProvider` + `cloudKMSDriver`      | Cloud KMS | Signs using Google Cloud KMS HSM or software keys.  |
+| `KMSProvider` + `azureKeyVaultDriver` | Cloud KMS | Signs using Azure Key Vault Keys.                   |
 
 ## Dependencies
 

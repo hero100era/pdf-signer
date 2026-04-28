@@ -1,29 +1,23 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "typescript",
-    "unicorn",
-    "oxc"
-  ],
+  "plugins": ["typescript", "unicorn", "oxc"],
   "categories": {
     "correctness": "error"
   },
   "rules": {
-    "no-unused-vars": ["warn", {
-      "argsIgnorePattern": "^_",
-      "varsIgnorePattern": "^_",
-      "caughtErrorsIgnorePattern": "^_"
-    }],
+    "no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_"
+      }
+    ],
     "no-empty": ["error", { "allowEmptyCatch": true }]
   },
   "env": {
     "node": true,
     "es2022": true
   },
-  "ignorePatterns": [
-    "node_modules/",
-    "output/",
-    "certs/",
-    ".git/"
-  ]
+  "ignorePatterns": ["node_modules/", "output/", "certs/", ".git/"]
 }

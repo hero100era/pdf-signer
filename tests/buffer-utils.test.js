@@ -33,7 +33,7 @@ describe("BufferUtils", () => {
   describe("trimAsn1Padding", () => {
     it("should trim trailing null bytes when ASN.1 parsing fails", () => {
       // Use bytes that will definitely fail ASN.1 parsing
-      const buf = Buffer.from([0xFF, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00]);
+      const buf = Buffer.from([0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00]);
       const result = BufferUtils.trimAsn1Padding(buf);
       // The ASN.1 parser may or may not succeed on this input;
       // the key invariant is that trailing nulls are removed
@@ -41,7 +41,7 @@ describe("BufferUtils", () => {
     });
 
     it("should return the buffer as-is if no trailing nulls", () => {
-      const buf = Buffer.from([0xFF, 0x01, 0x02]);
+      const buf = Buffer.from([0xff, 0x01, 0x02]);
       const result = BufferUtils.trimAsn1Padding(buf);
       expect(result).toEqual(buf);
     });

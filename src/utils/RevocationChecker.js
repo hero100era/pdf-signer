@@ -33,16 +33,24 @@ export class RevocationChecker {
   // ── Subclass contract ─────────────────────────────────────────────────────
 
   /** @returns {string} Human-readable protocol name for logging ("OCSP", "CRL") */
-  get _name() { throw new Error("Not implemented"); }
+  get _name() {
+    throw new Error("Not implemented");
+  }
 
   /** @returns {string} Reason message when no URL is found */
-  get _noUrlReason() { throw new Error("Not implemented"); }
+  get _noUrlReason() {
+    throw new Error("Not implemented");
+  }
 
   /** @param {pkijs.Certificate} cert @returns {string|null} */
-  _getUrl(_cert) { throw new Error("Not implemented"); }
+  _getUrl(_cert) {
+    throw new Error("Not implemented");
+  }
 
   /** @param {string} url @param {pkijs.Certificate} cert @param {pkijs.Certificate} issuerCert @returns {Promise<{status: string, responseBytes?: Buffer}>} */
-  async _checkWithUrl(_url, _cert, _issuerCert) { throw new Error("Not implemented"); }
+  async _checkWithUrl(_url, _cert, _issuerCert) {
+    throw new Error("Not implemented");
+  }
 
   // ── Shared helpers ────────────────────────────────────────────────────────
 

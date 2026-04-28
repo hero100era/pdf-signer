@@ -20,12 +20,14 @@ export const awsDriver = {
   },
 
   async signDigest(client, digest, algorithm) {
-    const response = await client.kmsClient.send(new SignCommand({
-      KeyId: client.keyId,
-      Message: digest,
-      MessageType: "DIGEST",
-      SigningAlgorithm: getAWSKMSAlgorithm(algorithm),
-    }));
+    const response = await client.kmsClient.send(
+      new SignCommand({
+        KeyId: client.keyId,
+        Message: digest,
+        MessageType: "DIGEST",
+        SigningAlgorithm: getAWSKMSAlgorithm(algorithm),
+      }),
+    );
     return Buffer.from(response.Signature);
   },
 

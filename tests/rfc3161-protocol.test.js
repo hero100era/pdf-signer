@@ -54,40 +54,46 @@ describe("RFC3161Protocol", () => {
       // Build a minimal TimeStampResp with status=2 (rejection)
       // PKIStatusInfo SEQUENCE { INTEGER 2 }
       const statusInfo = Buffer.from([0x30, 0x03, 0x02, 0x01, 0x02]);
-      const outerSeq = Buffer.concat([
-        Buffer.from([0x30, statusInfo.length]),
-        statusInfo,
-      ]);
+      const outerSeq = Buffer.concat([Buffer.from([0x30, statusInfo.length]), statusInfo]);
       expect(() => RFC3161Protocol.extractToken(outerSeq)).toThrow(/rejection/);
     });
 
     it("should reject response without TimeStampToken", () => {
       // PKIStatusInfo SEQUENCE { INTEGER 0 } (granted) but no token
       const statusInfo = Buffer.from([0x30, 0x03, 0x02, 0x01, 0x00]);
-      const outerSeq = Buffer.concat([
-        Buffer.from([0x30, statusInfo.length]),
-        statusInfo,
-      ]);
+      const outerSeq = Buffer.concat([Buffer.from([0x30, statusInfo.length]), statusInfo]);
       expect(() => RFC3161Protocol.extractToken(outerSeq)).toThrow(/No TimeStampToken/);
     });
   });
 
   describe("validateToken", () => {
     it("should reject invalid ASN.1", async () => {
-      const badToken = Buffer.from([0xFF, 0xFF]);
-      await expect(RFC3161Protocol.validateToken(badToken, Buffer.alloc(32)))
-        .rejects.toThrow(/Timestamp validation failed/);
+      const badToken = Buffer.from([0xff, 0xff]);
+      await expect(RFC3161Protocol.validateToken(badToken, Buffer.alloc(32))).rejects.toThrow(
+        /Timestamp validation failed/,
+      );
     });
 
     it("should reject token that is not SignedData", async () => {
       // Build a ContentInfo with wrong contentType
       const badContentInfo = Buffer.from([
-        0x30, 0x0B, // SEQUENCE
-        0x06, 0x03, 0x55, 0x04, 0x03, // OID (not id-signedData)
-        0x04, 0x04, 0xDE, 0xAD, 0xBE, 0xEF, // OCTET STRING
+        0x30,
+        0x0b, // SEQUENCE
+        0x06,
+        0x03,
+        0x55,
+        0x04,
+        0x03, // OID (not id-signedData)
+        0x04,
+        0x04,
+        0xde,
+        0xad,
+        0xbe,
+        0xef, // OCTET STRING
       ]);
-      await expect(RFC3161Protocol.validateToken(badContentInfo, Buffer.alloc(32)))
-        .rejects.toThrow();
+      await expect(
+        RFC3161Protocol.validateToken(badContentInfo, Buffer.alloc(32)),
+      ).rejects.toThrow();
     });
   });
 

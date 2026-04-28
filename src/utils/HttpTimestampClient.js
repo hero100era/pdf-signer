@@ -24,11 +24,15 @@ export class HttpTimestampClient {
       HttpTimestampClient._setAuthHeader(headers, options);
     }
 
-    const response = await fetchWithTimeout(url, {
-      method: "POST",
-      headers,
-      body: requestBuffer,
-    }, options.timeout || 15000);
+    const response = await fetchWithTimeout(
+      url,
+      {
+        method: "POST",
+        headers,
+        body: requestBuffer,
+      },
+      options.timeout || 15000,
+    );
 
     if (!response) {
       throw new Error("No response received from TSA server");
@@ -49,9 +53,7 @@ export class HttpTimestampClient {
    */
   static _setAuthHeader(headers, options) {
     if (options.username && options.password) {
-      const credentials = Buffer.from(
-        `${options.username}:${options.password}`,
-      ).toString("base64");
+      const credentials = Buffer.from(`${options.username}:${options.password}`).toString("base64");
       headers["Authorization"] = `Basic ${credentials}`;
     }
   }

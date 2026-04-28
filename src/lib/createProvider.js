@@ -1,17 +1,20 @@
-import {
-  createProviderConfig,
-} from "../core/ProviderConfigSchema.js";
+import { createProviderConfig } from "../core/ProviderConfigSchema.js";
 
 const KMS_DRIVERS = {
   "aws-kms": () => import("../providers/drivers/AWSDriver.js").then(({ awsDriver }) => awsDriver),
-  "cloud-kms": () => import("../providers/drivers/CloudKMSDriver.js").then(({ cloudKMSDriver }) => cloudKMSDriver),
-  "azure-kv": () => import("../providers/drivers/AzureKeyVaultDriver.js").then(({ azureKeyVaultDriver }) => azureKeyVaultDriver),
+  "cloud-kms": () =>
+    import("../providers/drivers/CloudKMSDriver.js").then(({ cloudKMSDriver }) => cloudKMSDriver),
+  "azure-kv": () =>
+    import("../providers/drivers/AzureKeyVaultDriver.js").then(
+      ({ azureKeyVaultDriver }) => azureKeyVaultDriver,
+    ),
 };
 
 const PROVIDERS = {
   pem: () => import("../providers/PemProvider.js").then(({ PemProvider }) => PemProvider),
   p12: () => import("../providers/P12Provider.js").then(({ P12Provider }) => P12Provider),
-  softhsm: () => import("../providers/SoftHSMProvider.js").then(({ SoftHSMProvider }) => SoftHSMProvider),
+  softhsm: () =>
+    import("../providers/SoftHSMProvider.js").then(({ SoftHSMProvider }) => SoftHSMProvider),
   "aws-kms": () => import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider),
   "cloud-kms": () => import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider),
   "azure-kv": () => import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider),

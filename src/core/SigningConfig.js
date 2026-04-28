@@ -5,10 +5,7 @@ import {
   SIGNATURE_PLACEHOLDER_SIZE_DEFAULT,
   SIGNATURE_PLACEHOLDER_SIZE_WITH_TIMESTAMP,
 } from "./constants.js";
-import {
-  EIDAS_LEVELS,
-  createEIDASParameters,
-} from "./eidas.js";
+import { EIDAS_LEVELS, createEIDASParameters } from "./eidas.js";
 
 /**
  * Resolves and normalizes all signing configuration.
@@ -29,11 +26,9 @@ export class SigningConfig {
 
     const includeTimestamp =
       options.includeTimestamp ??
-      (eidasParams.includeTimestamp ||
-        !!(options.tsaUrl || process.env.TSA_URL));
+      (eidasParams.includeTimestamp || !!(options.tsaUrl || process.env.TSA_URL));
 
-    const includeLTV =
-      options.includeLTV ?? eidasParams.includeValidationData ?? false;
+    const includeLTV = options.includeLTV ?? eidasParams.includeValidationData ?? false;
 
     const config = {
       algorithm: options.algorithm || "SHA256withRSA",

@@ -40,7 +40,6 @@ describe("refactor regressions", () => {
   it("requires certificatePem for unified KMS providers", () => {
     const awsConfig = createProviderConfig(ProviderType.AWS_KMS, { keyId: "key-1" });
 
-    expect(() => validateProviderConfig(ProviderType.AWS_KMS, awsConfig))
-      .toThrow(/certificatePem/);
+    expect(() => validateProviderConfig(ProviderType.AWS_KMS, awsConfig)).toThrow(/certificatePem/);
   });
 });

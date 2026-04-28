@@ -10,102 +10,90 @@ import path from "path";
  * 3. Verify all signatures in the final document.
  */
 async function runMultiSignatureExample() {
-    const OUTPUT_DIR = "./output";
-    await mkdir(OUTPUT_DIR, { recursive: true });
+  const OUTPUT_DIR = "./output";
+  await mkdir(OUTPUT_DIR, { recursive: true });
 
-    // 1. Setup providers for two different signers
-    // Using PEM-based certificates (recommended approach)
-    const provider1 = new PemProvider({
-        certPath: "./certs/cert.pem",
-        keyPath: "./certs/key.pem",
-        verifyChain: false,
+  // 1. Setup providers for two different signers
+  // Using PEM-based certificates (recommended approach)
+  const provider1 = new PemProvider({
+    certPath: "./certs/cert.pem",
+    keyPath: "./certs/key.pem",
+    verifyChain: false,
+  });
+
+  const provider2 = new PemProvider({
+    certPath: "./certs/test-signer-2.cert.pem",
+    keyPath: "./certs/test-signer-2.key.pem",
+    verifyChain: false,
+  });
+
+  try {
+    await provider1.initialize();
+    console.log("✅ Provider 1 initialized");
+
+    await provider2.initialize();
+    console.log("✅ Provider 2 initialized");
+
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false, // Set to true in production with real certificates
     });
 
-    const provider2 = new PemProvider({
-        certPath: "./certs/test-signer-2.cert.pem",
-        keyPath: "./certs/test-signer-2.key.pem",
-        verifyChain: false,
+    // 2. Read the initial PDF
+    const initialPdf = await readFile("./output/test.pdf");
+    console.log(`📄 Initial PDF size: ${initialPdf.length} bytes`);
+
+    // 3. First signature
+    console.log("✍️ Applying first signature...");
+    const signedOnce = await signer.sign(initialPdf, provider1, {
+      reason: "Initial approval",
+      location: "Office A",
+      signerName: "First Signer",
+      fieldName: "Signature1",
+      rect: [50, 50, 250, 150], // Bottom left
+    });
+    await writeFile(path.join(OUTPUT_DIR, "multi-signed-step1.pdf"), signedOnce);
+    console.log("✅ First signature applied via full rewrite");
+
+    // 4. Second signature (automatically uses incremental update)
+    console.log("✍️ Applying second signature (incremental)...");
+    const signedTwice = await signer.sign(signedOnce, provider2, {
+      reason: "Final countersign",
+      location: "Office B",
+      signerName: "Second Signer",
+      fieldName: "Signature2",
+      rect: [350, 50, 550, 150], // Bottom right
+    });
+    await writeFile(path.join(OUTPUT_DIR, "multi-signed-final.pdf"), signedTwice);
+    console.log("✅ Second signature applied via incremental update");
+
+    // 5. Verify all signatures
+    console.log("🔍 Verifying all signatures...");
+    const results = await signer.verifyAll(signedTwice);
+
+    console.log(`📊 Found ${results.length} signatures:`);
+    results.forEach((res, i) => {
+      console.log(`  Signature #${i + 1}:`);
+      console.log(`    Field: ${res.fieldName}`);
+      console.log(`    Valid: ${res.valid ? "✅ YES" : "❌ NO"}`);
+      if (!res.valid) console.log(`    Reason: ${res.reason}`);
     });
 
-    try {
-        await provider1.initialize();
-        console.log("✅ Provider 1 initialized");
-
-        await provider2.initialize();
-        console.log("✅ Provider 2 initialized");
-
-        const signer = new PdfSigner({
-            algorithm: "SHA256withRSA",
-            verifyChain: false, // Set to true in production with real certificates
-        });
-
-        // 2. Read the initial PDF
-        const initialPdf = await readFile("./output/test.pdf");
-        console.log(`📄 Initial PDF size: ${initialPdf.length} bytes`);
-
-        // 3. First signature
-        console.log("✍️ Applying first signature...");
-        const signedOnce = await signer.sign(initialPdf, provider1, {
-            reason: "Initial approval",
-            location: "Office A",
-            signerName: "First Signer",
-            fieldName: "Signature1",
-            rect: [50, 50, 250, 150], // Bottom left
-        });
-        await writeFile(
-            path.join(OUTPUT_DIR, "multi-signed-step1.pdf"),
-            signedOnce,
-        );
-        console.log("✅ First signature applied via full rewrite");
-
-        // 4. Second signature (automatically uses incremental update)
-        console.log("✍️ Applying second signature (incremental)...");
-        const signedTwice = await signer.sign(signedOnce, provider2, {
-            reason: "Final countersign",
-            location: "Office B",
-            signerName: "Second Signer",
-            fieldName: "Signature2",
-            rect: [350, 50, 550, 150], // Bottom right
-        });
-        await writeFile(
-            path.join(OUTPUT_DIR, "multi-signed-final.pdf"),
-            signedTwice,
-        );
-        console.log("✅ Second signature applied via incremental update");
-
-        // 5. Verify all signatures
-        console.log("🔍 Verifying all signatures...");
-        const results = await signer.verifyAll(signedTwice);
-
-        console.log(`📊 Found ${results.length} signatures:`);
-        results.forEach((res, i) => {
-            console.log(`  Signature #${i + 1}:`);
-            console.log(`    Field: ${res.fieldName}`);
-            console.log(`    Valid: ${res.valid ? "✅ YES" : "❌ NO"}`);
-            if (!res.valid) console.log(`    Reason: ${res.reason}`);
-        });
-
-        if (results.every((r) => r.valid)) {
-            console.log(
-                "\n🎉 All signatures are valid and document integrity is preserved!",
-            );
-        } else {
-            console.log("\n⚠️ Some signatures are invalid.");
-        }
-    } catch (error) {
-        console.error("❌ Multi-signature example failed:", error.message);
-        if (error.message.includes("ENOENT")) {
-            console.log(
-                "\n💡 Note: This example requires test certificates in the ./certs directory.",
-            );
-            console.log(
-                "   Certificates are created during test setup.",
-            );
-        }
-    } finally {
-        await provider1.destroy();
-        await provider2.destroy();
+    if (results.every((r) => r.valid)) {
+      console.log("\n🎉 All signatures are valid and document integrity is preserved!");
+    } else {
+      console.log("\n⚠️ Some signatures are invalid.");
     }
+  } catch (error) {
+    console.error("❌ Multi-signature example failed:", error.message);
+    if (error.message.includes("ENOENT")) {
+      console.log("\n💡 Note: This example requires test certificates in the ./certs directory.");
+      console.log("   Certificates are created during test setup.");
+    }
+  } finally {
+    await provider1.destroy();
+    await provider2.destroy();
+  }
 }
 
 runMultiSignatureExample().catch(console.error);

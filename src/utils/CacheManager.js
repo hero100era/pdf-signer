@@ -84,9 +84,7 @@ export class CacheManager {
     const stats = {
       size: this._store.size,
       ttl: this.ttl,
-      oldestTimestamp: entries.length > 0
-        ? Math.min(...entries.map((e) => e.timestamp))
-        : null,
+      oldestTimestamp: entries.length > 0 ? Math.min(...entries.map((e) => e.timestamp)) : null,
     };
     if (this.trackAccess) {
       stats.totalAccesses = entries.reduce((sum, e) => sum + (e.accessCount || 0), 0);
