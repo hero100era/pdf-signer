@@ -9,6 +9,7 @@ import {
   assertSupportedSignatureAlgorithm,
   getSignatureScheme,
   normalizeHashName,
+  PSS_SALT_LENGTHS,
 } from "./algorithms.js";
 import { CMS_CONTENT_TYPES, CMS_ATTRIBUTES, OCSP_OIDS, SIGNATURE_ALGORITHMS } from "./oids.js";
 import { ValidationError } from "../utils/Errors.js";
@@ -226,17 +227,10 @@ export class AdvancedCMSBuilder {
   _buildPSSParams(hashAlgorithm) {
     const hashOID = getHashOID(hashAlgorithm);
 
-    // MGF1 with the same hash algorithm
     const mgf1Params = new pkijs.AlgorithmIdentifier({
       algorithmId: hashOID,
       algorithmParams: new asn1js.Null(),
     });
-
-    const PSS_SALT_LENGTHS = {
-      "SHA-256": 32,
-      "SHA-384": 48,
-      "SHA-512": 64,
-    };
 
     const params = new pkijs.RSASSAPSSParams({
       hashAlgorithm: new pkijs.AlgorithmIdentifier({

@@ -1,10 +1,10 @@
-import crypto from "crypto";
 import { PDFName, PDFRef } from "pdf-lib";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { ValidationError, ProviderError } from "../utils/Errors.js";
 import { OCSPChecker } from "../utils/OCSPChecker.js";
 import { CRLChecker } from "../utils/CRLChecker.js";
 import { defaultLogger } from "../utils/Logger.js";
+import { computeVriHash } from "./algorithms.js";
 
 /**
  * Manages Long-Term Validation (LTV) data and Document Security Store (DSS).
@@ -108,7 +108,7 @@ export class LtvManager {
   addVriEntry(pdfDoc, cmsSignature, ltvData, formHandler) {
     if (!ltvData) return;
 
-    const sigHash = crypto.createHash("sha1").update(cmsSignature).digest("hex");
+    const sigHash = computeVriHash(cmsSignature);
 
     formHandler.addVRI(pdfDoc, sigHash, ltvData);
 

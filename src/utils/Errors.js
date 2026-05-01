@@ -50,38 +50,7 @@ export class CryptoError extends PdfSignerError {
 
 // ============================================================================
 // Error Factory Functions
-// Standardized error creation for consistent error handling across providers
 // ============================================================================
-
-/**
- * Create a provider initialization error.
- * @param {string} providerName - Name of the provider (e.g., "AWSKMSProvider")
- * @param {string} message - Error description
- * @param {Error} [originalError] - Original caught error
- * @returns {ProviderError}
- */
-export function createInitError(providerName, message, originalError = null) {
-  return new ProviderError(
-    `${providerName} initialization failed: ${message}`,
-    providerName,
-    originalError,
-  );
-}
-
-/**
- * Create a provider signing error.
- * @param {string} providerName - Name of the provider
- * @param {string} message - Error description
- * @param {Error} [originalError] - Original caught error
- * @returns {ProviderError}
- */
-export function createSignError(providerName, message, originalError = null) {
-  return new ProviderError(
-    `${providerName} signing failed: ${message}`,
-    providerName,
-    originalError,
-  );
-}
 
 /**
  * Create a validation error for missing configuration.
@@ -94,15 +63,4 @@ export function createMissingConfigError(providerName, configKey) {
     `${providerName} requires ${configKey} configuration. ` +
       "KMS providers manage private keys remotely, but you must provide the certificate.",
   );
-}
-
-/**
- * Create a crypto error with operation context.
- * @param {string} message - Error description
- * @param {string} operation - Operation that failed (e.g., "hash computation")
- * @param {Error} [originalError] - Original caught error
- * @returns {CryptoError}
- */
-export function createCryptoError(message, operation, originalError = null) {
-  return new CryptoError(message, operation, originalError);
 }

@@ -11,11 +11,16 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
 import { isPAdESBaselineCompliant, EIDAS_LEVELS } from "./eidas.js";
 import { CMS_ATTRIBUTES, HASH_ALGORITHMS } from "./oids.js";
+import { computeVriHash } from "./algorithms.js";
 
 /**
  * Verifies digital signatures in PDF documents.
  */
 export class SignatureVerifier {
+  static _normalizeSubFilter(subFilter) {
+    const str = subFilter?.toString() || "";
+    return str.startsWith("/") ? str.slice(1) : str;
+  }
   /**
    * @param {Object} [options]
    * @param {boolean} [options.verifyChain=true] - Verify certificate chain
@@ -61,20 +66,22 @@ export class SignatureVerifier {
       const context = new SignatureContext(pdfBuffer, {});
       const pdfDoc = await context.getPdfDoc();
 
-      const results = [];
-      for (const sigInfo of sigInfos) {
-        try {
-          const result = await this._verifySignature(sigInfo, pdfBuffer, pdfDoc);
-          results.push(result);
-        } catch (e) {
-          this.logger.error(`Verification of ${sigInfo.fieldName} failed: ${e.message}`);
-          results.push({
-            valid: false,
-            reason: e.message,
-            fieldName: sigInfo.fieldName,
-          });
-        }
-      }
+      const settled = await Promise.allSettled(
+        sigInfos.map((sigInfo) => this._verifySignature(sigInfo, pdfBuffer, pdfDoc)),
+      );
+
+      const results = settled.map((result, i) => {
+        if (result.status === "fulfilled") return result.value;
+        const sigInfo = sigInfos[i];
+        this.logger.error(
+          `Verification of ${sigInfo.fieldName} failed: ${result.reason?.message || result.reason}`,
+        );
+        return {
+          valid: false,
+          reason: result.reason?.message || String(result.reason),
+          fieldName: sigInfo.fieldName,
+        };
+      });
 
       return results;
     } catch (error) {
@@ -168,8 +175,7 @@ export class SignatureVerifier {
       this.logger.warn(`Failed to detect DSS for LTV: ${e.message}`);
     }
 
-    const subFilterStr = sigInfo.subFilter?.toString() || "";
-    const subFilter = subFilterStr.startsWith("/") ? subFilterStr.slice(1) : subFilterStr;
+    const subFilter = SignatureVerifier._normalizeSubFilter(sigInfo.subFilter);
 
     const eidasCompliance = {
       padesBaseline: isDocTimeStamp
@@ -213,8 +219,7 @@ export class SignatureVerifier {
     let timestampValid = false;
     let timestampError = null;
 
-    const subFilterStr = sigInfo.subFilter?.toString() || "";
-    const subFilter = subFilterStr.startsWith("/") ? subFilterStr.slice(1) : subFilterStr;
+    const subFilter = SignatureVerifier._normalizeSubFilter(sigInfo.subFilter);
     const isDocTimeStamp = sigInfo.type === "DocTimeStamp" || subFilter === "ETSI.RFC3161";
 
     if (hasTimestamp) {
@@ -327,11 +332,7 @@ export class SignatureVerifier {
       };
     }
 
-    const signatureHash = crypto
-      .createHash("sha1")
-      .update(sigInfo.signature)
-      .digest("hex")
-      .toUpperCase();
+    const signatureHash = computeVriHash(sigInfo.signature);
     const vriEntry = vriDict.lookupMaybe(PDFName.of(signatureHash), PDFDict);
 
     return {

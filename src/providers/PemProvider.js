@@ -15,6 +15,7 @@ import {
   assertSupportedSignatureAlgorithm,
   getHashAlgorithm,
   getSignatureScheme,
+  PSS_SALT_LENGTHS,
 } from "../core/algorithms.js";
 import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
@@ -84,11 +85,6 @@ export class PemProvider extends BaseProvider {
 
       let signOptions = this.privateKey;
       if (scheme === "pss") {
-        const PSS_SALT_LENGTHS = {
-          "SHA-256": 32,
-          "SHA-384": 48,
-          "SHA-512": 64,
-        };
         const saltLength = PSS_SALT_LENGTHS[hashAlgorithm];
         if (saltLength === undefined) {
           throw new CryptoError(

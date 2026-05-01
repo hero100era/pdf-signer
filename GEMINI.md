@@ -12,7 +12,7 @@
   - **Azure Key Vault**: `@azure/keyvault-keys` and `@azure/identity`.
   - **Google Cloud KMS**: `@google-cloud/kms`.
   - **SoftHSM/PKCS#11**: `pkcs11js` for hardware/software HSM integration.
-- **Runtime & Tooling**: Optimized for **Bun**, using **Vitest** for testing and **ESLint** for linting.
+- **Runtime & Tooling**: Optimized for **Bun**, using **Vitest** for testing and **oxlint** for linting.
 
 ## Architecture
 

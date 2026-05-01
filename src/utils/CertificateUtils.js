@@ -9,6 +9,7 @@ import {
   EXTENDED_KEY_USAGES,
   EIDAS_POLICY_OIDS,
   QC_STATEMENT_OIDS as CORE_QC_STATEMENT_OIDS,
+  PUBLIC_KEY_ALGORITHMS,
 } from "../core/oids.js";
 
 // Re-export under original names for backward compatibility
@@ -190,7 +191,7 @@ export class CertificateUtils {
     let bitLength = 0;
     let curve = null;
 
-    if (algOid === "1.2.840.113549.1.1.1") {
+    if (algOid === PUBLIC_KEY_ALGORITHMS.RSA) {
       // rsaEncryption
       algorithm = "RSA";
       try {
@@ -208,7 +209,7 @@ export class CertificateUtils {
         defaultLogger.trace(`[CertificateUtils] Failed to parse RSA public key: ${e.message}`);
         bitLength = 0;
       }
-    } else if (algOid === "1.2.840.10045.2.1") {
+    } else if (algOid === PUBLIC_KEY_ALGORITHMS.ECDSA) {
       // id-ecPublicKey
       algorithm = "ECDSA";
       const params = spki.algorithm.algorithmParams;
@@ -276,15 +277,17 @@ export class CertificateUtils {
   static sortChain(certs) {
     if (certs.length <= 1) return certs;
 
+    const subjectHexMap = new Map(certs.map((c) => [c, this.getSubjectHex(c)]));
+    const issuerHexMap = new Map(certs.map((c) => [c, this.getIssuerHex(c)]));
+
     const sorted = [];
     const remaining = [...certs];
 
-    // Find leaf certificate
     let leaf = remaining.find((cert) => !this.isCA(cert));
     if (!leaf) {
       leaf = remaining.find((cert) => {
-        const sHex = this.getSubjectHex(cert);
-        return !remaining.some((other) => other !== cert && this.getIssuerHex(other) === sHex);
+        const sHex = subjectHexMap.get(cert);
+        return !remaining.some((other) => other !== cert && issuerHexMap.get(other) === sHex);
       });
     }
     if (!leaf) leaf = remaining[0];
@@ -294,15 +297,17 @@ export class CertificateUtils {
 
     while (remaining.length > 0) {
       const current = sorted[sorted.length - 1];
-      const iHex = this.getIssuerHex(current);
-      const nextIndex = remaining.findIndex((c) => this.getSubjectHex(c) === iHex);
+      const iHex = issuerHexMap.get(current);
+      const nextIndex = remaining.findIndex((c) => subjectHexMap.get(c) === iHex);
       if (nextIndex === -1) break;
 
       const next = remaining[nextIndex];
       sorted.push(next);
       remaining.splice(nextIndex, 1);
 
-      if (this.isSelfSigned(next)) break;
+      const nextSubjectHex = subjectHexMap.get(next);
+      const nextIssuerHex = issuerHexMap.get(next);
+      if (nextSubjectHex === nextIssuerHex) break;
     }
 
     sorted.push(...remaining);

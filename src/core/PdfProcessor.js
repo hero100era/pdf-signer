@@ -115,7 +115,13 @@ export class PdfProcessor {
         `[PdfProcessor] Signature padded: ${signatureHex.length} hex chars -> ${signatureLength} (${signatureLength - signatureHex.length} zero bytes added)`,
       );
     }
-    return this.byteRange.insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength);
+    return this.byteRange.insertSignature(
+      pdfBytes,
+      signatureDER,
+      signatureOffset,
+      signatureLength,
+      signatureHex,
+    );
   }
 
   extractBytesToSign(pdfBytes, byteRange) {

@@ -101,8 +101,8 @@ export class ByteRangeManager {
    * Insert the DER-encoded CMS signature into the placeholder position.
    * Zero-pads if the signature is shorter than the placeholder.
    */
-  insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength) {
-    const signatureHex = signatureDER.toString("hex");
+  insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength, precomputedHex) {
+    const signatureHex = precomputedHex || signatureDER.toString("hex");
 
     if (signatureHex.length > signatureLength) {
       throw new CryptoError(

@@ -9,6 +9,7 @@ export class Logger {
     this.enabled = options.enabled !== false;
     this.debug = options.debug || false;
     this.externalLogger = options.logger || console;
+    this.maxMetricsPerName = options.maxMetricsPerName || 100;
     this.timers = new Map();
     this.metrics = new Map();
   }
@@ -72,7 +73,11 @@ export class Logger {
     if (!this.metrics.has(name)) {
       this.metrics.set(name, []);
     }
-    this.metrics.get(name).push({ value, unit, timestamp: Date.now() });
+    const entries = this.metrics.get(name);
+    entries.push({ value, unit, timestamp: Date.now() });
+    if (entries.length > this.maxMetricsPerName) {
+      entries.splice(0, entries.length - this.maxMetricsPerName);
+    }
   }
 
   /**

@@ -67,7 +67,13 @@ export class CacheManager {
 
   /** @param {string} key */
   has(key) {
-    return this._store.has(key);
+    const entry = this._store.get(key);
+    if (!entry) return false;
+    if (this._isExpired(entry)) {
+      this._evictEntry(key, entry);
+      return false;
+    }
+    return true;
   }
 
   clear() {

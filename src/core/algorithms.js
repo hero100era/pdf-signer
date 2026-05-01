@@ -1,5 +1,7 @@
 // src/core/algorithms.js
 
+import crypto from "crypto";
+
 import { ValidationError } from "../utils/Errors.js";
 import { HASH_ALGORITHMS } from "./oids.js";
 
@@ -137,3 +139,17 @@ export function getAzureKeyVaultAlgorithm(algorithm) {
   assertSupportedSignatureAlgorithm(algorithm);
   return ALGORITHMS[algorithm].azure;
 }
+
+/**
+ * Compute the VRI (Validation Related Information) hash per ETSI EN 319 142-1.
+ * SHA-1 of the CMS signature octet string, uppercased hex.
+ */
+export function computeVriHash(cmsSignature) {
+  return crypto.createHash("sha1").update(cmsSignature).digest("hex").toUpperCase();
+}
+
+export const PSS_SALT_LENGTHS = {
+  "SHA-256": 32,
+  "SHA-384": 48,
+  "SHA-512": 64,
+};
