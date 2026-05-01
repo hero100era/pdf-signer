@@ -80,7 +80,7 @@ export class Logger {
    * @returns {Map} Metrics map
    */
   getMetrics() {
-    return this.metrics;
+    return new Map(this.metrics);
   }
 
   /**

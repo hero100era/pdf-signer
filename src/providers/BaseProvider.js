@@ -149,6 +149,10 @@ export class BaseProvider {
       this.config.certPem = null;
       this.config.password = null;
       this.config.p12Buffer = null;
+      this.config.certificatePem = null;
+      this.config.certificateChainPems = null;
+      this.config.pin = null;
+      this.config.credentials = null;
     }
   }
 

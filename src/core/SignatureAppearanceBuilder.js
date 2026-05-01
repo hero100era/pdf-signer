@@ -159,7 +159,10 @@ export class SignatureAppearanceBuilder {
       .replace(/\(/g, "\\(")
       .replace(/\)/g, "\\)")
       .replace(/\r/g, "\\r")
-      .replace(/\n/g, "\\n");
+      .replace(/\n/g, "\\n")
+      .replace(/\t/g, "\\t")
+      .replace(/\b/g, "\\\\b")
+      .replace(/\f/g, "\\f");
   }
 
   _formatAppearanceDate(date) {

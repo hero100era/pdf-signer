@@ -1,5 +1,6 @@
 // src/core/algorithms.js
 
+import { ValidationError } from "../utils/Errors.js";
 import { HASH_ALGORITHMS } from "./oids.js";
 
 /**
@@ -85,7 +86,7 @@ export const SUPPORTED_SIGNATURE_ALGORITHMS = new Set(Object.keys(ALGORITHMS));
 
 export function assertSupportedSignatureAlgorithm(algorithm) {
   if (!SUPPORTED_SIGNATURE_ALGORITHMS.has(algorithm)) {
-    throw new Error(
+    throw new ValidationError(
       `Unsupported signature algorithm "${algorithm}". Supported: ${Array.from(SUPPORTED_SIGNATURE_ALGORITHMS).join(", ")}`,
     );
   }
@@ -97,14 +98,14 @@ export function getHashAlgorithm(algorithm) {
 }
 
 export function getNodeHashName(algorithm) {
-  return getHashAlgorithm(algorithm).replace("-", "").toLowerCase();
+  return getHashAlgorithm(algorithm).replaceAll("-", "").toLowerCase();
 }
 
 /**
  * Normalize a hash algorithm name (e.g. "SHA-256") to Node.js crypto name ("sha256").
  */
 export function normalizeHashName(hashAlgorithm) {
-  return hashAlgorithm.toLowerCase().replace("-", "");
+  return hashAlgorithm.toLowerCase().replaceAll("-", "");
 }
 
 export function getSignatureScheme(algorithm) {

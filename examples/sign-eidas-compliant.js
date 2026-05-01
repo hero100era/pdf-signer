@@ -56,11 +56,6 @@ async function signEIDASWithTimestamp() {
 
   const tsaUrl = process.env.TSA_URL || "http://timestamp.digicert.com";
 
-  if (!tsaUrl) {
-    console.log("⚠️  No TSA_URL configured, skipping timestamp example");
-    return;
-  }
-
   const provider = new PemProvider({
     certPath: "./certs/cert.pem",
     keyPath: "./certs/key.pem",

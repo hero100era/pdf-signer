@@ -29,7 +29,7 @@ describe("RFC3161Protocol", () => {
       const hash = crypto.createHash("sha256").update("test").digest();
       const { nonce } = RFC3161Protocol.buildRequest(hash);
       expect(nonce).toBeDefined();
-      expect(nonce.length).toBe(8);
+      expect(nonce.length).toBe(16);
     });
 
     it("should include certReq boolean", () => {

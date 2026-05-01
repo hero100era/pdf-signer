@@ -1,4 +1,5 @@
 // src/providers/KMSProvider.js
+import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BaseKMSProvider } from "./BaseKMSProvider.js";
 
 /**
@@ -29,9 +30,27 @@ export class KMSProvider extends BaseKMSProvider {
     try {
       this._client = await this.driver.createClient(this.config);
       this.initializeCertificates();
+
+      if (this.config.skipCertValidation !== true) {
+        const cert = CertificateUtils.fromPem(this.config.certificatePem);
+        this.validateSigningCertificate(cert);
+
+        const chainPems = this.certificateChainPems;
+        const certsInChain = chainPems.map((pem) => CertificateUtils.fromPem(pem));
+        await this._validateCertificateChain(certsInChain);
+      }
+
       this.initialized = true;
       this.logger.info("KMSProvider initialized");
     } catch (error) {
+      if (this._client) {
+        try {
+          await this.driver.destroyClient?.(this._client);
+        } catch {
+          // Ignore cleanup errors during failed init
+        }
+        this._client = null;
+      }
       this.handleInitError(error);
     }
   }

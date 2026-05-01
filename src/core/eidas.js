@@ -20,6 +20,7 @@ import crypto from "crypto";
 import { BufferUtils } from "../utils/BufferUtils.js";
 import { HASH_ALGORITHMS, CMS_ATTRIBUTES } from "./oids.js";
 import { normalizeHashName } from "./algorithms.js";
+import { ValidationError } from "../utils/Errors.js";
 
 // PAdES SubFilter values per ETSI EN 319 142-1
 export const PADES_SUBFILTERS = {
@@ -62,7 +63,9 @@ export const EIDAS_LEVELS = {
  */
 export function buildESSCertIDv2(cert, hashAlgorithm = "SHA-256") {
   if (hashAlgorithm.toUpperCase() === "SHA-1" || hashAlgorithm.toUpperCase() === "SHA1") {
-    throw new Error("SHA-1 is not permitted for eIDAS compliant signatures per ETSI TS 119 312");
+    throw new ValidationError(
+      "SHA-1 is not permitted for eIDAS compliant signatures per ETSI TS 119 312",
+    );
   }
 
   const certDer = cert.toSchema().toBER(false);
@@ -90,14 +93,18 @@ export function buildESSCertIDv2(cert, hashAlgorithm = "SHA-256") {
         ],
       }),
       // Serial number
-      new asn1js.Integer({ valueHex: cert.serialNumber.valueBlock.valueHex }),
+      new asn1js.Integer({
+        valueHex: cert.serialNumber.valueBlock.valueHex,
+      }),
     ],
   });
 
   return new asn1js.Sequence({
     value: [
       algorithmIdentifier,
-      new asn1js.OctetString({ valueHex: BufferUtils.toArrayBuffer(certHash) }),
+      new asn1js.OctetString({
+        valueHex: BufferUtils.toArrayBuffer(certHash),
+      }),
       issuerSerial,
     ],
   });

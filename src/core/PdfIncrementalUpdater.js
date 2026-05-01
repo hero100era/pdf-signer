@@ -82,10 +82,11 @@ export class PdfIncrementalUpdater {
       .map(Number)
       .sort((a, b) => a - b);
 
-    // Ensure xref starts on a clean line with standard CRLF
-    // The xrefOffset MUST point exactly to the 'x' character.
+    // Ensure xref starts on a clean line with standard CRLF.
+    // The xrefOffset MUST point exactly to the 'x' character in 'xref'.
     const xrefHeader = "\r\nxref\r\n";
-    const xrefOffset = currentOffset + 2; // +2 for the leading \r\n
+    const xrefLineStart = xrefHeader.indexOf("xref");
+    const xrefOffset = currentOffset + xrefLineStart;
     const xrefLines = [xrefHeader];
 
     if (sortedObjectNumbers.length > 0) {

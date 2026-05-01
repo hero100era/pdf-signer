@@ -14,7 +14,7 @@ export class RFC3161Protocol {
   /**
    * Build RFC 3161 TimeStampReq DER buffer
    * @param {Buffer} hash - Data hash
-   * @param {Buffer} [nonce] - Optional 8-byte nonce
+   * @param {Buffer} [nonce] - Optional 16-byte nonce
    * @param {string} [algorithm="SHA-256"] - Hash algorithm name
    * @returns {Object} { der: Buffer, nonce: Buffer }
    */
@@ -39,7 +39,7 @@ export class RFC3161Protocol {
     const certReq = Buffer.from([0x01, 0x01, 0xff]);
 
     // nonce INTEGER
-    const finalNonce = nonce || crypto.randomBytes(8);
+    const finalNonce = nonce || crypto.randomBytes(16);
     const nonceDer = RFC3161Protocol._encodeIntegerBytes(finalNonce);
 
     // TimeStampReq SEQUENCE
@@ -149,7 +149,9 @@ export class RFC3161Protocol {
         throw new Error("TimeStampToken is not a SignedData structure");
       }
 
-      const signedData = new pkijs.SignedData({ schema: contentInfo.content });
+      const signedData = new pkijs.SignedData({
+        schema: contentInfo.content,
+      });
 
       const encap = signedData.encapContentInfo;
       if (encap.eContentType !== TST_CONTENT_TYPES.TST_INFO) {
@@ -173,7 +175,9 @@ export class RFC3161Protocol {
 
           const isValid =
             verificationResult === true ||
-            (typeof verificationResult === "object" && verificationResult.signatureVerify === true);
+            (verificationResult != null &&
+              typeof verificationResult === "object" &&
+              verificationResult.result === true);
 
           if (!isValid) {
             throw new Error("TSA signature verification failed");
@@ -197,16 +201,23 @@ export class RFC3161Protocol {
 
       // 2. Verify Nonce
       if (expectedNonce) {
+        if (!tstInfo.nonce) {
+          throw new Error("Nonce mismatch: token does not contain a nonce");
+        }
         const actualNonce = Buffer.from(tstInfo.nonce.valueBlock.valueHex);
-        // Nonce in ASN.1 might have leading zeros if negative or for padding
-        if (expectedNonce.toString("hex") !== actualNonce.toString("hex").replace(/^00/, "")) {
-          if (actualNonce.length > expectedNonce.length && actualNonce[0] === 0) {
-            if (!expectedNonce.equals(actualNonce.slice(1))) {
-              throw new Error("Nonce mismatch: possible replay or wrong response");
-            }
-          } else if (!expectedNonce.equals(actualNonce)) {
-            throw new Error("Nonce mismatch: possible replay or wrong response");
+        // ASN.1 INTEGER encoding may add a leading 0x00 byte for positive numbers
+        // with high bit set. Strip leading padding zeros for comparison.
+        const stripLeadingZero = (buf) => {
+          let start = 0;
+          while (start < buf.length - 1 && buf[start] === 0 && buf[start + 1] & 0x80) {
+            start++;
           }
+          return start > 0 ? buf.slice(start) : buf;
+        };
+        const normalizedActual = stripLeadingZero(actualNonce);
+        const normalizedExpected = stripLeadingZero(expectedNonce);
+        if (!normalizedExpected.equals(normalizedActual)) {
+          throw new Error("Nonce mismatch: possible replay or wrong response");
         }
       }
 
@@ -299,19 +310,45 @@ export class RFC3161Protocol {
   }
 
   static _parseTag(buffer, offset) {
+    if (offset < 0 || offset >= buffer.length) {
+      throw new CryptoError(
+        `ASN.1 parse error: offset ${offset} out of bounds (buffer length ${buffer.length})`,
+        "tsa_parse",
+      );
+    }
     const tag = buffer[offset];
+    if (offset + 1 >= buffer.length) {
+      throw new CryptoError("ASN.1 parse error: truncated tag at end of buffer", "tsa_parse");
+    }
     let lengthByte = buffer[offset + 1];
     let contentStart = offset + 2;
     let length = 0;
     if (lengthByte < 0x80) length = lengthByte;
     else {
       const num = lengthByte & 0x7f;
+      if (num > 4) {
+        throw new CryptoError(
+          `ASN.1 parse error: length field too long (${num} bytes)`,
+          "tsa_parse",
+        );
+      }
+      if (contentStart + num > buffer.length) {
+        throw new CryptoError("ASN.1 parse error: length field exceeds buffer", "tsa_parse");
+      }
       for (let i = 0; i < num; i++) length = (length << 8) | buffer[contentStart++];
     }
-    return { tag, length, contentStart, totalLength: contentStart - offset + length };
+    return {
+      tag,
+      length,
+      contentStart,
+      totalLength: contentStart - offset + length,
+    };
   }
 
   static _readInteger(buffer, offset, length) {
+    if (offset < 0 || offset + length > buffer.length) {
+      throw new CryptoError("ASN.1 parse error: integer exceeds buffer bounds", "tsa_parse");
+    }
     let val = 0;
     for (let i = 0; i < length; i++) val = (val << 8) | buffer[offset + i];
     return val;

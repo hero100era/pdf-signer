@@ -36,7 +36,10 @@ export class SigningPipeline {
    * @returns {Promise<Buffer>} Signed PDF
    */
   async sign(pdfBuffer, provider, opts, metadata = {}) {
-    const context = new SignatureContext(pdfBuffer, { ...opts, ...metadata });
+    const context = new SignatureContext(pdfBuffer, {
+      ...opts,
+      ...metadata,
+    });
     const { logger, includeLTV, eidasLevel } = opts;
     const signOpts = { algorithm: opts.algorithm, eidasLevel, logger };
 
@@ -94,7 +97,10 @@ export class SigningPipeline {
     if (cachedPdfDoc) context.injectPdfDoc(cachedPdfDoc);
 
     const { pdfBytes, byteRange, signatureOffset, signatureLength } =
-      await this.pdfProcessor.prepare(context, { invisible: true, isDocumentTimestamp: true });
+      await this.pdfProcessor.prepare(context, {
+        invisible: true,
+        isDocumentTimestamp: true,
+      });
 
     const bytesToSign = this.pdfProcessor.extractBytesToSign(pdfBytes, byteRange);
     const hashAlgorithm = getHashAlgorithm(algorithm);
@@ -140,7 +146,7 @@ export class SigningPipeline {
     const hashAlgorithm = getHashAlgorithm(algorithm);
 
     if (normalizeHashName(hashAlgorithm) === "sha1" && eidasLevel !== EIDAS_LEVELS.LEGACY) {
-      throw new Error(`SHA-1 is not permitted for eIDAS ${eidasLevel} signatures.`);
+      throw new ValidationError(`SHA-1 is not permitted for eIDAS ${eidasLevel} signatures.`);
     }
 
     const extraAttributes = [];
@@ -203,7 +209,10 @@ export class SigningPipeline {
 
     if (eidasLevel === EIDAS_LEVELS.LTA) {
       logger.info("[SigningPipeline] Appending Document Timestamp for PAdES-LTA...");
-      return this.addDocumentTimestamp(signedPdf, { algorithm: context.options.algorithm, logger });
+      return this.addDocumentTimestamp(signedPdf, {
+        algorithm: context.options.algorithm,
+        logger,
+      });
     }
 
     return signedPdf;

@@ -67,7 +67,7 @@ export class PemProvider extends BaseProvider {
       this.initialized = true;
       this.logger.info(`PemProvider initialized with cert: ${CertificateUtils.getSubjectCN(cert)}`);
     } catch (error) {
-      this._wrapError(error, "initialization");
+      throw this._wrapError(error, "initialization");
     }
   }
 
@@ -84,11 +84,23 @@ export class PemProvider extends BaseProvider {
 
       let signOptions = this.privateKey;
       if (scheme === "pss") {
-        const PSS_SALT_LENGTHS = { "SHA-256": 32, "SHA-384": 48, "SHA-512": 64 };
+        const PSS_SALT_LENGTHS = {
+          "SHA-256": 32,
+          "SHA-384": 48,
+          "SHA-512": 64,
+        };
+        const saltLength = PSS_SALT_LENGTHS[hashAlgorithm];
+        if (saltLength === undefined) {
+          throw new CryptoError(
+            `PSS salt length unknown for hash algorithm "${hashAlgorithm}". ` +
+              `Supported: ${Object.keys(PSS_SALT_LENGTHS).join(", ")}`,
+            "sign",
+          );
+        }
         signOptions = {
           key: this.privateKey,
           padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength: PSS_SALT_LENGTHS[hashAlgorithm] || 32,
+          saltLength,
         };
       }
 

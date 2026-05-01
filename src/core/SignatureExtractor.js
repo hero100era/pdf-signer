@@ -24,7 +24,9 @@ export class SignatureExtractor {
       throw new ValidationError("pdfBuffer must be a Buffer");
     }
     try {
-      const pdfDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+      const pdfDoc = await PDFDocument.load(pdfBuffer, {
+        ignoreEncryption: true,
+      });
 
       // Try structure-based extraction first (more reliable)
       const results = await this._extractFromStructure(pdfDoc, pdfBuffer);
@@ -235,21 +237,48 @@ export class SignatureExtractor {
    */
   _extractFromFallback(pdfBuffer) {
     const pdfStr = pdfBuffer.toString("latin1");
-    const byteRangeMatches = [
-      ...pdfStr.matchAll(/\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g),
-    ];
+    const byteRangeRegex = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g;
+    const contentsRegex = /\/Contents\s*<([0-9a-fA-F]+)>/g;
+
+    // Collect all matches with their positions
+    const byteRangeMatches = [];
+    const contentsMatches = [];
+    let match;
+    while ((match = byteRangeRegex.exec(pdfStr)) !== null) {
+      byteRangeMatches.push({
+        index: match.index,
+        byteRange: [1, 2, 3, 4].map((j) => parseInt(match[j])),
+      });
+    }
     if (byteRangeMatches.length === 0) return [];
 
-    const contentsMatches = [...pdfStr.matchAll(/\/Contents\s*<([0-9a-fA-F]+)>/g)];
+    while ((match = contentsRegex.exec(pdfStr)) !== null) {
+      contentsMatches.push({
+        index: match.index,
+        hex: match[1],
+      });
+    }
 
+    // Pair each ByteRange with the nearest Contents that follows it
     const results = [];
-    for (let i = 0; i < byteRangeMatches.length; i++) {
-      const byteRange = [1, 2, 3, 4].map((j) => parseInt(byteRangeMatches[i][j]));
-
-      if (contentsMatches[i]) {
-        const sigBuffer = Buffer.from(contentsMatches[i][1], "hex");
+    for (const br of byteRangeMatches) {
+      let nearest = null;
+      let nearestDist = Infinity;
+      for (const cm of contentsMatches) {
+        const dist = cm.index - br.index;
+        if (dist >= 0 && dist < nearestDist) {
+          nearestDist = dist;
+          nearest = cm;
+        }
+      }
+      if (nearest) {
+        const sigBuffer = Buffer.from(nearest.hex, "hex");
         const signature = BufferUtils.trimAsn1Padding(sigBuffer);
-        results.push({ byteRange, signature, fieldName: `SigFallback${i}` });
+        results.push({
+          byteRange: br.byteRange,
+          signature,
+          fieldName: `SigFallback${results.length}`,
+        });
       }
     }
 

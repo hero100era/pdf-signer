@@ -101,7 +101,8 @@ export class SignatureVerifier {
       checkChain,
     });
 
-    const isValid = result === true || result?.signatureVerify === true;
+    const isValid =
+      result === true || (result != null && typeof result === "object" && result.result === true);
 
     const eidasCompliance = await this._checkEidasCompliance(
       sigInfo,
@@ -285,10 +286,7 @@ export class SignatureVerifier {
 
       return oidToHash[hashAlgOid] || "sha256";
     } catch (e) {
-      this.logger.error(
-        `[SignatureVerifier] Failed to extract hash algorithm from TSTInfo: ${e.message}`,
-      );
-      return "";
+      throw new Error(`Failed to extract hash algorithm from TSTInfo: ${e.message}`);
     }
   }
 

@@ -17,7 +17,7 @@
  */
 import { BaseProvider } from "./BaseProvider.js";
 import crypto from "crypto";
-import { createMissingConfigError, ProviderError } from "../utils/Errors.js";
+import { createMissingConfigError, ProviderError, CryptoError } from "../utils/Errors.js";
 import { assertSupportedSignatureAlgorithm, getNodeHashName } from "../core/algorithms.js";
 
 export class BaseKMSProvider extends BaseProvider {
@@ -109,7 +109,8 @@ export class BaseKMSProvider extends BaseProvider {
     try {
       return await this.performSign(dataToSign, algorithm);
     } catch (error) {
-      throw this._wrapError(error, "signing");
+      if (error instanceof CryptoError || error instanceof ProviderError) throw error;
+      throw new CryptoError(`KMS signing failed: ${error.message}`, "sign", error);
     }
   }
 }

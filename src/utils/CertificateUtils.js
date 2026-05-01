@@ -86,7 +86,12 @@ export class CertificateUtils {
     const ext = cert.extensions?.find((e) => e.extnID === EXTENSION_OIDS.BASIC_CONSTRAINTS);
     if (!ext) return false;
     try {
-      const bc = asn1js.fromBER(ext.extnValue.valueBlock.valueHex).result;
+      const asn1 = asn1js.fromBER(ext.extnValue.valueBlock.valueHex);
+      if (asn1.offset === -1) {
+        defaultLogger.trace(`[CertificateUtils] Malformed BasicConstraints: ASN.1 parsing failed`);
+        return false;
+      }
+      const bc = asn1.result;
       return bc.valueBlock.value.length > 0 && bc.valueBlock.value[0].valueBlock.value === true;
     } catch (e) {
       defaultLogger.trace(`[CertificateUtils] Failed to parse BasicConstraints: ${e.message}`);
@@ -192,11 +197,13 @@ export class CertificateUtils {
         const rsaKey = asn1js.fromBER(spki.subjectPublicKey.valueBlock.valueHex);
         // RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }
         const modulus = rsaKey.result.valueBlock.value[0];
-        bitLength = modulus.valueBlock.valueHex.byteLength * 8;
-        // Handle cases where the first byte is 0x00 (leading zero for twos complement positive)
-        if (new Uint8Array(modulus.valueBlock.valueHex)[0] === 0) {
-          bitLength -= 8;
+        const rawBytes = new Uint8Array(modulus.valueBlock.valueHex);
+        // Count leading zero bytes (ASN.1 INTEGER may have 0x00 padding)
+        let leadingZeros = 0;
+        for (let i = 0; i < rawBytes.length && rawBytes[i] === 0; i++) {
+          leadingZeros++;
         }
+        bitLength = (rawBytes.length - leadingZeros) * 8;
       } catch (e) {
         defaultLogger.trace(`[CertificateUtils] Failed to parse RSA public key: ${e.message}`);
         bitLength = 0;
@@ -318,7 +325,10 @@ export class CertificateUtils {
     // Basic sanity checks
     for (const cert of chain) {
       if (this.isExpired(cert)) {
-        return { valid: false, reason: `Certificate expired: ${this.getSubjectCN(cert)}` };
+        return {
+          valid: false,
+          reason: `Certificate expired: ${this.getSubjectCN(cert)}`,
+        };
       }
     }
 
@@ -376,7 +386,10 @@ export class CertificateUtils {
           }
         }
       } catch (e) {
-        return { valid: false, reason: `Verification engine error: ${e.message}` };
+        return {
+          valid: false,
+          reason: `Verification engine error: ${e.message}`,
+        };
       }
     }
 

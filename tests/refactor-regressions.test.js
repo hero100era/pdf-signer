@@ -23,6 +23,7 @@ describe("refactor regressions", () => {
   it("allows KMSProvider drivers without destroyClient", async () => {
     const provider = new KMSProvider({
       certificatePem: "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----",
+      skipCertValidation: true,
       driver: {
         async createClient() {
           return { id: "client" };

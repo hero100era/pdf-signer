@@ -79,7 +79,7 @@ export class P12Provider extends BaseProvider {
         `P12Provider initialized with cert: ${CertificateUtils.getSubjectCN(sortedChain[0])}`,
       );
     } catch (error) {
-      this._wrapError(error, "initialization");
+      throw this._wrapError(error, "initialization");
     }
   }
 

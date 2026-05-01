@@ -51,7 +51,14 @@ export class LtvManager {
       );
     }
 
-    await Promise.all(revocationPromises);
+    const settled = await Promise.allSettled(revocationPromises);
+    for (const result of settled) {
+      if (result.status === "rejected" && !(result.reason instanceof ValidationError)) {
+        this.logger.warn(
+          `[LtvManager] Revocation check rejected: ${result.reason?.message || result.reason}`,
+        );
+      }
+    }
 
     if (failedChecks.length > 0 && !options.strictLTV) {
       this.logger.warn(
@@ -75,7 +82,10 @@ export class LtvManager {
       );
     }
 
-    this.logger.info(`OCSP not available or failed for cert ${index}, trying CRL...`);
+    const ocspReason = res ? res.reason : "no response";
+    this.logger.info(
+      `OCSP not available or failed for cert ${index} (${ocspReason}), trying CRL...`,
+    );
     const crlRes = await this.crlChecker.check(cert, issuer);
 
     if (crlRes && crlRes.status === "good" && crlRes.responseBytes) {
@@ -88,7 +98,8 @@ export class LtvManager {
       );
     }
 
-    throw new Error(`OCSP=${res?.reason || "failed"}, CRL=${crlRes?.reason || "failed"}`);
+    const crlReason = crlRes ? crlRes.reason : "no response";
+    throw new Error(`OCSP=${ocspReason}, CRL=${crlReason}`);
   }
 
   /**

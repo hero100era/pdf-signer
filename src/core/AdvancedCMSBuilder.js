@@ -58,6 +58,7 @@ export class AdvancedCMSBuilder {
     contentBuffer,
     hashAlgorithm = "SHA-256",
     signingTime,
+    signerCert: _signerCert = null,
     extraAttributes = [],
   }) {
     const contentDigest = crypto

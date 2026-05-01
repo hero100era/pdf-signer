@@ -2,7 +2,7 @@
 import { createRequire } from "module";
 import { BaseProvider } from "./BaseProvider.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
-import { ProviderError } from "../utils/Errors.js";
+import { ProviderError, CryptoError } from "../utils/Errors.js";
 import {
   assertSupportedSignatureAlgorithm,
   getPKCS11Mechanism,
@@ -25,6 +25,7 @@ export class SoftHSMProvider extends BaseProvider {
     try {
       // Dynamically import pkcs11js (CommonJS module)
       const Pkcs11js = require("pkcs11js");
+      this._pkcs11js = Pkcs11js;
       this.pkcs11 = new Pkcs11js.PKCS11();
 
       // Load PKCS#11 library
@@ -72,16 +73,16 @@ export class SoftHSMProvider extends BaseProvider {
       this.config.pin = null;
 
       // Find private key by label
-      this.privateKeyHandle = await this._findPrivateKey(Pkcs11js);
+      this.privateKeyHandle = await this._findPrivateKey();
 
       // Load certificates
-      await this._loadCertificate(Pkcs11js);
+      await this._loadCertificate();
 
       this.initialized = true;
       this.logger.info("[SoftHSM] SoftHSMProvider initialized successfully");
     } catch (error) {
       await this._cleanup();
-      this._wrapError(error, "initialization");
+      throw this._wrapError(error, "initialization");
     }
   }
 
@@ -90,7 +91,7 @@ export class SoftHSMProvider extends BaseProvider {
     assertSupportedSignatureAlgorithm(algorithm);
 
     try {
-      const Pkcs11js = require("pkcs11js");
+      const Pkcs11js = this._pkcs11js;
       const scheme = getSignatureScheme(algorithm);
       const mechanismName = getPKCS11Mechanism(algorithm);
 
@@ -128,7 +129,8 @@ export class SoftHSMProvider extends BaseProvider {
 
       return Buffer.from(signature);
     } catch (error) {
-      this._wrapError(error, "signing");
+      if (error instanceof ProviderError || error instanceof CryptoError) throw error;
+      throw new CryptoError(`SoftHSM signing failed: ${error.message}`, "sign", error);
     }
   }
 
@@ -137,10 +139,11 @@ export class SoftHSMProvider extends BaseProvider {
     await super.destroy();
   }
 
-  async _findPrivateKey(Pkcs11js) {
+  async _findPrivateKey() {
+    const Pkcs11js = this._pkcs11js;
     const keyLabel = Buffer.from(this.config.keyLabel || "signing-key");
 
-    const classBuf = Buffer.alloc(8);
+    const classBuf = Buffer.alloc(4);
     classBuf.writeUInt32LE(Pkcs11js.CKO_PRIVATE_KEY, 0);
 
     this.pkcs11.C_FindObjectsInit(this.session, [
@@ -161,19 +164,30 @@ export class SoftHSMProvider extends BaseProvider {
     return objects[0];
   }
 
-  async _loadCertificate(Pkcs11js) {
+  async _loadCertificate() {
+    const Pkcs11js = this._pkcs11js;
     if (this.config.certPath) {
       const { readFile } = await import("fs/promises");
       const certPem = await readFile(this.config.certPath, "utf8");
       const cert = CertificateUtils.fromPem(certPem);
       this.validateSigningCertificate(cert);
-      this.setCertificates(certPem, [certPem]);
+
+      const chainPems = this.config.chainPath
+        ? CertificateUtils.parsePemChain(await readFile(this.config.chainPath, "utf8")).map((c) =>
+            CertificateUtils.toPem(c),
+          )
+        : [certPem];
+      const allPems = chainPems[0] === certPem ? chainPems : [certPem, ...chainPems];
+      const certsInChain = allPems.map((pem) => CertificateUtils.fromPem(pem));
+      await this._validateCertificateChain(certsInChain);
+
+      this.setCertificates(certPem, allPems);
       return;
     }
 
     const certLabel = Buffer.from(this.config.certLabel || this.config.keyLabel || "signing-cert");
 
-    const classBuf = Buffer.alloc(8);
+    const classBuf = Buffer.alloc(4);
     classBuf.writeUInt32LE(Pkcs11js.CKO_CERTIFICATE, 0);
 
     this.pkcs11.C_FindObjectsInit(this.session, [
@@ -185,8 +199,9 @@ export class SoftHSMProvider extends BaseProvider {
     this.pkcs11.C_FindObjectsFinal(this.session);
 
     if (objects.length === 0) {
+      const resolvedLabel = this.config.certLabel || this.config.keyLabel || "signing-cert";
       throw new ProviderError(
-        `Certificate with label '${this.config.certLabel}' not found in HSM`,
+        `Certificate with label '${resolvedLabel}' not found in HSM`,
         "SoftHSMProvider",
       );
     }
@@ -201,10 +216,10 @@ export class SoftHSMProvider extends BaseProvider {
 
     const sortedChain = CertificateUtils.sortChain(hsmCerts);
     this.validateSigningCertificate(sortedChain[0]);
-    this.setCertificates(
-      CertificateUtils.toPem(sortedChain[0]),
-      sortedChain.map((c) => CertificateUtils.toPem(c)),
-    );
+    const leafPem = CertificateUtils.toPem(sortedChain[0]);
+    const chainPems = sortedChain.map((c) => CertificateUtils.toPem(c));
+    await this._validateCertificateChain(sortedChain);
+    this.setCertificates(leafPem, chainPems);
   }
 
   _getMaxSignatureSize(algorithm) {
@@ -217,18 +232,32 @@ export class SoftHSMProvider extends BaseProvider {
   }
 
   async _cleanup() {
+    if (!this.session || !this.pkcs11) {
+      this.session = null;
+      this.privateKeyHandle = null;
+      this.pkcs11 = null;
+      this._pkcs11js = null;
+      return;
+    }
     try {
-      if (this.session && this.pkcs11) {
-        this.pkcs11.C_Logout(this.session);
-        this.pkcs11.C_CloseSession(this.session);
-        this.pkcs11.C_Finalize();
-      }
+      this.pkcs11.C_Logout(this.session);
     } catch (error) {
-      this.logger.warn(`[SoftHSM] Cleanup warning: ${error.message}`);
+      this.logger.warn(`[SoftHSM] Logout warning: ${error.message}`);
+    }
+    try {
+      this.pkcs11.C_CloseSession(this.session);
+    } catch (error) {
+      this.logger.warn(`[SoftHSM] CloseSession warning: ${error.message}`);
+    }
+    try {
+      this.pkcs11.C_Finalize();
+    } catch (error) {
+      this.logger.warn(`[SoftHSM] Finalize warning: ${error.message}`);
     } finally {
       this.session = null;
       this.privateKeyHandle = null;
       this.pkcs11 = null;
+      this._pkcs11js = null;
     }
   }
 }
