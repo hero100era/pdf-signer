@@ -199,9 +199,9 @@ export class CertificateUtils {
         // RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }
         const modulus = rsaKey.result.valueBlock.value[0];
         const rawBytes = new Uint8Array(modulus.valueBlock.valueHex);
-        // Count leading zero bytes (ASN.1 INTEGER may have 0x00 padding)
+ // Strip ASN.1 DER padding: leading 0x00 only counts when next byte has high bit set
         let leadingZeros = 0;
-        for (let i = 0; i < rawBytes.length && rawBytes[i] === 0; i++) {
+ for (let i = 0; i < rawBytes.length - 1 && rawBytes[i] === 0 && rawBytes[i + 1] & 0x80; i++) {
           leadingZeros++;
         }
         bitLength = (rawBytes.length - leadingZeros) * 8;

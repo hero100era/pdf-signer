@@ -41,4 +41,16 @@ export class BufferUtils {
     while (end > 0 && buffer[end - 1] === 0) end--;
     return buffer.subarray(0, end);
   }
+  /**
+   * Strip ASN.1 DER leading zero padding from an INTEGER value.
+   * DER encoding adds a leading 0x00 byte when the high bit of the next byte is set
+   * (to distinguish from negative values). This removes such padding.
+   */
+  static stripAsn1LeadingZeros(buf) {
+    let start = 0;
+    while (start < buf.length - 1 && buf[start] === 0 && buf[start + 1] & 0x80) {
+      start++;
+    }
+    return start > 0 ? buf.slice(start) : buf;
+  }
 }

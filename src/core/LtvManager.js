@@ -51,14 +51,7 @@ export class LtvManager {
       );
     }
 
-    const settled = await Promise.allSettled(revocationPromises);
-    for (const result of settled) {
-      if (result.status === "rejected" && !(result.reason instanceof ValidationError)) {
-        this.logger.warn(
-          `[LtvManager] Revocation check rejected: ${result.reason?.message || result.reason}`,
-        );
-      }
-    }
+ await Promise.all(revocationPromises);
 
     if (failedChecks.length > 0 && !options.strictLTV) {
       this.logger.warn(

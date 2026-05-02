@@ -11,7 +11,7 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
 import { isPAdESBaselineCompliant, EIDAS_LEVELS } from "./eidas.js";
 import { CMS_ATTRIBUTES, HASH_ALGORITHMS } from "./oids.js";
-import { computeVriHash } from "./algorithms.js";
+import { computeVriHash, isPkijsVerificationSuccess } from "./algorithms.js";
 
 /**
  * Verifies digital signatures in PDF documents.

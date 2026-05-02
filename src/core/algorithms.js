@@ -153,3 +153,7 @@ export const PSS_SALT_LENGTHS = {
   "SHA-384": 48,
   "SHA-512": 64,
 };
+
+export function isPkijsVerificationSuccess(result) {
+  return result === true || (result != null && typeof result === "object" && result.result === true);
+}

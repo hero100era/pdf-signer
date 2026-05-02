@@ -76,7 +76,7 @@ export class Logger {
     const entries = this.metrics.get(name);
     entries.push({ value, unit, timestamp: Date.now() });
     if (entries.length > this.maxMetricsPerName) {
-      entries.splice(0, entries.length - this.maxMetricsPerName);
+      entries.shift();
     }
   }
 
