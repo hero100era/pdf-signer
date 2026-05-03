@@ -148,7 +148,7 @@ describe("Signature Extraction Robustness", () => {
     expect(extracted[0].signature[0]).toBe(0x30);
     expect(extracted[1].signature[0]).toBe(0x30);
 
-    const latest = await signer.extractor.extractLatest(reorderedPdf);
+    const latest = (await signer.extractor.extractAll(reorderedPdf)).slice(-1)[0];
     expect(latest.fieldName).toBe("SigB");
   });
 

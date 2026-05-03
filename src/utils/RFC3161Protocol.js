@@ -51,15 +51,6 @@ export class RFC3161Protocol {
   }
 
   /**
-   * Parse RFC 3161 TimeStampResp response
-   * @param {Buffer} responseBuffer
-   * @returns {Buffer} DER encoded TimeStampToken (ContentInfo)
-   */
-  static parseResponse(responseBuffer) {
-    return RFC3161Protocol.extractToken(responseBuffer);
-  }
-
-  /**
    * Extract TimeStampToken from TimeStampResp
    * @param {Buffer} responseBuffer
    * @returns {Buffer} DER encoded TimeStampToken (ContentInfo)

@@ -13,13 +13,6 @@ export class BufferUtils {
   }
 
   /**
-   * Convert ArrayBuffer to Node.js Buffer.
-   */
-  static fromArrayBuffer(arrayBuffer) {
-    return Buffer.from(arrayBuffer);
-  }
-
-  /**
    * Trim ASN.1 padding from signature buffer.
    * Attempts ASN.1 parsing first, falls back to trimming null bytes.
    */

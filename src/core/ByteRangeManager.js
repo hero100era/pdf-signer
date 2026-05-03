@@ -85,45 +85,7 @@ export class ByteRangeManager {
   }
 
   /**
-   * Write ByteRange values and insert the CMS signature in a single copy.
-   * Avoids the double-buffer-copy overhead of calling applyByteRange + insertSignature separately.
-   */
-  static applyByteRangeAndSignature(pdfBytes, byteRangeInfo, signatureDER) {
-    const signatureHex = signatureDER.toString("hex");
-
-    if (signatureHex.length > byteRangeInfo.signatureLength) {
-      throw new CryptoError(
-        `Signature too large: ${signatureHex.length} > ${byteRangeInfo.signatureLength}`,
-        "signature-insert",
-      );
-    }
-
-    if (signatureHex.length < MIN_SIGNATURE_HEX || signatureHex.length > MAX_SIGNATURE_HEX) {
-      throw new CryptoError(
-        `Signature size out of bounds: ${signatureHex.length}`,
-        "signature-bounds",
-      );
-    }
-
-    const result = Buffer.from(pdfBytes);
-
-    // Write ByteRange
-    const replacement = `/ByteRange [${byteRangeInfo.byteRange.join(" ")}]`.padEnd(
-      byteRangeInfo.placeholderLength,
-      " ",
-    );
-    result.write(replacement, byteRangeInfo.placeholderOffset, "latin1");
-
-    // Write signature
-    const paddedSignature = signatureHex.padEnd(byteRangeInfo.signatureLength, "0");
-    Buffer.from(paddedSignature).copy(result, byteRangeInfo.signatureOffset);
-
-    return result;
-  }
-
-  /**
    * Write the actual ByteRange values into the placeholder.
-   * Prefer applyByteRangeAndSignature when also inserting a signature.
    */
   static applyByteRange(pdfBytes, info) {
     const replacement = `/ByteRange [${info.byteRange.join(" ")}]`.padEnd(
@@ -138,7 +100,6 @@ export class ByteRangeManager {
   /**
    * Insert the DER-encoded CMS signature into the placeholder position.
    * Zero-pads if the signature is shorter than the placeholder.
-   * Prefer applyByteRangeAndSignature when also applying ByteRange.
    */
   static insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength, precomputedHex) {
     const signatureHex = precomputedHex || signatureDER.toString("hex");

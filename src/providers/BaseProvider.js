@@ -72,14 +72,6 @@ export class BaseProvider {
   }
 
   /**
-   * Get the leaf signing certificate as PEM
-   */
-  async getCertificate() {
-    this.ensureInitialized();
-    return this.certificatePem || this.certificateChainPems[0];
-  }
-
-  /**
    * Set the certificate chain and perform basic validation
    */
   setCertificates(leafPem, chainPems = []) {
@@ -95,10 +87,6 @@ export class BaseProvider {
     this.initialized = false;
     this.certificatePem = null;
     this.certificateChainPems = [];
-  }
-
-  isReady() {
-    return this.initialized;
   }
 
   ensureInitialized() {

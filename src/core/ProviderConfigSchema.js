@@ -96,30 +96,3 @@ export function createProviderConfig(type, options = {}) {
 
   return factory();
 }
-
-/**
- * Validate provider config has required fields.
- */
-export function validateProviderConfig(type, config) {
-  const requiredFields = {
-    [ProviderType.PEM]: [],
-    [ProviderType.P12]: [],
-    [ProviderType.SOFTHSM]: ["pin"],
-    [ProviderType.AWS_KMS]: ["keyId", "certificatePem"],
-    [ProviderType.CLOUD_KMS]: ["projectId", "locationId", "keyRingId", "keyId", "certificatePem"],
-    [ProviderType.AZURE_KV]: ["vaultUrl", "keyName", "certificatePem"],
-  };
-
-  const required = requiredFields[type];
-  if (required === undefined) {
-    throw new ValidationError(`Unknown provider type: "${type}"`);
-  }
-
-  for (const field of required) {
-    if (!config[field]) {
-      throw new ValidationError(`Provider config for "${type}" requires "${field}"`);
-    }
-  }
-
-  return true;
-}

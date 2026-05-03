@@ -10,7 +10,7 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
 import { isPAdESBaselineCompliant, EIDAS_LEVELS } from "./eidas.js";
 import { CMS_ATTRIBUTES } from "./oids.js";
-import { computeVriHash, isPkijsVerificationSuccess, OID_TO_NODE_HASH } from "./algorithms.js";
+import { computeVriHash, OID_TO_NODE_HASH } from "./algorithms.js";
 
 /**
  * Verifies digital signatures in PDF documents.
@@ -197,10 +197,8 @@ export class SignatureVerifier {
       eidasCompliance.eidasLevel = EIDAS_LEVELS.LTA;
     } else if (hasLTV && timestampValid) {
       eidasCompliance.eidasLevel = EIDAS_LEVELS.LT;
-    } else if (hasTimestamp && timestampValid) {
-      eidasCompliance.eidasLevel = EIDAS_LEVELS.T;
-    } else if (hasTimestamp && !timestampValid) {
-      eidasCompliance.eidasLevel = EIDAS_LEVELS.T;
+  } else if (hasTimestamp) {
+    eidasCompliance.eidasLevel = EIDAS_LEVELS.T;
     }
 
     return eidasCompliance;

@@ -201,7 +201,7 @@ describe("EU Regulation 910/2014 (eIDAS) Compliance", () => {
 
   describe("ESSCertIDv2 Structure", () => {
     it("should build correct ESSCertIDv2 with issuer serial", async () => {
-      const certPem = await provider.getCertificate();
+      const certPem = (await provider.getCertificateChain())[0];
       const cert = CertificateUtils.fromPem(certPem);
 
       const essCertId = buildSigningCertificateV2Attribute(cert, "SHA-256");

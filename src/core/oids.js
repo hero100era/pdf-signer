@@ -119,8 +119,6 @@ export const CERTIFICATE_ATTRIBUTES = {
 // Extended Key Usage OIDs
 // ============================================================================
 export const EXTENDED_KEY_USAGES = {
-  /** id-kp-emailProtection - Email protection */
-  EMAIL_PROTECTION: "1.3.6.1.5.5.7.3.4",
   /** id-kp-documentSigning - Document signing (general) */
   DOCUMENT_SIGNING: "1.3.6.1.5.5.7.3.36",
   /** id-kp-pdfSigning - PDF signing (Adobe-specific) */

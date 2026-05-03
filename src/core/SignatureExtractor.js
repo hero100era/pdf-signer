@@ -59,22 +59,6 @@ export class SignatureExtractor {
   }
 
   /**
-   * Extract latest (most recent) signature from PDF
-   */
-  async extractLatest(pdfBuffer) {
-    const all = await this.extractAll(pdfBuffer);
-    return all.length > 0 ? all[all.length - 1] : null;
-  }
-
-  /**
-   * Extract count of signatures in PDF
-   */
-  async countSignatures(pdfBuffer) {
-    const all = await this.extractAll(pdfBuffer);
-    return all.length;
-  }
-
-  /**
    * Structure-based extraction using PDF AcroForm
    * @private
    */

@@ -62,26 +62,6 @@ export class BaseKMSProvider extends BaseProvider {
   }
 
   /**
-   * Wrap initialization errors with provider context.
-   * Delegates to BaseProvider._wrapError.
-   * @param {Error} error - The caught error
-   * @throws {ProviderError|ValidationError}
-   */
-  handleInitError(error) {
-    throw this._wrapError(error, "initialization");
-  }
-
-  /**
-   * Wrap signing errors with provider context.
-   * Delegates to BaseProvider._wrapError.
-   * @param {Error} error - The caught error
-   * @throws {ProviderError}
-   */
-  handleSignError(error) {
-    throw this._wrapError(error, "signing");
-  }
-
-  /**
    * Abstract method that must be implemented by KMS providers.
    * Should perform the actual remote signing operation.
    *

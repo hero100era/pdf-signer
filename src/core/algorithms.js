@@ -162,6 +162,3 @@ export const OID_TO_NODE_HASH = {
   [HASH_ALGORITHMS.SHA512]: "sha512",
 };
 
-export function isPkijsVerificationSuccess(result) {
-  return result === true || (result != null && typeof result === "object" && result.result === true);
-}

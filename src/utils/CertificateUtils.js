@@ -63,13 +63,6 @@ export class CertificateUtils {
     return this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.COMMON_NAME) || "Unknown";
   }
 
-  static getIssuerCN(cert) {
-    const attribute = cert.issuer.typesAndValues.find(
-      (tv) => tv.type === CERTIFICATE_ATTRIBUTES.COMMON_NAME,
-    );
-    return attribute?.value.valueBlock.value || "Unknown";
-  }
-
   static getSubjectHex(cert) {
     return Buffer.from(cert.subject.toSchema().toBER(false)).toString("hex");
   }
@@ -98,15 +91,6 @@ export class CertificateUtils {
   static isExpired(cert) {
     const now = new Date();
     return now > cert.notAfter.value;
-  }
-
-  static isNotYetValid(cert) {
-    return new Date() < cert.notBefore.value;
-  }
-
-  static isQualified(cert) {
-    const stats = this.getQCStatements(cert);
-    return stats.isQualified;
   }
 
   static getQCStatements(cert) {
@@ -169,10 +153,6 @@ export class CertificateUtils {
     return this.getSubjectHex(cert) === this.getIssuerHex(cert);
   }
 
-  static getSerialNumber(cert) {
-    return cert.serialNumber.valueBlock.toHexString();
-  }
-
   /**
    * Get public key information (algorithm and bit length)
    * @param {pkijs.Certificate} cert
@@ -209,12 +189,6 @@ export class CertificateUtils {
       const params = spki.algorithm.algorithmParams;
       if (params instanceof asn1js.ObjectIdentifier) {
         const curveOid = params.valueBlock.toString();
-        const EC_CURVE_INFO = {
-          [EC_CURVES.P256]: { name: "P-256", length: 256 },
-          [EC_CURVES.P384]: { name: "P-384", length: 384 },
-          [EC_CURVES.P521]: { name: "P-521", length: 521 },
-          [EC_CURVES.ED25519]: { name: "Ed25519", length: 256 },
-        };
         if (EC_CURVE_INFO[curveOid]) {
           bitLength = EC_CURVE_INFO[curveOid].length;
           curve = EC_CURVE_INFO[curveOid].name;
@@ -225,42 +199,6 @@ export class CertificateUtils {
     }
 
     return { algorithm, bitLength, curve };
-  }
-
-  static getInfo(cert) {
-    const qc = this.getQCStatements(cert);
-    return {
-      subject: {
-        CN: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.COMMON_NAME),
-        O: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.ORGANIZATION),
-        OU: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.ORGANIZATIONAL_UNIT),
-        C: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.COUNTRY),
-        E: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.EMAIL),
-      },
-      issuer: {
-        CN: this.getIssuerCN(cert),
-        O:
-          cert.issuer.typesAndValues.find((tv) => tv.type === CERTIFICATE_ATTRIBUTES.ORGANIZATION)?.value
-            .valueBlock.value || "",
-        C:
-          cert.issuer.typesAndValues.find((tv) => tv.type === CERTIFICATE_ATTRIBUTES.COUNTRY)?.value
-            .valueBlock.value || "",
-      },
-      serialNumber: this.getSerialNumber(cert),
-      validity: {
-        notBefore: cert.notBefore.value,
-        notAfter: cert.notAfter.value,
-      },
-      isCA: this.isCA(cert),
-      isSelfSigned: this.isSelfSigned(cert),
-      isExpired: this.isExpired(cert),
-      eidas: {
-        isQualified: qc.isQualified,
-        onQSCD: qc.onQSCD,
-        pdsUrls: qc.pdsUrls,
-        types: qc.types,
-      },
-    };
   }
 
   // ─────────────────────────────────────────────────────────────────────────

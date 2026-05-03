@@ -40,7 +40,7 @@ describe("eIDAS Compliance Fixes Verification", () => {
     it("should reject expired certificates", async () => {
       // Create a certificate that's already expired
       // For this test, we'll manually create an expired scenario
-      const certPem = await provider.getCertificate();
+      const certPem = (await provider.getCertificateChain())[0];
       const cert = CertificateUtils.fromPem(certPem);
 
       // Verify the current cert is not expired (our test cert should be valid)
@@ -79,7 +79,7 @@ describe("eIDAS Compliance Fixes Verification", () => {
         verifyChain: false,
       });
 
-      const certPem = await provider.getCertificate();
+      const certPem = (await provider.getCertificateChain())[0];
       const cert = CertificateUtils.fromPem(certPem);
 
       // Try to sign with a date in the past (before cert was valid)
@@ -291,7 +291,7 @@ describe("eIDAS Compliance Fixes Verification", () => {
     it("should warn about deprecated certificate algorithms", async () => {
       // This test verifies the infrastructure exists
       // The actual warning depends on the certificate being used
-      const certPem = await provider.getCertificate();
+      const certPem = (await provider.getCertificateChain())[0];
       const cert = CertificateUtils.fromPem(certPem);
 
       // Our test cert should use a modern algorithm

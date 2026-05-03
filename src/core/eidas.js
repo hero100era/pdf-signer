@@ -46,8 +46,6 @@ export const EIDAS_LEVELS = {
   LTA: "lta-level",
 };
 
-// OIDs formerly defined here are now imported from ./oids.js (CMS_ATTRIBUTES)
-
 /**
  * Build ESSCertIDv2 structure for signing-certificate-v2 attribute
  * Required for CAdES-BES compliance per ETSI EN 319 122-1

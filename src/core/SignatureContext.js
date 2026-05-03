@@ -23,16 +23,6 @@ export class SignatureContext {
   }
 
   /**
-   * Set the signing time for this context.
-   * @param {Date} signingTime
-   */
-  setSigningTime(signingTime) {
-    if (signingTime) {
-      this.signingTime = signingTime;
-    }
-  }
-
-  /**
    * Lazy-load the PDFDocument instance
    */
   async getPdfDoc() {
@@ -65,14 +55,5 @@ export class SignatureContext {
     if (forceReload) {
       this.pdfDoc = null;
     }
-  }
-
-  setCertChain(certChainPems, leafCert) {
-    this.certChainPems = certChainPems;
-    this.leafCert = leafCert;
-  }
-
-  setLtvData(ltvData) {
-    this.ltvData = ltvData;
   }
 }

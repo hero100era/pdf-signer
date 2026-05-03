@@ -51,7 +51,7 @@ export class KMSProvider extends BaseKMSProvider {
         }
         this._client = null;
       }
-      this.handleInitError(error);
+      throw this._wrapError(error, "initialization");
     }
   }
 

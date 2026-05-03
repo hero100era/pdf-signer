@@ -38,7 +38,7 @@ export class SigningPipeline {
    */
   async sign(pdfBuffer, provider, opts, metadata = {}) {
     const context = new SignatureContext(pdfBuffer);
-    context.setSigningTime(opts.signingTime || metadata.signingTime);
+    if (opts.signingTime || metadata.signingTime) context.signingTime = opts.signingTime || metadata.signingTime;
 
     const { logger, includeLTV, eidasLevel } = opts;
     const signOpts = { algorithm: opts.algorithm, eidasLevel, logger };
@@ -88,7 +88,7 @@ export class SigningPipeline {
     }
 
     const context = new SignatureContext(pdfBuffer);
-    context.setSigningTime(opts.signingTime);
+    if (opts.signingTime) context.signingTime = opts.signingTime;
     if (cachedPdfDoc) context.injectPdfDoc(cachedPdfDoc);
 
     const { pdfBytes, byteRange, signatureOffset, signatureLength } =
@@ -123,13 +123,13 @@ export class SigningPipeline {
       throw new ValidationError("Signing time is outside certificate validity period.");
     }
 
-    context.setCertChain(certChainPems, leafCert);
+    context.certChainPems = certChainPems; context.leafCert = leafCert;
   }
 
   async _collectValidationData(context, options, logger) {
     logger.info("[SigningPipeline] Fetching LTV data...");
     const ltvData = await this.ltvManager.fetchLtvData(context.certChainPems, options);
-    context.setLtvData(ltvData);
+    context.ltvData = ltvData;
   }
 
   async _createSignatureStructure(

@@ -61,20 +61,20 @@ describe("Multi-Signature Documents", () => {
 
   it("should detect no signatures in unsigned PDF", async () => {
     const unsigned = testPdfBuffer;
-    const count = await signer.extractor.countSignatures(unsigned);
+    const count = (await signer.extractor.extractAll(unsigned)).length;
     expect(count).toBe(0);
   });
 
   it("should count signatures in unsigned PDF as zero", async () => {
     const unsigned = testPdfBuffer;
-    const count1 = await signer.extractor.countSignatures(unsigned);
+    const count1 = (await signer.extractor.extractAll(unsigned)).length;
     expect(count1).toBe(0);
   });
 
   it("should support multi-signature detection infrastructure", async () => {
     // Use the new SignatureExtractor for signature detection
     const signed = await signer.sign(testPdfBuffer, provider1);
-    const count = await signer.extractor.countSignatures(signed);
+    const count = (await signer.extractor.extractAll(signed)).length;
 
     expect(typeof count).toBe("number");
     expect(count).toBe(1);
