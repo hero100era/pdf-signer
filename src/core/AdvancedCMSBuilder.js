@@ -232,26 +232,26 @@ export class AdvancedCMSBuilder {
       algorithmParams: new asn1js.Null(),
     });
 
- const saltLength = PSS_SALT_LENGTHS[hashAlgorithm];
- if (saltLength === undefined) {
- throw new CryptoError(
- `PSS salt length unknown for hash algorithm "${hashAlgorithm}". Supported: ${Object.keys(PSS_SALT_LENGTHS).join(", ")}`,
- 'cms_build',
- );
- }
- const params = new pkijs.RSASSAPSSParams({
- hashAlgorithm: new pkijs.AlgorithmIdentifier({
- algorithmId: hashOID,
- algorithmParams: new asn1js.Null(),
- }),
- maskGenAlgorithm: new pkijs.AlgorithmIdentifier({
- algorithmId: SIGNATURE_ALGORITHMS.MGF1,
- algorithmParams: mgf1Params.toSchema(),
- }),
- saltLength,
- trailerField: 1,
- });
+    const saltLength = PSS_SALT_LENGTHS[hashAlgorithm];
+    if (saltLength === undefined) {
+      throw new CryptoError(
+        `PSS salt length unknown for hash algorithm "${hashAlgorithm}". Supported: ${Object.keys(PSS_SALT_LENGTHS).join(", ")}`,
+        "cms_build",
+      );
+    }
+    const params = new pkijs.RSASSAPSSParams({
+      hashAlgorithm: new pkijs.AlgorithmIdentifier({
+        algorithmId: hashOID,
+        algorithmParams: new asn1js.Null(),
+      }),
+      maskGenAlgorithm: new pkijs.AlgorithmIdentifier({
+        algorithmId: SIGNATURE_ALGORITHMS.MGF1,
+        algorithmParams: mgf1Params.toSchema(),
+      }),
+      saltLength,
+      trailerField: 1,
+    });
 
- return params.toSchema();
- }
+    return params.toSchema();
+  }
 }

@@ -10,7 +10,11 @@ import {
 } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { ValidationError } from "../utils/Errors.js";
-import { BYTERANGE_PLACEHOLDER, SIGNATURE_PLACEHOLDER_SIZE_DEFAULT, formatPDFDate } from "./constants.js";
+import {
+  BYTERANGE_PLACEHOLDER,
+  SIGNATURE_PLACEHOLDER_SIZE_DEFAULT,
+  formatPDFDate,
+} from "./constants.js";
 
 /**
  * Handles PDF form creation and signature field management.

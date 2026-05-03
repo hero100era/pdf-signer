@@ -1,10 +1,10 @@
-import { normalizeHashName, getHashOID } from "../core/algorithms.js";
+import { getHashOID } from "../core/algorithms.js";
 import crypto from "crypto";
 import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import { CryptoError } from "./Errors.js";
 import { BufferUtils } from "./BufferUtils.js";
-import { CMS_CONTENT_TYPES, TST_CONTENT_TYPES, HASH_ALGORITHMS } from "../core/oids.js";
+import { CMS_CONTENT_TYPES, TST_CONTENT_TYPES } from "../core/oids.js";
 
 /**
  * RFC 3161 Timestamp Authority protocol handler
@@ -195,9 +195,9 @@ export class RFC3161Protocol {
         if (!tstInfo.nonce) {
           throw new Error("Nonce mismatch: token does not contain a nonce");
         }
- const actualNonce = Buffer.from(tstInfo.nonce.valueBlock.valueHex);
- const normalizedActual = BufferUtils.stripAsn1LeadingZeros(actualNonce);
- const normalizedExpected = BufferUtils.stripAsn1LeadingZeros(expectedNonce);
+        const actualNonce = Buffer.from(tstInfo.nonce.valueBlock.valueHex);
+        const normalizedActual = BufferUtils.stripAsn1LeadingZeros(actualNonce);
+        const normalizedExpected = BufferUtils.stripAsn1LeadingZeros(expectedNonce);
         if (!normalizedExpected.equals(normalizedActual)) {
           throw new Error("Nonce mismatch: possible replay or wrong response");
         }

@@ -184,7 +184,8 @@ export function getPAdESSubFilter(level = EIDAS_LEVELS.BASELINE) {
  */
 export function createEIDASParameters(options = {}) {
   const level = options.level || EIDAS_LEVELS.BASELINE;
-  const needsTimestamp = level === EIDAS_LEVELS.T || level === EIDAS_LEVELS.LT || level === EIDAS_LEVELS.LTA;
+  const needsTimestamp =
+    level === EIDAS_LEVELS.T || level === EIDAS_LEVELS.LT || level === EIDAS_LEVELS.LTA;
   const needsValidationData = level === EIDAS_LEVELS.LT || level === EIDAS_LEVELS.LTA;
 
   return {

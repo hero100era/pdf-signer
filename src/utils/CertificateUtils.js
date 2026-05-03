@@ -6,11 +6,8 @@ import { defaultLogger } from "./Logger.js";
 import {
   CERTIFICATE_ATTRIBUTES,
   CERTIFICATE_EXTENSIONS,
-  EXTENDED_KEY_USAGES,
-  EIDAS_POLICY_OIDS,
   QC_STATEMENT_OIDS,
   PUBLIC_KEY_ALGORITHMS,
-  EC_CURVES,
   EC_CURVE_INFO,
 } from "../core/oids.js";
 
@@ -174,9 +171,13 @@ export class CertificateUtils {
         // RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }
         const modulus = rsaKey.result.valueBlock.value[0];
         const rawBytes = new Uint8Array(modulus.valueBlock.valueHex);
- // Strip ASN.1 DER padding: leading 0x00 only counts when next byte has high bit set
+        // Strip ASN.1 DER padding: leading 0x00 only counts when next byte has high bit set
         let leadingZeros = 0;
- for (let i = 0; i < rawBytes.length - 1 && rawBytes[i] === 0 && rawBytes[i + 1] & 0x80; i++) {
+        for (
+          let i = 0;
+          i < rawBytes.length - 1 && rawBytes[i] === 0 && rawBytes[i + 1] & 0x80;
+          i++
+        ) {
           leadingZeros++;
         }
         bitLength = (rawBytes.length - leadingZeros) * 8;
@@ -297,7 +298,9 @@ export class CertificateUtils {
         // Manual Path Length Constraint Check
         for (let i = 1; i < chain.length; i++) {
           const cert = chain[i];
-          const bcExt = cert.extensions?.find((e) => e.extnID === CERTIFICATE_EXTENSIONS.BASIC_CONSTRAINTS);
+          const bcExt = cert.extensions?.find(
+            (e) => e.extnID === CERTIFICATE_EXTENSIONS.BASIC_CONSTRAINTS,
+          );
           if (bcExt) {
             try {
               const bc = asn1js.fromBER(bcExt.extnValue.valueBlock.valueHex).result;

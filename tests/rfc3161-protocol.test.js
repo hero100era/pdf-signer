@@ -97,7 +97,6 @@ describe("RFC3161Protocol", () => {
     });
   });
 
-
   describe("_encodeInteger", () => {
     it("should encode small positive integers", () => {
       const result = RFC3161Protocol._encodeInteger(1);

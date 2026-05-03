@@ -161,7 +161,6 @@ export class SignatureAppearanceBuilder {
       .replace(/\r/g, "\\r")
       .replace(/\n/g, "\\n")
       .replace(/\t/g, "\\t")
-      .replace(/\x08/g, "\\b")
       .replace(/\f/g, "\\f");
   }
 

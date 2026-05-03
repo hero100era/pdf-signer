@@ -1,6 +1,5 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { KMSProvider } from "../src/providers/KMSProvider.js";
-import { ProviderType, createProviderConfig } from "../src/core/ProviderConfigSchema.js";
 
 describe("refactor regressions", () => {
   it("allows KMSProvider drivers without destroyClient", async () => {

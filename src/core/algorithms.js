@@ -161,4 +161,3 @@ export const OID_TO_NODE_HASH = {
   [HASH_ALGORITHMS.SHA384]: "sha384",
   [HASH_ALGORITHMS.SHA512]: "sha512",
 };
-

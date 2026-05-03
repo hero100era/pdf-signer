@@ -51,7 +51,7 @@ export class LtvManager {
       );
     }
 
- await Promise.all(revocationPromises);
+    await Promise.all(revocationPromises);
 
     if (failedChecks.length > 0 && !options.strictLTV) {
       this.logger.warn(

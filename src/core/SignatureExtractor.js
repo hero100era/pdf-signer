@@ -108,8 +108,8 @@ export class SignatureExtractor {
   _extractFromDict(pdfDoc, sigDict, pdfBuffer, sigDictRef) {
     const subFilter = sigDict.get(PDFName.of("SubFilter"))?.toString();
     // Extract /Type to distinguish /Sig from /DocTimeStamp (needed for PAdES-LTA detection)
- const type = sigDict.get(PDFName.of("Type"))?.toString() || null;
- const normalizedType = type?.startsWith("/") ? type.slice(1) : type;
+    const type = sigDict.get(PDFName.of("Type"))?.toString() || null;
+    const normalizedType = type?.startsWith("/") ? type.slice(1) : type;
 
     const byteRangeRef = sigDict.get(PDFName.of("ByteRange"));
     if (!byteRangeRef) return null;
@@ -160,7 +160,7 @@ export class SignatureExtractor {
     }
 
     const signature = BufferUtils.trimAsn1Padding(contentsBuffer);
- return { byteRange, signature, subFilter, type: normalizedType };
+    return { byteRange, signature, subFilter, type: normalizedType };
   }
 
   /**
@@ -190,8 +190,8 @@ export class SignatureExtractor {
     if (objEnd === -1) return null;
 
     const objText = pdfBuffer.slice(objStart, objEnd).toString("latin1");
- const byteRangeMatch = BYTE_RANGE_REGEX.exec(objText);
- const contentsMatch = CONTENTS_REGEX.exec(objText);
+    const byteRangeMatch = BYTE_RANGE_REGEX.exec(objText);
+    const contentsMatch = CONTENTS_REGEX.exec(objText);
 
     if (!byteRangeMatch && !contentsMatch) {
       return null;
@@ -211,8 +211,8 @@ export class SignatureExtractor {
    */
   _extractFromFallback(pdfBuffer) {
     const pdfStr = pdfBuffer.toString("latin1");
- const byteRangeRegex = new RegExp(BYTE_RANGE_REGEX.source, "g");
- const contentsRegex = new RegExp(CONTENTS_REGEX.source, "g");
+    const byteRangeRegex = new RegExp(BYTE_RANGE_REGEX.source, "g");
+    const contentsRegex = new RegExp(CONTENTS_REGEX.source, "g");
 
     // Collect all matches with their positions
     const byteRangeMatches = [];
@@ -233,24 +233,24 @@ export class SignatureExtractor {
       });
     }
 
- // Pair each ByteRange with the nearest Contents that follows it (both sorted by position)
- const results = [];
- let cmIdx = 0;
- for (const br of byteRangeMatches) {
- while (cmIdx < contentsMatches.length && contentsMatches[cmIdx].index < br.index) {
- cmIdx++;
- }
- if (cmIdx < contentsMatches.length) {
- const sigBuffer = Buffer.from(contentsMatches[cmIdx].hex, "hex");
- const signature = BufferUtils.trimAsn1Padding(sigBuffer);
- results.push({
- byteRange: br.byteRange,
- signature,
- fieldName: `SigFallback${results.length}`,
- });
- cmIdx++;
- }
- }
+    // Pair each ByteRange with the nearest Contents that follows it (both sorted by position)
+    const results = [];
+    let cmIdx = 0;
+    for (const br of byteRangeMatches) {
+      while (cmIdx < contentsMatches.length && contentsMatches[cmIdx].index < br.index) {
+        cmIdx++;
+      }
+      if (cmIdx < contentsMatches.length) {
+        const sigBuffer = Buffer.from(contentsMatches[cmIdx].hex, "hex");
+        const signature = BufferUtils.trimAsn1Padding(sigBuffer);
+        results.push({
+          byteRange: br.byteRange,
+          signature,
+          fieldName: `SigFallback${results.length}`,
+        });
+        cmIdx++;
+      }
+    }
 
     return results;
   }

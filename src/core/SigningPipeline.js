@@ -38,7 +38,8 @@ export class SigningPipeline {
    */
   async sign(pdfBuffer, provider, opts, metadata = {}) {
     const context = new SignatureContext(pdfBuffer);
-    if (opts.signingTime || metadata.signingTime) context.signingTime = opts.signingTime || metadata.signingTime;
+    if (opts.signingTime || metadata.signingTime)
+      context.signingTime = opts.signingTime || metadata.signingTime;
 
     const { logger, includeLTV, eidasLevel } = opts;
     const signOpts = { algorithm: opts.algorithm, eidasLevel, logger };
@@ -82,7 +83,7 @@ export class SigningPipeline {
    * @returns {Promise<Buffer>}
    */
   async addDocumentTimestamp(pdfBuffer, opts = {}, cachedPdfDoc = null) {
-    const { algorithm, logger } = opts;
+    const { algorithm } = opts;
     if (!this.timestampProvider) {
       throw new ValidationError("LTA level requires timestampProvider");
     }
@@ -123,7 +124,8 @@ export class SigningPipeline {
       throw new ValidationError("Signing time is outside certificate validity period.");
     }
 
-    context.certChainPems = certChainPems; context.leafCert = leafCert;
+    context.certChainPems = certChainPems;
+    context.leafCert = leafCert;
   }
 
   async _collectValidationData(context, options, logger) {

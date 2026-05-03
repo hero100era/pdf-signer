@@ -197,8 +197,8 @@ export class SignatureVerifier {
       eidasCompliance.eidasLevel = EIDAS_LEVELS.LTA;
     } else if (hasLTV && timestampValid) {
       eidasCompliance.eidasLevel = EIDAS_LEVELS.LT;
-  } else if (hasTimestamp) {
-    eidasCompliance.eidasLevel = EIDAS_LEVELS.T;
+    } else if (hasTimestamp) {
+      eidasCompliance.eidasLevel = EIDAS_LEVELS.T;
     }
 
     return eidasCompliance;
@@ -218,13 +218,23 @@ export class SignatureVerifier {
     if (hasTimestamp) {
       const tspToken = Buffer.from(tspAttr.values[0].toBER(false));
       const sigValue = Buffer.from(signerInfo.signature.valueBlock.valueHex);
-      const result = await this._validateTspToken(tspToken, sigValue, sigInfo.fieldName, "Timestamp");
+      const result = await this._validateTspToken(
+        tspToken,
+        sigValue,
+        sigInfo.fieldName,
+        "Timestamp",
+      );
       return { ...result, hasTimestamp, isDocTimeStamp };
     }
 
     if (isDocTimeStamp) {
       const tspToken = sigInfo.signature;
-      const result = await this._validateTspToken(tspToken, bytesToVerify, sigInfo.fieldName, "DocTimeStamp");
+      const result = await this._validateTspToken(
+        tspToken,
+        bytesToVerify,
+        sigInfo.fieldName,
+        "DocTimeStamp",
+      );
       return { ...result, hasTimestamp, isDocTimeStamp };
     }
 
