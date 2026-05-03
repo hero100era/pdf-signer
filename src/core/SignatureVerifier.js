@@ -26,7 +26,6 @@ export class SignatureVerifier {
    * @param {import("../utils/Logger.js").Logger} [options.logger] - Custom logger
    * @param {Object} [options.deps] - Dependency injection for testing
    * @param {SignatureExtractor} [options.deps.extractor] - Custom signature extractor
-   * @param {ByteRangeManager} [options.deps.byteRange] - Custom ByteRange manager
    */
   constructor(options = {}) {
     this.verifyChain = options.verifyChain ?? true;
@@ -214,52 +213,42 @@ export class SignatureVerifier {
   async _validateTimestamps(sigInfo, signerInfo, unsignedAttrs, bytesToVerify) {
     const tspAttr = unsignedAttrs.find((attr) => attr.type === CMS_ATTRIBUTES.TIMESTAMP_TOKEN);
     const hasTimestamp = !!tspAttr;
-    let timestampValid = false;
-    let timestampError = null;
 
     const subFilter = SignatureVerifier._normalizeSubFilter(sigInfo.subFilter);
     const isDocTimeStamp = sigInfo.type === "DocTimeStamp" || subFilter === "ETSI.RFC3161";
 
     if (hasTimestamp) {
-      try {
-        const tspToken = Buffer.from(tspAttr.values[0].toBER(false));
-        const sigValue = Buffer.from(signerInfo.signature.valueBlock.valueHex);
-
-        const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
-        if (!hashAlg) throw new Error("Could not determine hash algorithm from TSTInfo");
-
-        const sigHash = crypto.createHash(hashAlg).update(sigValue).digest();
-
-        await RFC3161Protocol.validateToken(tspToken, sigHash, undefined, {
-          verifySignature: true,
-          signedContent: sigValue,
-        });
-        timestampValid = true;
-      } catch (e) {
-        timestampError = `Timestamp validation failed for ${sigInfo.fieldName}: ${e.message}`;
-        this.logger.warn(timestampError);
-      }
-    } else if (isDocTimeStamp) {
-      try {
-        const tspToken = sigInfo.signature;
-        const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
-        if (!hashAlg)
-          throw new Error("Could not determine hash algorithm from DocTimeStamp TSTInfo");
-
-        const sigHash = crypto.createHash(hashAlg).update(bytesToVerify).digest();
-
-        await RFC3161Protocol.validateToken(tspToken, sigHash, undefined, {
-          verifySignature: true,
-          signedContent: bytesToVerify,
-        });
-        timestampValid = true;
-      } catch (e) {
-        timestampError = `DocTimeStamp validation failed for ${sigInfo.fieldName}: ${e.message}`;
-        this.logger.warn(timestampError);
-      }
+      const tspToken = Buffer.from(tspAttr.values[0].toBER(false));
+      const sigValue = Buffer.from(signerInfo.signature.valueBlock.valueHex);
+      const result = await this._validateTspToken(tspToken, sigValue, sigInfo.fieldName, "Timestamp");
+      return { ...result, hasTimestamp, isDocTimeStamp };
     }
 
-    return { timestampValid, timestampError, hasTimestamp, isDocTimeStamp };
+    if (isDocTimeStamp) {
+      const tspToken = sigInfo.signature;
+      const result = await this._validateTspToken(tspToken, bytesToVerify, sigInfo.fieldName, "DocTimeStamp");
+      return { ...result, hasTimestamp, isDocTimeStamp };
+    }
+
+    return { timestampValid: false, timestampError: null, hasTimestamp, isDocTimeStamp };
+  }
+
+  async _validateTspToken(tspToken, content, fieldName, label) {
+    try {
+      const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
+      if (!hashAlg) throw new Error(`Could not determine hash algorithm from ${label} TSTInfo`);
+
+      const hash = crypto.createHash(hashAlg).update(content).digest();
+      await RFC3161Protocol.validateToken(tspToken, hash, undefined, {
+        verifySignature: true,
+        signedContent: content,
+      });
+      return { timestampValid: true, timestampError: null };
+    } catch (e) {
+      const timestampError = `${label} validation failed for ${fieldName}: ${e.message}`;
+      this.logger.warn(timestampError);
+      return { timestampValid: false, timestampError };
+    }
   }
 
   /**

@@ -11,6 +11,7 @@ import {
   QC_STATEMENT_OIDS,
   PUBLIC_KEY_ALGORITHMS,
   EC_CURVES,
+  EC_CURVE_INFO,
 } from "../core/oids.js";
 
 /**

@@ -177,36 +177,6 @@ export function getPAdESSubFilter(level = EIDAS_LEVELS.BASELINE) {
 }
 
 /**
- * Check if a signature level requires a trusted timestamp
- *
- * @param {string} level - eIDAS level
- * @returns {boolean} True if timestamp required
- */
-export function requiresTimestamp(level) {
-  return level === EIDAS_LEVELS.T || level === EIDAS_LEVELS.LT || level === EIDAS_LEVELS.LTA;
-}
-
-/**
- * Check if a signature level requires validation data (DSS)
- *
- * @param {string} level - eIDAS level
- * @returns {boolean} True if DSS required
- */
-export function requiresValidationData(level) {
-  return level === EIDAS_LEVELS.LT || level === EIDAS_LEVELS.LTA;
-}
-
-/**
- * Check if a signature level requires archival timestamp
- *
- * @param {string} level - eIDAS level
- * @returns {boolean} True if archival timestamp required
- */
-export function requiresArchivalTimestamp(level) {
-  return level === EIDAS_LEVELS.LTA;
-}
-
-/**
  * Create signature parameters for eIDAS compliance
  *
  * @param {Object} options - Options
@@ -216,13 +186,15 @@ export function requiresArchivalTimestamp(level) {
  */
 export function createEIDASParameters(options = {}) {
   const level = options.level || EIDAS_LEVELS.BASELINE;
+  const needsTimestamp = level === EIDAS_LEVELS.T || level === EIDAS_LEVELS.LT || level === EIDAS_LEVELS.LTA;
+  const needsValidationData = level === EIDAS_LEVELS.LT || level === EIDAS_LEVELS.LTA;
 
   return {
     level,
     subFilter: getPAdESSubFilter(level),
-    includeTimestamp: options.includeTimestamp ?? requiresTimestamp(level),
-    includeValidationData: requiresValidationData(level),
-    includeArchivalTimestamp: requiresArchivalTimestamp(level),
+    includeTimestamp: options.includeTimestamp ?? needsTimestamp,
+    includeValidationData: needsValidationData,
+    includeArchivalTimestamp: level === EIDAS_LEVELS.LTA,
     requireSigningCertificateV2: level !== EIDAS_LEVELS.LEGACY,
   };
 }

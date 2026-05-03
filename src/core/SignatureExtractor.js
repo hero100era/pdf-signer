@@ -5,6 +5,9 @@ import { ValidationError, StructureError } from "../utils/Errors.js";
 import { BYTERANGE_PLACEHOLDER } from "./constants.js";
 import { PdfFormHandler } from "./PdfFormHandler.js";
 
+const BYTE_RANGE_REGEX = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/;
+const CONTENTS_REGEX = /\/Contents\s*<([0-9a-fA-F]+)>/s;
+
 /**
  * Extracts digital signatures from PDF documents.
  *
@@ -138,9 +141,6 @@ export class SignatureExtractor {
 
     const rawSig = this._extractRawSignatureFromObject(pdfBuffer, sigDictRef);
 
-    // Check if ByteRange contains placeholder values (indicating it wasn't updated during incremental signing)
-    // If so, extract the actual ByteRange from the raw signature dictionary bytes.
-    const BYTERANGE_PLACEHOLDER = 1000000000;
     if (byteRange.some((val) => val === BYTERANGE_PLACEHOLDER) && rawSig?.byteRange) {
       byteRange[0] = rawSig.byteRange[0];
       byteRange[1] = rawSig.byteRange[1];
@@ -206,8 +206,8 @@ export class SignatureExtractor {
     if (objEnd === -1) return null;
 
     const objText = pdfBuffer.slice(objStart, objEnd).toString("latin1");
-    const byteRangeMatch = objText.match(/\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/);
-    const contentsMatch = objText.match(/\/Contents\s*<([0-9a-fA-F]+)>/s);
+ const byteRangeMatch = BYTE_RANGE_REGEX.exec(objText);
+ const contentsMatch = CONTENTS_REGEX.exec(objText);
 
     if (!byteRangeMatch && !contentsMatch) {
       return null;
@@ -227,8 +227,8 @@ export class SignatureExtractor {
    */
   _extractFromFallback(pdfBuffer) {
     const pdfStr = pdfBuffer.toString("latin1");
-    const byteRangeRegex = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g;
-    const contentsRegex = /\/Contents\s*<([0-9a-fA-F]+)>/g;
+ const byteRangeRegex = new RegExp(BYTE_RANGE_REGEX.source, "g");
+ const contentsRegex = new RegExp(CONTENTS_REGEX.source, "g");
 
     // Collect all matches with their positions
     const byteRangeMatches = [];

@@ -108,26 +108,6 @@ export class PdfProcessor {
     };
   }
 
-  insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength) {
-    const signatureHex = signatureDER.toString("hex");
-    if (signatureHex.length < signatureLength) {
-      this.logger.trace(
-        `[PdfProcessor] Signature padded: ${signatureHex.length} hex chars -> ${signatureLength} (${signatureLength - signatureHex.length} zero bytes added)`,
-      );
-    }
-    return ByteRangeManager.insertSignature(
-      pdfBytes,
-      signatureDER,
-      signatureOffset,
-      signatureLength,
-      signatureHex,
-    );
-  }
-
-  extractBytesToSign(pdfBytes, byteRange) {
-    return ByteRangeManager.extractBytesToSign(pdfBytes, byteRange);
-  }
-
   _collectModifiedRefs(pdfDoc, signatureFieldRef, sigDictRef, appearance, modifiedPageRefs = []) {
     const refs = new Set([pdfDoc.catalog.ref, signatureFieldRef, sigDictRef]);
     for (const ref of modifiedPageRefs) refs.add(ref);

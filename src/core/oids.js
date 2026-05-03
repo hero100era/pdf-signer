@@ -193,6 +193,14 @@ export const EC_CURVES = {
   ED25519: "1.3.101.112",
 };
 
+/** Curve OID → human-readable name and bit length */
+export const EC_CURVE_INFO = {
+  [EC_CURVES.P256]: { name: "P-256", length: 256 },
+  [EC_CURVES.P384]: { name: "P-384", length: 384 },
+  [EC_CURVES.P521]: { name: "P-521", length: 521 },
+  [EC_CURVES.ED25519]: { name: "Ed25519", length: 256 },
+};
+
 // ============================================================================
 // Deprecated Signature Algorithm OIDs (for validation)
 // ============================================================================

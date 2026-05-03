@@ -4,6 +4,7 @@ import { ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { getHashAlgorithm, normalizeHashName } from "./algorithms.js";
 import { EIDAS_LEVELS, buildSigningCertificateV2Attribute } from "./eidas.js";
+import { ByteRangeManager } from "./ByteRangeManager.js";
 
 /**
  * Encapsulates the full signing flow as a sequenced pipeline.
@@ -51,7 +52,7 @@ export class SigningPipeline {
     const { pdfBytes, byteRange, signatureOffset, signatureLength } =
       await this.pdfProcessor.prepare(context, opts, metadata);
 
-    const bytesToSign = this.pdfProcessor.extractBytesToSign(pdfBytes, byteRange);
+    const bytesToSign = ByteRangeManager.extractBytesToSign(pdfBytes, byteRange);
     const cmsSignature = await this._createSignatureStructure(
       context,
       provider,
@@ -63,7 +64,7 @@ export class SigningPipeline {
       throw new CryptoError("CMS size exceeds placeholder.", "cms_too_large");
     }
 
-    let signedPdf = this.pdfProcessor.insertSignature(
+    let signedPdf = ByteRangeManager.insertSignature(
       pdfBytes,
       cmsSignature,
       signatureOffset,
@@ -96,11 +97,11 @@ export class SigningPipeline {
         isDocumentTimestamp: true,
       });
 
-    const bytesToSign = this.pdfProcessor.extractBytesToSign(pdfBytes, byteRange);
+    const bytesToSign = ByteRangeManager.extractBytesToSign(pdfBytes, byteRange);
     const hashAlgorithm = getHashAlgorithm(algorithm);
     const timestampToken = await this.timestampProvider.getTimestamp(bytesToSign, hashAlgorithm);
 
-    return this.pdfProcessor.insertSignature(
+    return ByteRangeManager.insertSignature(
       pdfBytes,
       timestampToken,
       signatureOffset,

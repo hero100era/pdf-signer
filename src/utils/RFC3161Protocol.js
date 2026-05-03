@@ -1,4 +1,4 @@
-import { isPkijsVerificationSuccess, normalizeHashName, getHashOID } from "../core/algorithms.js";
+import { normalizeHashName, getHashOID } from "../core/algorithms.js";
 import crypto from "crypto";
 import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
@@ -238,19 +238,6 @@ export class RFC3161Protocol {
       );
     }
   }
-
-  static createDigestInfo(data, algo = "sha256") {
-    const hash = crypto.createHash(algo).update(data).digest();
-    const sha256OidDer = RFC3161Protocol._encodeOID(HASH_ALGORITHMS.SHA256);
-    const algorithmIdentifier = RFC3161Protocol._encodeSequence(
-      Buffer.concat([sha256OidDer, RFC3161Protocol._encodeNull()]),
-    );
-    return RFC3161Protocol._encodeSequence(
-      Buffer.concat([algorithmIdentifier, RFC3161Protocol._encodeOctetString(hash)]),
-    );
-  }
-
-  // ─── Minimal ASN.1 DER Helpers (kept for internal consistency) ───────────
 
   static _encodeLength(length) {
     if (length < 0x80) return Buffer.from([length]);

@@ -77,7 +77,7 @@ export class PdfFormHandler {
 
     const vriEntry = pdfDoc.context.obj({
       Type: PDFName.of("VRI"),
-      TU: PDFString.of(this._formatPDFDate(new Date())),
+      TU: PDFString.of(formatPDFDate(new Date())),
     });
 
     // VRI uses singular keys (Cert, OCSP, CRL) vs DSS plural (Certs, OCSPs, CRLs)
@@ -132,7 +132,7 @@ export class PdfFormHandler {
     }
 
     const resolvedFields = [];
-    this._collectFields(pdfDoc, fields, resolvedFields);
+    PdfFormHandler.collectTerminalFields(pdfDoc, fields, resolvedFields);
     return resolvedFields;
   }
 
@@ -155,14 +155,6 @@ export class PdfFormHandler {
         result.push(field);
       }
     }
-  }
-
-  /**
-   * Recursively collect fields from a fields array.
-   * @private
-   */
-  _collectFields(pdfDoc, fieldsArray, result) {
-    PdfFormHandler.collectTerminalFields(pdfDoc, fieldsArray, result);
   }
 
   /**
@@ -216,7 +208,7 @@ export class PdfFormHandler {
         PDFNumber.of(BYTERANGE_PLACEHOLDER),
       ]),
       Contents: PDFHexString.of(placeholder.toString("hex")),
-      M: PDFString.of(this._formatPDFDate(options.signingTime || new Date())),
+      M: PDFString.of(formatPDFDate(options.signingTime || new Date())),
     });
 
     if (options.reason) sigDict.set(PDFName.of("Reason"), PDFString.of(options.reason));
@@ -307,9 +299,5 @@ export class PdfFormHandler {
 
     const sigDictRef = pdfDoc.context.register(sigDict);
     return { sigDictRef, sigDict };
-  }
-
-  _formatPDFDate(date) {
-    return formatPDFDate(date);
   }
 }

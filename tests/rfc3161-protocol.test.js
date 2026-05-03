@@ -97,15 +97,6 @@ describe("RFC3161Protocol", () => {
     });
   });
 
-  describe("createDigestInfo", () => {
-    it("should create a DigestInfo structure", () => {
-      const data = Buffer.from("test data");
-      const digestInfo = RFC3161Protocol.createDigestInfo(data, "sha256");
-      expect(Buffer.isBuffer(digestInfo)).toBe(true);
-      expect(digestInfo[0]).toBe(0x30); // SEQUENCE tag
-      expect(digestInfo.length).toBeGreaterThan(32);
-    });
-  });
 
   describe("_encodeInteger", () => {
     it("should encode small positive integers", () => {
