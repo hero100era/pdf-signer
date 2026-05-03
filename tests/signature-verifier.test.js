@@ -5,7 +5,6 @@ import { PDFDocument } from "pdf-lib";
 import crypto from "crypto";
 import { PdfSigner, PemProvider } from "../src/index.js";
 import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
-import { ByteRangeManager } from "../src/core/ByteRangeManager.js";
 import { SignatureVerifier } from "../src/core/SignatureVerifier.js";
 
 if (crypto.webcrypto) {
@@ -73,36 +72,18 @@ describe("SignatureVerifier", () => {
       expect(results[0].reason).toContain("No signature found");
     });
 
-    it("should accept custom extractor and byteRange via deps", async () => {
+    it("should accept custom extractor via deps", async () => {
       const customExtractor = new SignatureExtractor();
-      const customByteRange = new ByteRangeManager();
 
       const verifier = new SignatureVerifier({
         verifyChain: false,
         deps: {
           extractor: customExtractor,
-          byteRange: customByteRange,
         },
       });
 
       expect(verifier.extractor).toBeInstanceOf(SignatureExtractor);
-      expect(verifier.byteRange).toBeInstanceOf(ByteRangeManager);
-    });
-
-    it("should accept injected deps via options.deps", async () => {
-      const customExtractor = new SignatureExtractor();
-      const customByteRange = new ByteRangeManager();
-
-      const verifier = new SignatureVerifier({
-        verifyChain: false,
-        deps: {
-          extractor: customExtractor,
-          byteRange: customByteRange,
-        },
-      });
-
       expect(verifier.extractor).toBe(customExtractor);
-      expect(verifier.byteRange).toBe(customByteRange);
     });
   });
 

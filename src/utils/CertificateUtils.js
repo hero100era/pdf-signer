@@ -8,16 +8,10 @@ import {
   CERTIFICATE_EXTENSIONS,
   EXTENDED_KEY_USAGES,
   EIDAS_POLICY_OIDS,
-  QC_STATEMENT_OIDS as CORE_QC_STATEMENT_OIDS,
+  QC_STATEMENT_OIDS,
   PUBLIC_KEY_ALGORITHMS,
+  EC_CURVES,
 } from "../core/oids.js";
-
-// Re-export under original names for backward compatibility
-export const ATTRIBUTE_OIDS = CERTIFICATE_ATTRIBUTES;
-export const EXTENSION_OIDS = CERTIFICATE_EXTENSIONS;
-export const EKU_OIDS = EXTENDED_KEY_USAGES;
-export const POLICY_OIDS = EIDAS_POLICY_OIDS;
-export const QC_STATEMENT_OIDS = CORE_QC_STATEMENT_OIDS;
 
 /**
  * Unified certificate utilities.
@@ -65,12 +59,12 @@ export class CertificateUtils {
   }
 
   static getSubjectCN(cert) {
-    return this.getAttribute(cert, ATTRIBUTE_OIDS.COMMON_NAME) || "Unknown";
+    return this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.COMMON_NAME) || "Unknown";
   }
 
   static getIssuerCN(cert) {
     const attribute = cert.issuer.typesAndValues.find(
-      (tv) => tv.type === ATTRIBUTE_OIDS.COMMON_NAME,
+      (tv) => tv.type === CERTIFICATE_ATTRIBUTES.COMMON_NAME,
     );
     return attribute?.value.valueBlock.value || "Unknown";
   }
@@ -84,7 +78,7 @@ export class CertificateUtils {
   }
 
   static isCA(cert) {
-    const ext = cert.extensions?.find((e) => e.extnID === EXTENSION_OIDS.BASIC_CONSTRAINTS);
+    const ext = cert.extensions?.find((e) => e.extnID === CERTIFICATE_EXTENSIONS.BASIC_CONSTRAINTS);
     if (!ext) return false;
     try {
       const asn1 = asn1js.fromBER(ext.extnValue.valueBlock.valueHex);
@@ -115,7 +109,7 @@ export class CertificateUtils {
   }
 
   static getQCStatements(cert) {
-    const ext = cert.extensions?.find((e) => e.extnID === EXTENSION_OIDS.QC_STATEMENTS);
+    const ext = cert.extensions?.find((e) => e.extnID === CERTIFICATE_EXTENSIONS.QC_STATEMENTS);
     const result = {
       isQualified: false,
       onQSCD: false,
@@ -210,21 +204,19 @@ export class CertificateUtils {
         bitLength = 0;
       }
     } else if (algOid === PUBLIC_KEY_ALGORITHMS.ECDSA) {
-      // id-ecPublicKey
       algorithm = "ECDSA";
       const params = spki.algorithm.algorithmParams;
       if (params instanceof asn1js.ObjectIdentifier) {
         const curveOid = params.valueBlock.toString();
-        // Map OID to curve name/length
-        const curves = {
-          "1.2.840.10045.3.1.7": { name: "P-256", length: 256 },
-          "1.3.132.0.34": { name: "P-384", length: 384 },
-          "1.3.132.0.35": { name: "P-521", length: 521 },
-          "1.3.101.112": { name: "Ed25519", length: 256 },
+        const EC_CURVE_INFO = {
+          [EC_CURVES.P256]: { name: "P-256", length: 256 },
+          [EC_CURVES.P384]: { name: "P-384", length: 384 },
+          [EC_CURVES.P521]: { name: "P-521", length: 521 },
+          [EC_CURVES.ED25519]: { name: "Ed25519", length: 256 },
         };
-        if (curves[curveOid]) {
-          bitLength = curves[curveOid].length;
-          curve = curves[curveOid].name;
+        if (EC_CURVE_INFO[curveOid]) {
+          bitLength = EC_CURVE_INFO[curveOid].length;
+          curve = EC_CURVE_INFO[curveOid].name;
         } else {
           curve = curveOid;
         }
@@ -238,19 +230,19 @@ export class CertificateUtils {
     const qc = this.getQCStatements(cert);
     return {
       subject: {
-        CN: this.getAttribute(cert, ATTRIBUTE_OIDS.COMMON_NAME),
-        O: this.getAttribute(cert, ATTRIBUTE_OIDS.ORGANIZATION),
-        OU: this.getAttribute(cert, ATTRIBUTE_OIDS.ORGANIZATIONAL_UNIT),
-        C: this.getAttribute(cert, ATTRIBUTE_OIDS.COUNTRY),
-        E: this.getAttribute(cert, ATTRIBUTE_OIDS.EMAIL),
+        CN: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.COMMON_NAME),
+        O: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.ORGANIZATION),
+        OU: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.ORGANIZATIONAL_UNIT),
+        C: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.COUNTRY),
+        E: this.getAttribute(cert, CERTIFICATE_ATTRIBUTES.EMAIL),
       },
       issuer: {
         CN: this.getIssuerCN(cert),
         O:
-          cert.issuer.typesAndValues.find((tv) => tv.type === ATTRIBUTE_OIDS.ORGANIZATION)?.value
+          cert.issuer.typesAndValues.find((tv) => tv.type === CERTIFICATE_ATTRIBUTES.ORGANIZATION)?.value
             .valueBlock.value || "",
         C:
-          cert.issuer.typesAndValues.find((tv) => tv.type === ATTRIBUTE_OIDS.COUNTRY)?.value
+          cert.issuer.typesAndValues.find((tv) => tv.type === CERTIFICATE_ATTRIBUTES.COUNTRY)?.value
             .valueBlock.value || "",
       },
       serialNumber: this.getSerialNumber(cert),
@@ -366,7 +358,7 @@ export class CertificateUtils {
         // Manual Path Length Constraint Check
         for (let i = 1; i < chain.length; i++) {
           const cert = chain[i];
-          const bcExt = cert.extensions?.find((e) => e.extnID === EXTENSION_OIDS.BASIC_CONSTRAINTS);
+          const bcExt = cert.extensions?.find((e) => e.extnID === CERTIFICATE_EXTENSIONS.BASIC_CONSTRAINTS);
           if (bcExt) {
             try {
               const bc = asn1js.fromBER(bcExt.extnValue.valueBlock.valueHex).result;

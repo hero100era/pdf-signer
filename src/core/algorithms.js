@@ -154,6 +154,14 @@ export const PSS_SALT_LENGTHS = {
   "SHA-512": 64,
 };
 
+/** Map hash-algorithm OIDs to Node.js crypto hash names. */
+export const OID_TO_NODE_HASH = {
+  [HASH_ALGORITHMS.SHA1]: "sha1",
+  [HASH_ALGORITHMS.SHA256]: "sha256",
+  [HASH_ALGORITHMS.SHA384]: "sha384",
+  [HASH_ALGORITHMS.SHA512]: "sha512",
+};
+
 export function isPkijsVerificationSuccess(result) {
   return result === true || (result != null && typeof result === "object" && result.result === true);
 }

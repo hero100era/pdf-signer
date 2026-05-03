@@ -10,7 +10,7 @@ import {
 } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { ValidationError } from "../utils/Errors.js";
-import { BYTERANGE_PLACEHOLDER, SIGNATURE_PLACEHOLDER_SIZE_DEFAULT } from "./constants.js";
+import { BYTERANGE_PLACEHOLDER, SIGNATURE_PLACEHOLDER_SIZE_DEFAULT, formatPDFDate } from "./constants.js";
 
 /**
  * Handles PDF form creation and signature field management.
@@ -20,6 +20,20 @@ export class PdfFormHandler {
   constructor(options = {}) {
     this.logger = options.logger || defaultLogger;
     this.placeholderSize = options.signaturePlaceholderSize || SIGNATURE_PLACEHOLDER_SIZE_DEFAULT;
+  }
+
+  /**
+   * Embed an array of DER buffers as flate-compressed streams under a key.
+   * Appends to an existing array if present, otherwise creates a new one.
+   */
+  _addDssEntries(dssDict, keyName, buffers, pdfDoc) {
+    if (!buffers || buffers.length === 0) return;
+    const arr = dssDict.lookupMaybe(PDFName.of(keyName), PDFArray) || pdfDoc.context.obj([]);
+    for (const buf of buffers) {
+      const stream = pdfDoc.context.flateStream(buf);
+      arr.push(pdfDoc.context.register(stream));
+    }
+    dssDict.set(PDFName.of(keyName), arr);
   }
 
   /**
@@ -39,34 +53,9 @@ export class PdfFormHandler {
       pdfDoc.catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
     }
 
-    if (certs.length > 0) {
-      const certArray =
-        dssDict.lookupMaybe(PDFName.of("Certs"), PDFArray) || pdfDoc.context.obj([]);
-      for (const certBuffer of certs) {
-        const stream = pdfDoc.context.flateStream(certBuffer);
-        certArray.push(pdfDoc.context.register(stream));
-      }
-      dssDict.set(PDFName.of("Certs"), certArray);
-    }
-
-    if (ocsps.length > 0) {
-      const ocspArray =
-        dssDict.lookupMaybe(PDFName.of("OCSPs"), PDFArray) || pdfDoc.context.obj([]);
-      for (const ocspBuffer of ocsps) {
-        const stream = pdfDoc.context.flateStream(ocspBuffer);
-        ocspArray.push(pdfDoc.context.register(stream));
-      }
-      dssDict.set(PDFName.of("OCSPs"), ocspArray);
-    }
-
-    if (crls.length > 0) {
-      const crlArray = dssDict.lookupMaybe(PDFName.of("CRLs"), PDFArray) || pdfDoc.context.obj([]);
-      for (const crlBuffer of crls) {
-        const stream = pdfDoc.context.flateStream(crlBuffer);
-        crlArray.push(pdfDoc.context.register(stream));
-      }
-      dssDict.set(PDFName.of("CRLs"), crlArray);
-    }
+    this._addDssEntries(dssDict, "Certs", certs, pdfDoc);
+    this._addDssEntries(dssDict, "OCSPs", ocsps, pdfDoc);
+    this._addDssEntries(dssDict, "CRLs", crls, pdfDoc);
   }
 
   /**
@@ -91,32 +80,10 @@ export class PdfFormHandler {
       TU: PDFString.of(this._formatPDFDate(new Date())),
     });
 
-    if (ltvData.certs?.length > 0) {
-      const certArray = pdfDoc.context.obj([]);
-      for (const certBuffer of ltvData.certs) {
-        const stream = pdfDoc.context.flateStream(certBuffer);
-        certArray.push(pdfDoc.context.register(stream));
-      }
-      vriEntry.set(PDFName.of("Cert"), certArray);
-    }
-
-    if (ltvData.ocsps?.length > 0) {
-      const ocspArray = pdfDoc.context.obj([]);
-      for (const ocspBuffer of ltvData.ocsps) {
-        const stream = pdfDoc.context.flateStream(ocspBuffer);
-        ocspArray.push(pdfDoc.context.register(stream));
-      }
-      vriEntry.set(PDFName.of("OCSP"), ocspArray);
-    }
-
-    if (ltvData.crls?.length > 0) {
-      const crlArray = pdfDoc.context.obj([]);
-      for (const crlBuffer of ltvData.crls) {
-        const stream = pdfDoc.context.flateStream(crlBuffer);
-        crlArray.push(pdfDoc.context.register(stream));
-      }
-      vriEntry.set(PDFName.of("CRL"), crlArray);
-    }
+    // VRI uses singular keys (Cert, OCSP, CRL) vs DSS plural (Certs, OCSPs, CRLs)
+    this._addDssEntries(vriEntry, "Cert", ltvData.certs, pdfDoc);
+    this._addDssEntries(vriEntry, "OCSP", ltvData.ocsps, pdfDoc);
+    this._addDssEntries(vriEntry, "CRL", ltvData.crls, pdfDoc);
 
     if (sigHashHex) {
       vriDict.set(PDFName.of(sigHashHex.toUpperCase()), vriEntry);
@@ -170,26 +137,32 @@ export class PdfFormHandler {
   }
 
   /**
-   * Recursively collect fields from a fields array.
-   * @private
+   * Recursively collect terminal fields from a fields array.
+   * Walks Kids arrays and collects fields that have an /FT entry.
    */
-  _collectFields(pdfDoc, fieldsArray, result) {
+  static collectTerminalFields(pdfDoc, fieldsArray, result) {
     for (let index = 0; index < fieldsArray.size(); index++) {
       const fieldRef = fieldsArray.get(index);
       const field = pdfDoc.context.lookup(fieldRef);
       if (!field) continue;
 
-      // If it has Kids, it's a parent node (potentially also a field, but usually just a container)
       const kids = field.get(PDFName.of("Kids"));
       if (kids instanceof PDFArray) {
-        this._collectFields(pdfDoc, kids, result);
+        PdfFormHandler.collectTerminalFields(pdfDoc, kids, result);
       }
 
-      // If it has a field type, it's a terminal field node
       if (field.has(PDFName.of("FT"))) {
         result.push(field);
       }
     }
+  }
+
+  /**
+   * Recursively collect fields from a fields array.
+   * @private
+   */
+  _collectFields(pdfDoc, fieldsArray, result) {
+    PdfFormHandler.collectTerminalFields(pdfDoc, fieldsArray, result);
   }
 
   /**
@@ -337,7 +310,6 @@ export class PdfFormHandler {
   }
 
   _formatPDFDate(date) {
-    const pad = (n) => n.toString().padStart(2, "0");
-    return `D:${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+    return formatPDFDate(date);
   }
 }

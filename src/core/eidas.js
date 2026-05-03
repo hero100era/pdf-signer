@@ -22,13 +22,9 @@ import { HASH_ALGORITHMS, CMS_ATTRIBUTES } from "./oids.js";
 import { normalizeHashName } from "./algorithms.js";
 import { ValidationError } from "../utils/Errors.js";
 
-// PAdES SubFilter values per ETSI EN 319 142-1
+// PAdES SubFilter value per ETSI EN 319 142-1
 export const PADES_SUBFILTERS = {
   BASIC: "ETSI.CAdES.detached",
-  BASELINE: "ETSI.CAdES.detached",
-  T_LEVEL: "ETSI.CAdES.detached",
-  LT_LEVEL: "ETSI.CAdES.detached",
-  LTA_LEVEL: "ETSI.CAdES.detached",
 };
 
 // Legacy Adobe SubFilter (not eIDAS compliant but widely supported)
@@ -208,23 +204,6 @@ export function requiresValidationData(level) {
  */
 export function requiresArchivalTimestamp(level) {
   return level === EIDAS_LEVELS.LTA;
-}
-
-/**
- * Build validation data (DSS) entry for PAdES-LT/LTA
- * Per ETSI EN 319 142-1 Section 5.4
- *
- * @param {Array<Buffer>} certs - Certificate chain DER buffers
- * @param {Array<Buffer>} ocsps - OCSP responses
- * @param {Array<Buffer>} crls - CRL responses
- * @returns {Object} DSS dictionary content
- */
-export function buildValidationData(certs = [], ocsps = [], crls = []) {
-  return {
-    certs,
-    ocsps,
-    crls,
-  };
 }
 
 /**

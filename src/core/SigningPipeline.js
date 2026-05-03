@@ -36,10 +36,9 @@ export class SigningPipeline {
    * @returns {Promise<Buffer>} Signed PDF
    */
   async sign(pdfBuffer, provider, opts, metadata = {}) {
-    const context = new SignatureContext(pdfBuffer, {
-      ...opts,
-      ...metadata,
-    });
+    const context = new SignatureContext(pdfBuffer);
+    context.setSigningTime(opts.signingTime || metadata.signingTime);
+
     const { logger, includeLTV, eidasLevel } = opts;
     const signOpts = { algorithm: opts.algorithm, eidasLevel, logger };
 
@@ -50,7 +49,7 @@ export class SigningPipeline {
     }
 
     const { pdfBytes, byteRange, signatureOffset, signatureLength } =
-      await this.pdfProcessor.prepare(context, metadata);
+      await this.pdfProcessor.prepare(context, opts, metadata);
 
     const bytesToSign = this.pdfProcessor.extractBytesToSign(pdfBytes, byteRange);
     const cmsSignature = await this._createSignatureStructure(
@@ -72,14 +71,7 @@ export class SigningPipeline {
     );
     await context.updatePdfBuffer(signedPdf);
 
-    return this._finalizeSignature(
-      context,
-      signedPdf,
-      cmsSignature,
-      eidasLevel,
-      includeLTV,
-      logger,
-    );
+    return this._finalizeSignature(context, signedPdf, cmsSignature, opts);
   }
 
   /**
@@ -88,16 +80,18 @@ export class SigningPipeline {
    * @param {object} options - Resolved SigningConfig
    * @returns {Promise<Buffer>}
    */
-  async addDocumentTimestamp(pdfBuffer, { algorithm, logger } = {}, cachedPdfDoc = null) {
+  async addDocumentTimestamp(pdfBuffer, opts = {}, cachedPdfDoc = null) {
+    const { algorithm, logger } = opts;
     if (!this.timestampProvider) {
       throw new ValidationError("LTA level requires timestampProvider");
     }
 
-    const context = new SignatureContext(pdfBuffer, { algorithm, logger });
+    const context = new SignatureContext(pdfBuffer);
+    context.setSigningTime(opts.signingTime);
     if (cachedPdfDoc) context.injectPdfDoc(cachedPdfDoc);
 
     const { pdfBytes, byteRange, signatureOffset, signatureLength } =
-      await this.pdfProcessor.prepare(context, {
+      await this.pdfProcessor.prepare(context, opts, {
         invisible: true,
         isDocumentTimestamp: true,
       });
@@ -185,7 +179,8 @@ export class SigningPipeline {
     });
   }
 
-  async _finalizeSignature(context, signedPdf, cmsSignature, eidasLevel, includeLTV, logger) {
+  async _finalizeSignature(context, signedPdf, cmsSignature, options) {
+    const { includeLTV, eidasLevel, logger } = options;
     if (includeLTV && context.ltvData) {
       logger.info("[SigningPipeline] Adding VRI entry for PAdES-LT...");
       const pdfDoc = await context.getPdfDoc();
@@ -209,10 +204,7 @@ export class SigningPipeline {
 
     if (eidasLevel === EIDAS_LEVELS.LTA) {
       logger.info("[SigningPipeline] Appending Document Timestamp for PAdES-LTA...");
-      return this.addDocumentTimestamp(signedPdf, {
-        algorithm: context.options.algorithm,
-        logger,
-      });
+      return this.addDocumentTimestamp(signedPdf, options);
     }
 
     return signedPdf;

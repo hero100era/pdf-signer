@@ -1,5 +1,4 @@
 import { describe, it, expect, vi } from "vitest";
-import { CacheManager } from "../src/utils/CacheManager.js";
 import { KMSProvider } from "../src/providers/KMSProvider.js";
 import {
   ProviderType,
@@ -8,18 +7,6 @@ import {
 } from "../src/core/ProviderConfigSchema.js";
 
 describe("refactor regressions", () => {
-  it("evicts cached values when clearing CacheManager", () => {
-    const onEvict = vi.fn();
-    const cache = new CacheManager({ onEvict });
-
-    cache.set("a", 1);
-    cache.set("b", 2);
-    cache.clear();
-
-    expect(onEvict).toHaveBeenCalledTimes(2);
-    expect(cache.size).toBe(0);
-  });
-
   it("allows KMSProvider drivers without destroyClient", async () => {
     const provider = new KMSProvider({
       certificatePem: "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----",

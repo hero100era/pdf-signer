@@ -2,6 +2,8 @@ import { PDFDocument, PDFName, PDFArray } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
 import { ValidationError, StructureError } from "../utils/Errors.js";
+import { BYTERANGE_PLACEHOLDER } from "./constants.js";
+import { PdfFormHandler } from "./PdfFormHandler.js";
 
 /**
  * Extracts digital signatures from PDF documents.
@@ -27,6 +29,9 @@ export class SignatureExtractor {
       const pdfDoc = await PDFDocument.load(pdfBuffer, {
         ignoreEncryption: true,
       });
+
+      // Cache the loaded doc so callers (e.g. SignatureVerifier) can reuse it
+      this._lastPdfDoc = pdfDoc;
 
       // Try structure-based extraction first (more reliable)
       const results = await this._extractFromStructure(pdfDoc, pdfBuffer);
@@ -86,28 +91,11 @@ export class SignatureExtractor {
     const fieldsArray = pdfDoc.context.lookup(fieldsRef);
     if (!(fieldsArray instanceof PDFArray)) return [];
 
+    const allFields = [];
+    PdfFormHandler.collectTerminalFields(pdfDoc, fieldsArray, allFields);
+
     const results = [];
-    this._collectSignatures(pdfDoc, pdfBuffer, fieldsArray, results);
-    return results;
-  }
-
-  /**
-   * Recursively collect signatures from a fields array.
-   * @private
-   */
-  _collectSignatures(pdfDoc, pdfBuffer, fieldsArray, results) {
-    for (let i = 0; i < fieldsArray.size(); i++) {
-      const fieldRef = fieldsArray.get(i);
-      const field = pdfDoc.context.lookup(fieldRef);
-      if (!field) continue;
-
-      // Recurse into Kids
-      const kids = field.get(PDFName.of("Kids"));
-      if (kids instanceof PDFArray) {
-        this._collectSignatures(pdfDoc, pdfBuffer, kids, results);
-      }
-
-      // Check if it's a signature field
+    for (const field of allFields) {
       const fieldType = field.get(PDFName.of("FT"));
       if (fieldType?.toString() !== "/Sig") continue;
 
@@ -123,6 +111,7 @@ export class SignatureExtractor {
         results.push({ ...sigInfo, fieldName });
       }
     }
+    return results;
   }
 
   /**

@@ -3,15 +3,14 @@ import * as asn1js from "asn1js";
 import crypto from "crypto";
 import { PDFName, PDFDict, PDFArray } from "pdf-lib";
 import { SignatureExtractor } from "./SignatureExtractor.js";
-import { SignatureContext } from "./SignatureContext.js";
 import { ByteRangeManager } from "./ByteRangeManager.js";
 import { RFC3161Protocol } from "../utils/RFC3161Protocol.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
 import { isPAdESBaselineCompliant, EIDAS_LEVELS } from "./eidas.js";
-import { CMS_ATTRIBUTES, HASH_ALGORITHMS } from "./oids.js";
-import { computeVriHash, isPkijsVerificationSuccess } from "./algorithms.js";
+import { CMS_ATTRIBUTES } from "./oids.js";
+import { computeVriHash, isPkijsVerificationSuccess, OID_TO_NODE_HASH } from "./algorithms.js";
 
 /**
  * Verifies digital signatures in PDF documents.
@@ -33,7 +32,6 @@ export class SignatureVerifier {
     this.verifyChain = options.verifyChain ?? true;
     this.logger = options.logger || defaultLogger;
     this.extractor = options.deps?.extractor || new SignatureExtractor({ logger: this.logger });
-    this.byteRange = options.deps?.byteRange || new ByteRangeManager();
   }
 
   /**
@@ -63,8 +61,8 @@ export class SignatureVerifier {
       );
       if (sigInfos.length === 0) return [{ valid: false, reason: "No signature found" }];
 
-      const context = new SignatureContext(pdfBuffer, {});
-      const pdfDoc = await context.getPdfDoc();
+      // Reuse the PDFDocument already loaded by the extractor
+      const pdfDoc = this.extractor._lastPdfDoc;
 
       const settled = await Promise.allSettled(
         sigInfos.map((sigInfo) => this._verifySignature(sigInfo, pdfBuffer, pdfDoc)),
@@ -95,7 +93,7 @@ export class SignatureVerifier {
    * @private
    */
   async _verifySignature(sigInfo, pdfBuffer, pdfDoc) {
-    const bytesToVerify = this.byteRange.extractBytesToSign(pdfBuffer, sigInfo.byteRange);
+    const bytesToVerify = ByteRangeManager.extractBytesToSign(pdfBuffer, sigInfo.byteRange);
     const cms = pkijs.ContentInfo.fromBER(BufferUtils.toArrayBuffer(sigInfo.signature));
     const signedData = new pkijs.SignedData({
       schema: cms.content,
@@ -281,15 +279,7 @@ export class SignatureVerifier {
 
       const hashAlgOid = tstInfo.messageImprint.hashAlgorithm.algorithmId;
 
-      // Map OID to Node.js hash algorithm name
-      const oidToHash = {
-        [HASH_ALGORITHMS.SHA1]: "sha1",
-        [HASH_ALGORITHMS.SHA256]: "sha256",
-        [HASH_ALGORITHMS.SHA384]: "sha384",
-        [HASH_ALGORITHMS.SHA512]: "sha512",
-      };
-
-      return oidToHash[hashAlgOid] || "sha256";
+      return OID_TO_NODE_HASH[hashAlgOid] || "sha256";
     } catch (e) {
       throw new Error(`Failed to extract hash algorithm from TSTInfo: ${e.message}`);
     }

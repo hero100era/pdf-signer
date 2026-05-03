@@ -6,14 +6,14 @@ import { BYTERANGE_PLACEHOLDER, MIN_SIGNATURE_HEX, MAX_SIGNATURE_HEX } from "./c
  * Manages ByteRange placeholder discovery and signature insertion in PDF buffers.
  *
  * Pure byte-manipulation utility — no pdf-lib dependency, no internal state.
- * All methods are effectively stateless.
+ * All methods are static since this class has no state.
  */
 export class ByteRangeManager {
   /**
    * Find the ByteRange placeholder and signature hex placeholder in a PDF buffer.
    * Returns offsets/lengths needed for signature insertion.
    */
-  calculateByteRange(pdfBytes) {
+  static calculateByteRange(pdfBytes) {
     const brSearch = Buffer.from("/ByteRange");
     let searchPos = pdfBytes.length;
     let byteRangeOffset = -1;
@@ -87,7 +87,7 @@ export class ByteRangeManager {
   /**
    * Write the actual ByteRange values into the placeholder.
    */
-  applyByteRange(pdfBytes, info) {
+  static applyByteRange(pdfBytes, info) {
     const replacement = `/ByteRange [${info.byteRange.join(" ")}]`.padEnd(
       info.placeholderLength,
       " ",
@@ -101,7 +101,7 @@ export class ByteRangeManager {
    * Insert the DER-encoded CMS signature into the placeholder position.
    * Zero-pads if the signature is shorter than the placeholder.
    */
-  insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength, precomputedHex) {
+  static insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength, precomputedHex) {
     const signatureHex = precomputedHex || signatureDER.toString("hex");
 
     if (signatureHex.length > signatureLength) {
@@ -127,7 +127,7 @@ export class ByteRangeManager {
   /**
    * Extract the bytes covered by a ByteRange for signing/verification.
    */
-  extractBytesToSign(pdfBytes, byteRange) {
+  static extractBytesToSign(pdfBytes, byteRange) {
     const [offset1, length1, offset2, length2] = byteRange;
     return Buffer.concat([
       pdfBytes.slice(offset1, offset1 + length1),

@@ -8,20 +8,28 @@ import { ValidationError } from "../utils/Errors.js";
 export class SignatureContext {
   /**
    * @param {Buffer} pdfBuffer - The initial PDF buffer
-   * @param {Object} options - Signer options
    */
-  constructor(pdfBuffer, options) {
+  constructor(pdfBuffer) {
     if (!pdfBuffer || !Buffer.isBuffer(pdfBuffer)) {
       throw new ValidationError("pdfBuffer must be a Buffer");
     }
     this.pdfBuffer = pdfBuffer;
-    this.options = options;
     this.pdfDoc = null;
     this.certChainPems = [];
     this.leafCert = null;
     this.ltvData = null;
-    this.signingTime = options.signingTime || new Date();
+    this.signingTime = new Date();
     this.originalLargestObjNum = 0;
+  }
+
+  /**
+   * Set the signing time for this context.
+   * @param {Date} signingTime
+   */
+  setSigningTime(signingTime) {
+    if (signingTime) {
+      this.signingTime = signingTime;
+    }
   }
 
   /**

@@ -6,7 +6,6 @@ export { OCSPChecker } from "./OCSPChecker.js";
 export { CRLChecker } from "./CRLChecker.js";
 export { TimestampProvider } from "./TimestampProvider.js";
 export { BufferUtils } from "./BufferUtils.js";
-export { CacheManager } from "./CacheManager.js";
 export { Logger, defaultLogger } from "./Logger.js";
 export { RFC3161Protocol } from "./RFC3161Protocol.js";
 export { HttpTimestampClient } from "./HttpTimestampClient.js";

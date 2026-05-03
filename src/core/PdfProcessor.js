@@ -13,7 +13,6 @@ import { ByteRangeManager } from "./ByteRangeManager.js";
 export class PdfProcessor {
   constructor(options = {}) {
     this.logger = options.logger || defaultLogger;
-    this.byteRange = options.byteRange || new ByteRangeManager();
     this.incrementalUpdater =
       options.incrementalUpdater || new PdfIncrementalUpdater({ logger: this.logger });
     this.formHandler =
@@ -29,12 +28,13 @@ export class PdfProcessor {
   /**
    * Prepare PDF for signing or timestamping.
    * @param {import("./SignatureContext").SignatureContext} context
-   * @param {Object} metadata
+   * @param {Object} options - Signing options
+   * @param {Object} metadata - Metadata and visual options
    */
-  async prepare(context, metadata = {}) {
+  async prepare(context, options = {}, metadata = {}) {
     const pdfDoc = await context.getPdfDoc();
     const effectiveOptions = {
-      ...context.options,
+      ...options,
       ...metadata,
     };
 
@@ -68,7 +68,7 @@ export class PdfProcessor {
     );
 
     const { sigDictRef } = metadata.isDocumentTimestamp
-      ? this.formHandler.createDocumentTimestampDictionary(pdfDoc, context.options)
+      ? this.formHandler.createDocumentTimestampDictionary(pdfDoc, options)
       : this.formHandler.createSignatureDictionary(pdfDoc, effectiveOptions);
 
     signatureFieldResult.fieldDict.set(PDFName.of("V"), sigDictRef);
@@ -99,8 +99,8 @@ export class PdfProcessor {
     }
 
     // 5. Calculate ByteRange
-    const byteRangeInfo = this.byteRange.calculateByteRange(pdfBytes);
-    const finalPdf = this.byteRange.applyByteRange(pdfBytes, byteRangeInfo);
+    const byteRangeInfo = ByteRangeManager.calculateByteRange(pdfBytes);
+    const finalPdf = ByteRangeManager.applyByteRange(pdfBytes, byteRangeInfo);
 
     return {
       pdfBytes: finalPdf,
@@ -115,7 +115,7 @@ export class PdfProcessor {
         `[PdfProcessor] Signature padded: ${signatureHex.length} hex chars -> ${signatureLength} (${signatureLength - signatureHex.length} zero bytes added)`,
       );
     }
-    return this.byteRange.insertSignature(
+    return ByteRangeManager.insertSignature(
       pdfBytes,
       signatureDER,
       signatureOffset,
@@ -125,7 +125,7 @@ export class PdfProcessor {
   }
 
   extractBytesToSign(pdfBytes, byteRange) {
-    return this.byteRange.extractBytesToSign(pdfBytes, byteRange);
+    return ByteRangeManager.extractBytesToSign(pdfBytes, byteRange);
   }
 
   _collectModifiedRefs(pdfDoc, signatureFieldRef, sigDictRef, appearance, modifiedPageRefs = []) {

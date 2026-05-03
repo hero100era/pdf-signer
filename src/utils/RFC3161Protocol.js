@@ -1,10 +1,9 @@
-import { isPkijsVerificationSuccess } from "../core/algorithms.js";
+import { isPkijsVerificationSuccess, normalizeHashName, getHashOID } from "../core/algorithms.js";
 import crypto from "crypto";
 import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import { CryptoError } from "./Errors.js";
 import { BufferUtils } from "./BufferUtils.js";
-import { getHashOID } from "../core/algorithms.js";
 import { CMS_CONTENT_TYPES, TST_CONTENT_TYPES, HASH_ALGORITHMS } from "../core/oids.js";
 
 /**
@@ -205,18 +204,9 @@ export class RFC3161Protocol {
         if (!tstInfo.nonce) {
           throw new Error("Nonce mismatch: token does not contain a nonce");
         }
-        const actualNonce = Buffer.from(tstInfo.nonce.valueBlock.valueHex);
-        // ASN.1 INTEGER encoding may add a leading 0x00 byte for positive numbers
-        // with high bit set. Strip leading padding zeros for comparison.
-        const stripLeadingZero = (buf) => {
-          let start = 0;
-          while (start < buf.length - 1 && buf[start] === 0 && buf[start + 1] & 0x80) {
-            start++;
-          }
-          return start > 0 ? buf.slice(start) : buf;
-        };
-        const normalizedActual = stripLeadingZero(actualNonce);
-        const normalizedExpected = stripLeadingZero(expectedNonce);
+ const actualNonce = Buffer.from(tstInfo.nonce.valueBlock.valueHex);
+ const normalizedActual = BufferUtils.stripAsn1LeadingZeros(actualNonce);
+ const normalizedExpected = BufferUtils.stripAsn1LeadingZeros(expectedNonce);
         if (!normalizedExpected.equals(normalizedActual)) {
           throw new Error("Nonce mismatch: possible replay or wrong response");
         }

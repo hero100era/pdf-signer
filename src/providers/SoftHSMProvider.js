@@ -8,6 +8,7 @@ import {
   getPKCS11Mechanism,
   getSignatureScheme,
   getHashAlgorithm,
+  PSS_SALT_LENGTHS,
 } from "../core/algorithms.js";
 
 const require = createRequire(import.meta.url);
@@ -109,7 +110,7 @@ export class SoftHSMProvider extends BaseProvider {
           "SHA-384": Pkcs11js.CKM_SHA384,
           "SHA-512": Pkcs11js.CKM_SHA512,
         };
-        const sLenMap = { "SHA-256": 32, "SHA-384": 48, "SHA-512": 64 };
+        const sLenMap = PSS_SALT_LENGTHS;
 
         // CK_RSA_PKCS_PSS_PARAMS: { hashAlg, mgf, sLen }
         const params = Buffer.alloc(24);

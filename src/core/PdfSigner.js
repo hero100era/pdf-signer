@@ -52,7 +52,6 @@ export class PdfSigner {
         logger: this.logger,
         deps: {
           extractor: this.extractor,
-          byteRange: deps.byteRange || this.pdfProcessor.byteRange,
         },
       });
   }
