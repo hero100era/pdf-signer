@@ -8,28 +8,10 @@ import { CertificateValidator } from "../utils/CertificateValidator.js";
 /**
  * Abstract base class for all signing providers.
  *
- * Provides the interface for different signing backends:
- * - PemProvider: PEM-formatted certificates and keys
- * - P12Provider: PKCS#12 (.p12/.pfx) files
- * - SoftHSMProvider: PKCS#11 HSM integration
- * - KMSProvider (aws-driver): AWS Key Management Service
- * - KMSProvider (cloud-kms-driver): Google Cloud KMS
- * - KMSProvider (azure-kv-driver): Azure Key Vault
+ * Provides the interface for different signing backends and
+ * shared initialization template methods.
  *
  * @abstract
- * @example
- * class MyProvider extends BaseProvider {
- *     async initialize() {
- *         // Load certificates and keys
- *         this.setCertificates(leafPem, chainPems);
- *         this.initialized = true;
- *     }
- *
- *     async sign(dataToSign, algorithm) {
- *         this.ensureInitialized();
- *         // Return signature as Buffer
- *     }
- * }
  */
 export class BaseProvider {
   constructor(config = {}) {
@@ -44,13 +26,13 @@ export class BaseProvider {
     this.initialized = false;
     this.isQSCD = config.isQSCD || false;
 
-    // Shared state
     this.certificatePem = null;
     this.certificateChainPems = [];
   }
 
   /**
    * Initialize the provider
+   * @abstract
    */
   async initialize() {
     throw new PdfSignerError("initialize() must be implemented by subclass", "NOT_IMPLEMENTED");
@@ -58,6 +40,7 @@ export class BaseProvider {
 
   /**
    * Sign data using the provider's private key
+   * @abstract
    */
   async sign(_dataToSign, _algorithm) {
     throw new PdfSignerError("sign() must be implemented by subclass", "NOT_IMPLEMENTED");
@@ -99,12 +82,6 @@ export class BaseProvider {
 
   /**
    * Validate that the signing certificate is suitable for PDF signing.
-   * Checks:
-   * 1. Certificate is not a CA (end-entity only)
-   * 2. Key Usage allows digital signatures
-   *
-   * @param {pkijs.Certificate} cert - The certificate to validate
-   * @throws {ValidationError} If certificate is invalid for signing
    */
   validateSigningCertificate(cert) {
     CertificateValidator.validateForSigning(cert, { logger: this.logger });
@@ -112,8 +89,6 @@ export class BaseProvider {
 
   /**
    * Validate a certificate chain's integrity and signatures.
-   * @param {pkijs.Certificate[]} pkijsChain
-   * @throws {ValidationError} If the chain is invalid
    */
   async _validateCertificateChain(pkijsChain) {
     const verifySignatures = this.config.verifyChain !== false;
@@ -125,6 +100,46 @@ export class BaseProvider {
     if (!result.valid) {
       throw new ValidationError(`Certificate chain validation failed: ${result.reason}`);
     }
+  }
+
+  /**
+   * Finalize certificates: validate leaf, validate chain, set certificates, clear secrets.
+   * Template method that PemProvider, P12Provider, and KMSProvider all follow.
+   *
+   * @param {pkijs.Certificate[]} sortedChain - Certificate chain with leaf first
+   * @param {object} [opts]
+   * @param {boolean} [opts.skipValidation] - Skip cert/chain validation
+   */
+  async finalizeCertificates(sortedChain, opts = {}) {
+    if (!opts.skipValidation) {
+      this.validateSigningCertificate(sortedChain[0]);
+      await this._validateCertificateChain(sortedChain);
+    }
+
+    const leafPem = CertificateUtils.toPem(sortedChain[0]);
+    const chainPems = sortedChain.map((c) => CertificateUtils.toPem(c));
+    this.setCertificates(leafPem, chainPems);
+    this.clearSensitiveData();
+  }
+
+  /**
+   * Mark provider as initialized and log.
+   * @param {pkijs.Certificate|string|Buffer} [cert] - Certificate or PEM string
+   */
+  markInitialized(cert) {
+    this.initialized = true;
+    let cn = "unknown";
+    try {
+      if (cert && typeof cert === "object" && cert.notBefore) {
+        cn = CertificateUtils.getSubjectCN(cert);
+      } else if (cert && (typeof cert === "string" || Buffer.isBuffer(cert))) {
+        const parsed = CertificateUtils.fromPem(typeof cert === "string" ? cert : cert.toString("utf-8"));
+        cn = CertificateUtils.getSubjectCN(parsed);
+      }
+    } catch {
+      // Cert may be a fake/invalid value in tests — use "unknown"
+    }
+    this.logger.info(`${this.constructor.name} initialized with cert: ${cn}`);
   }
 
   /**
@@ -146,11 +161,6 @@ export class BaseProvider {
 
   /**
    * Wrap provider operation errors consistently.
-   * Re-throws known error types, wraps unknown errors in ProviderError.
-   *
-   * @param {Error} error - The caught error
-   * @param {string} operation - Operation name for error context
-   * @throws {ProviderError|ValidationError|CryptoError}
    */
   _wrapError(error, operation) {
     if (error instanceof ValidationError || error instanceof PdfSignerError) {

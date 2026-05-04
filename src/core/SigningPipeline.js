@@ -5,23 +5,24 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { getHashAlgorithm, normalizeHashName } from "./algorithms.js";
 import { EIDAS_LEVELS, buildSigningCertificateV2Attribute } from "./eidas.js";
 import { ByteRangeManager } from "./ByteRangeManager.js";
+import { PreparedPdfRevision } from "./PreparedPdfRevision.js";
 
 /**
  * Encapsulates the full signing flow as a sequenced pipeline.
  *
- * Extracted from PdfSigner so the orchestration is independently testable
- * and PdfSigner becomes a thin facade over configuration + verification.
+ * Uses PdfRevisionService as its only PDF-facing dependency.
+ * No longer reaches into PDF subcomponents directly.
  */
 export class SigningPipeline {
   /**
    * @param {object} deps
-   * @param {PdfProcessor} deps.pdfProcessor
+   * @param {import("./PdfRevisionService.js").PdfRevisionService} deps.revisionService
    * @param {AdvancedCMSBuilder} deps.cmsBuilder
    * @param {LtvManager} deps.ltvManager
    * @param {TimestampProvider} [deps.timestampProvider]
    */
   constructor(deps) {
-    this.pdfProcessor = deps.pdfProcessor;
+    this.revisionService = deps.revisionService;
     this.cmsBuilder = deps.cmsBuilder;
     this.ltvManager = deps.ltvManager;
     this.timestampProvider = deps.timestampProvider || null;
@@ -32,7 +33,7 @@ export class SigningPipeline {
    * @param {Buffer} pdfBuffer
    * @param {import("../providers/BaseProvider.js").BaseProvider} provider
    * @param {{ algorithm: string, eidasLevel: string, includeLTV: boolean,
-   *   includeTimestamp: boolean, logger: object }} opts - Resolved SigningConfig
+   * includeTimestamp: boolean, logger: object }} opts - Resolved SigningConfig
    * @param {object} [metadata]
    * @returns {Promise<Buffer>} Signed PDF
    */
@@ -50,10 +51,9 @@ export class SigningPipeline {
       await this._collectValidationData(context, opts, logger);
     }
 
-    const { pdfBytes, byteRange, signatureOffset, signatureLength } =
-      await this.pdfProcessor.prepare(context, opts, metadata);
+    const preparedRevision = await this.revisionService.prepare(context, opts, metadata);
 
-    const bytesToSign = ByteRangeManager.extractBytesToSign(pdfBytes, byteRange);
+    const bytesToSign = ByteRangeManager.extractBytesToSign(preparedRevision.pdfBytes, preparedRevision.byteRange);
     const cmsSignature = await this._createSignatureStructure(
       context,
       provider,
@@ -61,15 +61,15 @@ export class SigningPipeline {
       signOpts,
     );
 
-    if (cmsSignature.length * 2 > signatureLength) {
+    if (cmsSignature.length * 2 > preparedRevision.signatureLength) {
       throw new CryptoError("CMS size exceeds placeholder.", "cms_too_large");
     }
 
     let signedPdf = ByteRangeManager.insertSignature(
-      pdfBytes,
+      preparedRevision.pdfBytes,
       cmsSignature,
-      signatureOffset,
-      signatureLength,
+      preparedRevision.signatureOffset,
+      preparedRevision.signatureLength,
     );
     await context.updatePdfBuffer(signedPdf);
 
@@ -92,21 +92,21 @@ export class SigningPipeline {
     if (opts.signingTime) context.signingTime = opts.signingTime;
     if (cachedPdfDoc) context.injectPdfDoc(cachedPdfDoc);
 
-    const { pdfBytes, byteRange, signatureOffset, signatureLength } =
-      await this.pdfProcessor.prepare(context, opts, {
+    const preparedRevision =
+      await this.revisionService.prepare(context, opts, {
         invisible: true,
         isDocumentTimestamp: true,
       });
 
-    const bytesToSign = ByteRangeManager.extractBytesToSign(pdfBytes, byteRange);
+    const bytesToSign = ByteRangeManager.extractBytesToSign(preparedRevision.pdfBytes, preparedRevision.byteRange);
     const hashAlgorithm = getHashAlgorithm(algorithm);
     const timestampToken = await this.timestampProvider.getTimestamp(bytesToSign, hashAlgorithm);
 
     return ByteRangeManager.insertSignature(
-      pdfBytes,
+      preparedRevision.pdfBytes,
       timestampToken,
-      signatureOffset,
-      signatureLength,
+      preparedRevision.signatureOffset,
+      preparedRevision.signatureLength,
     );
   }
 
@@ -189,17 +189,11 @@ export class SigningPipeline {
       const pdfDoc = await context.getPdfDoc();
       const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
 
-      const modifiedRefs = this.ltvManager.addVriEntry(
-        pdfDoc,
-        cmsSignature,
-        context.ltvData,
-        this.pdfProcessor.formHandler,
-      );
-
-      signedPdf = await this.pdfProcessor.incrementalUpdater.saveIncremental(
+      signedPdf = await this.revisionService.appendVriRevision(
         pdfDoc,
         signedPdf,
-        modifiedRefs,
+        cmsSignature,
+        context.ltvData,
         originalLargestObjNum,
       );
       await context.updatePdfBuffer(signedPdf);
@@ -207,7 +201,8 @@ export class SigningPipeline {
 
     if (eidasLevel === EIDAS_LEVELS.LTA) {
       logger.info("[SigningPipeline] Appending Document Timestamp for PAdES-LTA...");
-      return this.addDocumentTimestamp(signedPdf, options);
+      const cachedPdfDoc = await context.getPdfDoc();
+      return this.addDocumentTimestamp(signedPdf, options, cachedPdfDoc);
     }
 
     return signedPdf;

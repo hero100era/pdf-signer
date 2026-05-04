@@ -62,7 +62,7 @@ describe("Nested Field Support", () => {
   });
 
   it("should extract signatures from nested structures", async () => {
-    const signatures = await extractor.extractAll(nestedPdfBuffer);
+    const signatures = (await extractor.extractAll(nestedPdfBuffer)).signatures;
 
     // This is also expected to fail
     expect(signatures.length).toBe(1);

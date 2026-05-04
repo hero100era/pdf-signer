@@ -55,13 +55,12 @@ export class SignatureVerifier {
    */
   async verifyAll(pdfBuffer) {
     try {
-      const sigInfos = SignatureExtractor.sortByRevision(
-        await this.extractor.extractAll(pdfBuffer),
-      );
+      const bundle = await this.extractor.extractAll(pdfBuffer);
+      const sigInfos = SignatureExtractor.sortByRevision(bundle.signatures);
       if (sigInfos.length === 0) return [{ valid: false, reason: "No signature found" }];
 
       // Reuse the PDFDocument already loaded by the extractor
-      const pdfDoc = this.extractor._lastPdfDoc;
+      const pdfDoc = bundle.pdfDoc;
 
       const settled = await Promise.allSettled(
         sigInfos.map((sigInfo) => this._verifySignature(sigInfo, pdfBuffer, pdfDoc)),

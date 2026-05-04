@@ -24,18 +24,15 @@ export class SoftHSMProvider extends BaseProvider {
 
   async initialize() {
     try {
-      // Dynamically import pkcs11js (CommonJS module)
       const Pkcs11js = require("pkcs11js");
       this._pkcs11js = Pkcs11js;
       this.pkcs11 = new Pkcs11js.PKCS11();
 
-      // Load PKCS#11 library
       const libraryPath =
         this.config.libraryPath || process.env.HSM_LIB || "/usr/lib/softhsm/libsofthsm2.so";
       this.pkcs11.load(libraryPath);
       this.pkcs11.C_Initialize();
 
-      // Get slot list and find our slot
       const slots = this.pkcs11.C_GetSlotList(true);
       if (slots.length === 0) {
         throw new ProviderError("No HSM slots found. Is SoftHSM initialized?", "SoftHSMProvider");
@@ -53,13 +50,11 @@ export class SoftHSMProvider extends BaseProvider {
       const slotInfo = this.pkcs11.C_GetSlotInfo(slot);
       this.logger.info(`[SoftHSM] Using HSM slot: ${slotInfo.slotDescription.trim()}`);
 
-      // Open session
       this.session = this.pkcs11.C_OpenSession(
         slot,
         Pkcs11js.CKF_SERIAL_SESSION | Pkcs11js.CKF_RW_SESSION,
       );
 
-      // Login with PIN
       const pin = this.config.pin || process.env.HSM_PIN;
       if (!pin) {
         throw new ProviderError(
@@ -69,18 +64,13 @@ export class SoftHSMProvider extends BaseProvider {
       }
 
       this.pkcs11.C_Login(this.session, Pkcs11js.CKU_USER, pin);
-
-      // Clear PIN from config after successful login
       this.config.pin = null;
 
-      // Find private key by label
       this.privateKeyHandle = await this._findPrivateKey();
-
-      // Load certificates
       await this._loadCertificate();
 
-      this.initialized = true;
-      this.logger.info("[SoftHSM] SoftHSMProvider initialized successfully");
+      this.clearSensitiveData();
+      this.markInitialized(CertificateUtils.fromPem(this.certificatePem));
     } catch (error) {
       await this._cleanup();
       throw this._wrapError(error, "initialization");
@@ -112,7 +102,6 @@ export class SoftHSMProvider extends BaseProvider {
         };
         const sLenMap = PSS_SALT_LENGTHS;
 
-        // CK_RSA_PKCS_PSS_PARAMS: { hashAlg, mgf, sLen }
         const params = Buffer.alloc(24);
         params.writeBigUInt64LE(BigInt(hashMap[hashAlg]), 0);
         params.writeBigUInt64LE(BigInt(mgfMap[hashAlg]), 8);
@@ -148,7 +137,7 @@ export class SoftHSMProvider extends BaseProvider {
     classBuf.writeUInt32LE(Pkcs11js.CKO_PRIVATE_KEY, 0);
 
     this.pkcs11.C_FindObjectsInit(this.session, [
-      { type: Pkcs11js.CKA_CLASS, value: classBuf }, // CKO_PRIVATE_KEY
+      { type: Pkcs11js.CKA_CLASS, value: classBuf },
       { type: Pkcs11js.CKA_LABEL, value: keyLabel },
     ]);
 
@@ -224,11 +213,8 @@ export class SoftHSMProvider extends BaseProvider {
   }
 
   _getMaxSignatureSize(algorithm) {
-    // RSA signatures: max 512 bytes (RSA-4096)
     if (algorithm && algorithm.includes("RSA")) return 512;
-    // ECDSA signatures: max 132 bytes (P-521)
     if (algorithm && algorithm.includes("ECDSA")) return 132;
-    // Default safe size
     return 1024;
   }
 
