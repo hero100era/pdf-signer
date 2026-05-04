@@ -5,7 +5,6 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { getHashAlgorithm, normalizeHashName } from "./algorithms.js";
 import { EIDAS_LEVELS, buildSigningCertificateV2Attribute } from "./eidas.js";
 import { ByteRangeManager } from "./ByteRangeManager.js";
-import { PreparedPdfRevision } from "./PreparedPdfRevision.js";
 
 /**
  * Encapsulates the full signing flow as a sequenced pipeline.
@@ -53,7 +52,10 @@ export class SigningPipeline {
 
     const preparedRevision = await this.revisionService.prepare(context, opts, metadata);
 
-    const bytesToSign = ByteRangeManager.extractBytesToSign(preparedRevision.pdfBytes, preparedRevision.byteRange);
+    const bytesToSign = ByteRangeManager.extractBytesToSign(
+      preparedRevision.pdfBytes,
+      preparedRevision.byteRange,
+    );
     const cmsSignature = await this._createSignatureStructure(
       context,
       provider,
@@ -92,13 +94,15 @@ export class SigningPipeline {
     if (opts.signingTime) context.signingTime = opts.signingTime;
     if (cachedPdfDoc) context.injectPdfDoc(cachedPdfDoc);
 
-    const preparedRevision =
-      await this.revisionService.prepare(context, opts, {
-        invisible: true,
-        isDocumentTimestamp: true,
-      });
+    const preparedRevision = await this.revisionService.prepare(context, opts, {
+      invisible: true,
+      isDocumentTimestamp: true,
+    });
 
-    const bytesToSign = ByteRangeManager.extractBytesToSign(preparedRevision.pdfBytes, preparedRevision.byteRange);
+    const bytesToSign = ByteRangeManager.extractBytesToSign(
+      preparedRevision.pdfBytes,
+      preparedRevision.byteRange,
+    );
     const hashAlgorithm = getHashAlgorithm(algorithm);
     const timestampToken = await this.timestampProvider.getTimestamp(bytesToSign, hashAlgorithm);
 

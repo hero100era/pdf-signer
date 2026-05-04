@@ -84,7 +84,7 @@ export class PemProvider extends BaseLocalKeyProvider {
         if (saltLength === undefined) {
           throw new CryptoError(
             `PSS salt length unknown for hash algorithm "${hashAlgorithm}". ` +
-            `Supported: ${Object.keys(PSS_SALT_LENGTHS).join(", ")}`,
+              `Supported: ${Object.keys(PSS_SALT_LENGTHS).join(", ")}`,
             "sign",
           );
         }

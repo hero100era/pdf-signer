@@ -133,7 +133,9 @@ export class BaseProvider {
       if (cert && typeof cert === "object" && cert.notBefore) {
         cn = CertificateUtils.getSubjectCN(cert);
       } else if (cert && (typeof cert === "string" || Buffer.isBuffer(cert))) {
-        const parsed = CertificateUtils.fromPem(typeof cert === "string" ? cert : cert.toString("utf-8"));
+        const parsed = CertificateUtils.fromPem(
+          typeof cert === "string" ? cert : cert.toString("utf-8"),
+        );
         cn = CertificateUtils.getSubjectCN(parsed);
       }
     } catch {

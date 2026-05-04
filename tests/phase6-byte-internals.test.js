@@ -8,8 +8,6 @@ import { ByteRangeManager } from "../src/core/ByteRangeManager.js";
 import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
 import { StructureExtractor } from "../src/core/StructureExtractor.js";
 import { RegexExtractor } from "../src/core/RegexExtractor.js";
-import { PdfRevisionService } from "../src/core/PdfRevisionService.js";
-import { SignatureContext } from "../src/core/SignatureContext.js";
 
 async function createTestPdf() {
   const pdfDoc = await PDFDocument.create();
@@ -72,9 +70,16 @@ describe("ByteRangeManager edge cases", () => {
 
 describe("Multiple signature extraction", () => {
   it("extracts two signatures from a dual-signed PDF", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
-    const signed1 = await signer.sign(testPdfBuffer, provider, { fieldName: "SigA" });
-    const signed2 = await signer.sign(signed1, provider, { fieldName: "SigB" });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
+    const signed1 = await signer.sign(testPdfBuffer, provider, {
+      fieldName: "SigA",
+    });
+    const signed2 = await signer.sign(signed1, provider, {
+      fieldName: "SigB",
+    });
 
     const extractor = new SignatureExtractor();
     const bundle = await extractor.extractAll(signed2);
@@ -85,9 +90,16 @@ describe("Multiple signature extraction", () => {
   });
 
   it("both signatures have valid ByteRange values", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
-    const signed1 = await signer.sign(testPdfBuffer, provider, { fieldName: "SigA" });
-    const signed2 = await signer.sign(signed1, provider, { fieldName: "SigB" });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
+    const signed1 = await signer.sign(testPdfBuffer, provider, {
+      fieldName: "SigA",
+    });
+    const signed2 = await signer.sign(signed1, provider, {
+      fieldName: "SigB",
+    });
 
     const extractor = new SignatureExtractor();
     const bundle = await extractor.extractAll(signed2);
@@ -106,13 +118,18 @@ describe("Multiple signature extraction", () => {
 
 describe("Extraction strategy separation", () => {
   it("StructureExtractor and RegexExtractor are independently usable", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
     const signed = await signer.sign(testPdfBuffer, provider);
 
     const structureExtractor = new StructureExtractor();
     const regexExtractor = new RegexExtractor();
 
-    const pdfDoc = await PDFDocument.load(signed, { ignoreEncryption: true });
+    const pdfDoc = await PDFDocument.load(signed, {
+      ignoreEncryption: true,
+    });
     const structResults = structureExtractor.extract(pdfDoc, signed);
     const regexResults = regexExtractor.extract(signed);
 
@@ -127,12 +144,17 @@ describe("Extraction strategy separation", () => {
   });
 
   it("SignatureExtractor falls back to regex when structure extraction fails", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
     const signed = await signer.sign(testPdfBuffer, provider);
 
     // Create extractor with structure extractor that returns nothing
     const emptyStructureExtractor = { extract: () => [] };
-    const extractor = new SignatureExtractor({ structureExtractor: emptyStructureExtractor });
+    const extractor = new SignatureExtractor({
+      structureExtractor: emptyStructureExtractor,
+    });
 
     const bundle = await extractor.extractAll(signed);
     // Should fall back to regex and still find the signature

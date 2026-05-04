@@ -3,14 +3,13 @@
 // These cover areas that Phases 1-7 will modify.
 
 import { describe, it, expect, beforeAll } from "vitest";
-import { PDFDocument, PDFName, PDFArray, PDFDict } from "pdf-lib";
+import { PDFDocument, PDFName, PDFDict } from "pdf-lib";
 import { PdfSigner, PemProvider, EIDAS_LEVELS } from "../src/index.js";
 import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
 import { SignatureVerifier } from "../src/core/SignatureVerifier.js";
 import { VerificationBundle } from "../src/core/VerificationBundle.js";
 import { PdfRevisionService } from "../src/core/PdfRevisionService.js";
 import { PreparedPdfRevision } from "../src/core/PreparedPdfRevision.js";
-import { SigningPipeline } from "../src/core/SigningPipeline.js";
 import { SignatureContext } from "../src/core/SignatureContext.js";
 import { PdfFormHandler } from "../src/core/PdfFormHandler.js";
 import { ByteRangeManager } from "../src/core/ByteRangeManager.js";
@@ -38,7 +37,10 @@ beforeAll(async () => {
 
 describe("Phase 0 guard: extractor/verifier handoff", () => {
   it("extractAll returns a VerificationBundle with signatures and pdfDoc", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
     const signed = await signer.sign(testPdfBuffer, provider);
 
     const extractor = new SignatureExtractor();
@@ -51,7 +53,10 @@ describe("Phase 0 guard: extractor/verifier handoff", () => {
   });
 
   it("verifier consumes VerificationBundle from extractAll", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
     const signed = await signer.sign(testPdfBuffer, provider);
 
     const verifier = new SignatureVerifier({ verifyChain: false });
@@ -61,11 +66,17 @@ describe("Phase 0 guard: extractor/verifier handoff", () => {
   });
 
   it("verifier works with a custom extractor that returns VerificationBundle", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
     const signed = await signer.sign(testPdfBuffer, provider);
 
     const extractor = new SignatureExtractor();
-    const verifier = new SignatureVerifier({ verifyChain: false, deps: { extractor } });
+    const verifier = new SignatureVerifier({
+      verifyChain: false,
+      deps: { extractor },
+    });
     const result = await verifier.verify(signed);
 
     expect(result.valid).toBe(true);
@@ -76,10 +87,13 @@ describe("Phase 0 guard: extractor/verifier handoff", () => {
 
 describe("Phase 0 guard: PdfRevisionService.prepare() return shape", () => {
   it("returns a PreparedPdfRevision with pdfBytes, byteRange, signatureOffset, signatureLength", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
     const processor = new PdfRevisionService();
     const context = new SignatureContext(testPdfBuffer);
-    const opts = { algorithm: "SHA256withRSA", eidasLevel: EIDAS_LEVELS.BASELINE, subFilter: "ETSI.CAdES.detached" };
+    const opts = {
+      algorithm: "SHA256withRSA",
+      eidasLevel: EIDAS_LEVELS.BASELINE,
+      subFilter: "ETSI.CAdES.detached",
+    };
     const metadata = { invisible: true };
 
     const result = await processor.prepare(context, opts, metadata);
@@ -96,7 +110,11 @@ describe("Phase 0 guard: PdfRevisionService.prepare() return shape", () => {
   it("byteRange values are consistent with the actual PDF bytes", async () => {
     const processor = new PdfRevisionService();
     const context = new SignatureContext(testPdfBuffer);
-    const opts = { algorithm: "SHA256withRSA", eidasLevel: EIDAS_LEVELS.BASELINE, subFilter: "ETSI.CAdES.detached" };
+    const opts = {
+      algorithm: "SHA256withRSA",
+      eidasLevel: EIDAS_LEVELS.BASELINE,
+      subFilter: "ETSI.CAdES.detached",
+    };
     const metadata = { invisible: true };
 
     const result = await processor.prepare(context, opts, metadata);
@@ -138,10 +156,15 @@ describe("Phase 0 guard: PdfFormHandler AcroForm and field management", () => {
   });
 
   it("hasSignedField returns true after signing", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
     const signed = await signer.sign(testPdfBuffer, provider);
 
-    const pdfDoc = await PDFDocument.load(signed, { ignoreEncryption: true });
+    const pdfDoc = await PDFDocument.load(signed, {
+      ignoreEncryption: true,
+    });
     const handler = new PdfFormHandler();
 
     expect(handler.hasSignedField(pdfDoc)).toBe(true);
@@ -149,7 +172,10 @@ describe("Phase 0 guard: PdfFormHandler AcroForm and field management", () => {
 
   it("generateSignatureFieldName produces unique names", async () => {
     const pdfDoc = await PDFDocument.load(
-      (await new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false }).sign(testPdfBuffer, provider)),
+      await new PdfSigner({
+        algorithm: "SHA256withRSA",
+        verifyChain: false,
+      }).sign(testPdfBuffer, provider),
       { ignoreEncryption: true },
     );
     const handler = new PdfFormHandler();
@@ -304,7 +330,11 @@ describe("Phase 0 guard: ByteRangeManager operations", () => {
   it("calculateByteRange finds the placeholder in a prepared PDF", async () => {
     const processor = new PdfRevisionService();
     const context = new SignatureContext(testPdfBuffer);
-    const opts = { algorithm: "SHA256withRSA", eidasLevel: EIDAS_LEVELS.BASELINE, subFilter: "ETSI.CAdES.detached" };
+    const opts = {
+      algorithm: "SHA256withRSA",
+      eidasLevel: EIDAS_LEVELS.BASELINE,
+      subFilter: "ETSI.CAdES.detached",
+    };
     const metadata = { invisible: true };
 
     const result = await processor.prepare(context, opts, metadata);
@@ -317,7 +347,10 @@ describe("Phase 0 guard: ByteRangeManager operations", () => {
   });
 
   it("extractBytesToSign returns correct byte slices", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
     const signed = await signer.sign(testPdfBuffer, provider);
 
     const extractor = new SignatureExtractor();
@@ -334,11 +367,20 @@ describe("Phase 0 guard: ByteRangeManager operations", () => {
 
 describe("Phase 0 guard: LTV data shape", () => {
   it("fetchLtvData returns { certs, ocsps, crls } shape", async () => {
-    const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+    const signer = new PdfSigner({
+      algorithm: "SHA256withRSA",
+      verifyChain: false,
+    });
     const chain = await provider.getCertificateChain();
 
-    signer.ltvManager.ocspChecker.check = async () => ({ status: "unknown", reason: "test" });
-    signer.ltvManager.crlChecker.check = async () => ({ status: "unknown", reason: "test" });
+    signer.ltvManager.ocspChecker.check = async () => ({
+      status: "unknown",
+      reason: "test",
+    });
+    signer.ltvManager.crlChecker.check = async () => ({
+      status: "unknown",
+      reason: "test",
+    });
 
     const ltvData = await signer.ltvManager.fetchLtvData(chain, {});
     expect(ltvData).toHaveProperty("certs");

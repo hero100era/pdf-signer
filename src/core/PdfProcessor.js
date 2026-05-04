@@ -29,8 +29,7 @@ export class PdfProcessor {
         logger: this.logger,
         signaturePlaceholderSize: options.signaturePlaceholderSize,
       });
-    this.dssRepository =
-      options.dssRepository || new DssRepository({ logger: this.logger });
+    this.dssRepository = options.dssRepository || new DssRepository({ logger: this.logger });
     this.appearanceBuilder =
       options.appearanceBuilder || new SignatureAppearanceBuilder({ logger: this.logger });
   }
@@ -74,16 +73,13 @@ export class PdfProcessor {
       effectiveOptions.fieldName,
     );
 
-    const signatureFieldResult = await this.signatureFieldFactory.createSignatureField(
-      pdfDoc,
-      {
-        fieldName,
-        options: effectiveOptions,
-        appearanceRef: appearance instanceof PDFRef ? appearance : appearance?.appearanceRef,
-        getPage: this._getPage.bind(this),
-        resolveRect: this._resolveRect.bind(this),
-      },
-    );
+    const signatureFieldResult = await this.signatureFieldFactory.createSignatureField(pdfDoc, {
+      fieldName,
+      options: effectiveOptions,
+      appearanceRef: appearance instanceof PDFRef ? appearance : appearance?.appearanceRef,
+      getPage: this._getPage.bind(this),
+      resolveRect: this._resolveRect.bind(this),
+    });
 
     const { sigDictRef } = metadata.isDocumentTimestamp
       ? this.signatureDictionaryFactory.createDocumentTimestampDictionary(pdfDoc, options)

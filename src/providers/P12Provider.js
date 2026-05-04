@@ -43,7 +43,7 @@ export class P12Provider extends BaseLocalKeyProvider {
       if (!keyBag.key?.n) {
         throw new ValidationError(
           "P12Provider only supports RSA keys. " +
-          "For ECDSA signing use PemProvider or a KMS/HSM provider.",
+            "For ECDSA signing use PemProvider or a KMS/HSM provider.",
         );
       }
 

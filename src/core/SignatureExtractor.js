@@ -16,7 +16,8 @@ export class SignatureExtractor {
   constructor(options = {}) {
     this.logger = options.logger || defaultLogger;
     this.minSignatureHex = options.minSignatureHex || 32;
-    this.structureExtractor = options.structureExtractor || new StructureExtractor({ logger: this.logger });
+    this.structureExtractor =
+      options.structureExtractor || new StructureExtractor({ logger: this.logger });
     this.regexExtractor = options.regexExtractor || new RegexExtractor({ logger: this.logger });
   }
 

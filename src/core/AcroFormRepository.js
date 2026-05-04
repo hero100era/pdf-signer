@@ -1,4 +1,4 @@
-import { PDFName, PDFDict, PDFArray, PDFNumber, PDFBool, PDFString } from "pdf-lib";
+import { PDFName, PDFDict, PDFArray, PDFNumber, PDFBool } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 
 /**
