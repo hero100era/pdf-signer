@@ -26,7 +26,7 @@ export class LtvManager {
     const certs = pkijsChain.map((cert) => CertificateUtils.toDer(cert));
 
     // Collect per-cert results as an array (index-preserved order)
-    const certResults = new Array(pkijsChain.length - 1).fill(null);
+    const certResults = Array.from({ length: pkijsChain.length - 1 }, () => null);
     const failedChecks = [];
 
     const revocationPromises = pkijsChain.slice(0, -1).map((cert, i) => {
