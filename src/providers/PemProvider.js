@@ -8,7 +8,7 @@
  */
 
 import crypto from "crypto";
-import { BaseProvider } from "./BaseProvider.js";
+import { BaseLocalKeyProvider } from "./BaseLocalKeyProvider.js";
 import { ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import {
@@ -19,7 +19,7 @@ import {
 } from "../core/algorithms.js";
 import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
-export class PemProvider extends BaseProvider {
+export class PemProvider extends BaseLocalKeyProvider {
   constructor(config) {
     super(config);
     this.privateKey = null;
@@ -37,9 +37,6 @@ export class PemProvider extends BaseProvider {
         throw new ValidationError("PemProvider requires either keyPath or keyPem");
       }
 
-      const cert = CertificateUtils.fromPem(certPem);
-      this.validateSigningCertificate(cert);
-
       try {
         this.privateKey = crypto.createPrivateKey({
           key: keyPem,
@@ -51,22 +48,20 @@ export class PemProvider extends BaseProvider {
       }
 
       // Build full chain (leaf + intermediates), deduplicating
+      const cert = CertificateUtils.fromPem(certPem);
       let chainPems = [certPem];
 
       const chainSource = await resolveFileOrInline(this.config, "chainPath", "chainPem", "utf-8");
-
       if (chainSource) {
         chainPems = this._buildChainWithDedup(certPem, cert, chainSource);
       }
 
       const certsInChain = chainPems.map((pem) => CertificateUtils.fromPem(pem));
-      await this._validateCertificateChain(certsInChain);
 
-      this.setCertificates(certPem, chainPems);
-
-      this.clearSensitiveData();
-      this.initialized = true;
-      this.logger.info(`PemProvider initialized with cert: ${CertificateUtils.getSubjectCN(cert)}`);
+      await this.finalizeCertificates(certsInChain, {
+        skipValidation: this.config.skipCertValidation === true,
+      });
+      this.markInitialized(cert);
     } catch (error) {
       throw this._wrapError(error, "initialization");
     }
@@ -89,7 +84,7 @@ export class PemProvider extends BaseProvider {
         if (saltLength === undefined) {
           throw new CryptoError(
             `PSS salt length unknown for hash algorithm "${hashAlgorithm}". ` +
-              `Supported: ${Object.keys(PSS_SALT_LENGTHS).join(", ")}`,
+            `Supported: ${Object.keys(PSS_SALT_LENGTHS).join(", ")}`,
             "sign",
           );
         }
@@ -117,9 +112,8 @@ export class PemProvider extends BaseProvider {
     return [certPem, ...chainPems];
   }
 
-  async destroy() {
+  async cleanupKeyMaterial() {
     this.privateKey = null;
     this.clearSensitiveData();
-    await super.destroy();
   }
 }

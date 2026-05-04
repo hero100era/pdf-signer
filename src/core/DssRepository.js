@@ -1,0 +1,86 @@
+import { PDFName, PDFDict, PDFArray, PDFString } from "pdf-lib";
+import { defaultLogger } from "../utils/Logger.js";
+import { ValidationError } from "../utils/Errors.js";
+import { formatPDFDate } from "./constants.js";
+
+/**
+ * Manages Document Security Store (DSS) and Validation Related Information (VRI)
+ * entries for Long-Term Validation (LTV) support in PDF documents.
+ */
+export class DssRepository {
+  constructor(options = {}) {
+    this.logger = options.logger || defaultLogger;
+  }
+
+  /**
+   * Embed an array of DER buffers as flate-compressed streams under a key.
+   * Appends to an existing array if present, otherwise creates a new one.
+   */
+  _addDssEntries(dssDict, keyName, buffers, pdfDoc) {
+    if (!buffers || buffers.length === 0) return;
+    const arr = dssDict.lookupMaybe(PDFName.of(keyName), PDFArray) || pdfDoc.context.obj([]);
+    for (const buf of buffers) {
+      const stream = pdfDoc.context.flateStream(buf);
+      arr.push(pdfDoc.context.register(stream));
+    }
+    dssDict.set(PDFName.of(keyName), arr);
+  }
+
+  /**
+   * Add Document Security Store (DSS) for LTV
+   */
+  addDSS(pdfDoc, ltvData) {
+    if (!ltvData || typeof ltvData !== "object") {
+      throw new ValidationError("ltvData must be an object with certs, ocsps, and crls arrays");
+    }
+
+    const { certs = [], ocsps = [], crls = [] } = ltvData;
+    if (certs.length === 0 && ocsps.length === 0 && crls.length === 0) return;
+
+    let dssDict = pdfDoc.catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
+    if (!dssDict) {
+      dssDict = pdfDoc.context.obj({ Type: PDFName.of("DSS") });
+      pdfDoc.catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
+    }
+
+    this._addDssEntries(dssDict, "Certs", certs, pdfDoc);
+    this._addDssEntries(dssDict, "OCSPs", ocsps, pdfDoc);
+    this._addDssEntries(dssDict, "CRLs", crls, pdfDoc);
+  }
+
+  /**
+   * Add Validation Related Information (VRI) to DSS
+   * @param {PDFDocument} pdfDoc
+   * @param {string} sigHashHex - SHA-1 hash of the signature octet string
+   * @param {object} ltvData - Validation data for this specific signature
+   */
+  addVRI(pdfDoc, sigHashHex, ltvData) {
+    const catalog = pdfDoc.catalog;
+    const dssDict = catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
+    if (!dssDict) return; // Should have been created by addDSS
+
+    let vriDict = dssDict.lookupMaybe(PDFName.of("VRI"), PDFDict);
+    if (!vriDict) {
+      vriDict = pdfDoc.context.obj({});
+      dssDict.set(PDFName.of("VRI"), vriDict);
+    }
+
+    const vriEntry = pdfDoc.context.obj({
+      Type: PDFName.of("VRI"),
+      TU: PDFString.of(formatPDFDate(new Date())),
+    });
+
+    // VRI uses singular keys (Cert, OCSP, CRL) vs DSS plural (Certs, OCSPs, CRLs)
+    this._addDssEntries(vriEntry, "Cert", ltvData.certs, pdfDoc);
+    this._addDssEntries(vriEntry, "OCSP", ltvData.ocsps, pdfDoc);
+    this._addDssEntries(vriEntry, "CRL", ltvData.crls, pdfDoc);
+
+    if (sigHashHex) {
+      vriDict.set(PDFName.of(sigHashHex.toUpperCase()), vriEntry);
+    } else {
+      this.logger.trace(
+        "[DssRepository] Skipping VRI entry mapping (no signature hash provided for one-pass sign)",
+      );
+    }
+  }
+}

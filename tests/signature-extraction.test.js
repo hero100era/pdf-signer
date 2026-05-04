@@ -140,7 +140,7 @@ describe("Signature Extraction Robustness", () => {
     acroForm.set(PDFName.of("Fields"), reordered);
 
     const reorderedPdf = Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
-    const extracted = await signer.extractor.extractAll(reorderedPdf);
+    const extracted = (await signer.extractor.extractAll(reorderedPdf)).signatures;
 
     expect(extracted).toHaveLength(2);
     expect(extracted.map((sig) => sig.fieldName)).toEqual(["SigA", "SigB"]);
@@ -148,7 +148,7 @@ describe("Signature Extraction Robustness", () => {
     expect(extracted[0].signature[0]).toBe(0x30);
     expect(extracted[1].signature[0]).toBe(0x30);
 
-    const latest = (await signer.extractor.extractAll(reorderedPdf)).slice(-1)[0];
+    const latest = (await signer.extractor.extractAll(reorderedPdf)).signatures.slice(-1)[0];
     expect(latest.fieldName).toBe("SigB");
   });
 
@@ -157,10 +157,13 @@ describe("Signature Extraction Robustness", () => {
       verifyChain: false,
       deps: {
         extractor: {
-          extractAll: async () => [
-            { fieldName: "SigB", byteRange: [0, 200, 300, 400] },
-            { fieldName: "SigA", byteRange: [0, 100, 150, 200] },
-          ],
+          extractAll: async () => ({
+            signatures: [
+              { fieldName: "SigB", byteRange: [0, 200, 300, 400] },
+              { fieldName: "SigA", byteRange: [0, 100, 150, 200] },
+            ],
+            pdfDoc: null,
+          }),
         },
       },
     });

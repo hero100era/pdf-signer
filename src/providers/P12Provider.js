@@ -7,19 +7,16 @@
  * 1. WebCrypto doesn't support PKCS#12 format natively
  * 2. node-forge provides robust PKCS#12 handling
  * 3. P12 parsing is isolated to initialization - not performance-critical
- *
- * Future optimization: Once WebCrypto adds PKCS#12 support, this can be migrated.
- * See: https://github.com/w3c/webcrypto/issues/138
  */
 
 import forge from "node-forge";
-import { BaseProvider } from "./BaseProvider.js";
+import { BaseLocalKeyProvider } from "./BaseLocalKeyProvider.js";
 import { ProviderError, ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { assertSupportedSignatureAlgorithm, getNodeHashName } from "../core/algorithms.js";
 import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
-export class P12Provider extends BaseProvider {
+export class P12Provider extends BaseLocalKeyProvider {
   constructor(config) {
     super(config);
     this.privateKey = null;
@@ -43,11 +40,10 @@ export class P12Provider extends BaseProvider {
       if (!keyBag) throw new ProviderError("No private key found in P12 file", "P12Provider");
 
       // node-forge only supports RSA. EC keys lack the RSA modulus property (n).
-      // Reject early to avoid silent signing failures with EC keys.
       if (!keyBag.key?.n) {
         throw new ValidationError(
           "P12Provider only supports RSA keys. " +
-            "For ECDSA signing use PemProvider or a KMS/HSM provider.",
+          "For ECDSA signing use PemProvider or a KMS/HSM provider.",
         );
       }
 
@@ -64,20 +60,11 @@ export class P12Provider extends BaseProvider {
         throw new ProviderError("No certificates found in P12 file", "P12Provider");
 
       const sortedChain = CertificateUtils.sortChain(certs);
-      this.validateSigningCertificate(sortedChain[0]);
 
-      await this._validateCertificateChain(sortedChain);
-
-      this.setCertificates(
-        CertificateUtils.toPem(sortedChain[0]),
-        sortedChain.map((c) => CertificateUtils.toPem(c)),
-      );
-
-      this.clearSensitiveData();
-      this.initialized = true;
-      this.logger.info(
-        `P12Provider initialized with cert: ${CertificateUtils.getSubjectCN(sortedChain[0])}`,
-      );
+      await this.finalizeCertificates(sortedChain, {
+        skipValidation: this.config.skipCertValidation === true,
+      });
+      this.markInitialized(sortedChain[0]);
     } catch (error) {
       throw this._wrapError(error, "initialization");
     }
@@ -96,9 +83,8 @@ export class P12Provider extends BaseProvider {
     }
   }
 
-  async destroy() {
+  async cleanupKeyMaterial() {
     this.privateKey = null;
     this.clearSensitiveData();
-    await super.destroy();
   }
 }

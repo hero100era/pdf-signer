@@ -1,9 +1,13 @@
 import { PDFName, PDFRef } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 import { PdfIncrementalUpdater } from "./PdfIncrementalUpdater.js";
-import { PdfFormHandler } from "./PdfFormHandler.js";
+import { AcroFormRepository } from "./AcroFormRepository.js";
+import { SignatureFieldFactory } from "./SignatureFieldFactory.js";
+import { SignatureDictionaryFactory } from "./SignatureDictionaryFactory.js";
+import { DssRepository } from "./DssRepository.js";
 import { SignatureAppearanceBuilder } from "./SignatureAppearanceBuilder.js";
 import { ByteRangeManager } from "./ByteRangeManager.js";
+import { PreparedPdfRevision } from "./PreparedPdfRevision.js";
 
 /**
  * High-level processor for PDF structural changes during signing.
@@ -15,12 +19,18 @@ export class PdfProcessor {
     this.logger = options.logger || defaultLogger;
     this.incrementalUpdater =
       options.incrementalUpdater || new PdfIncrementalUpdater({ logger: this.logger });
-    this.formHandler =
-      options.formHandler ||
-      new PdfFormHandler({
+    this.acroFormRepository =
+      options.acroFormRepository || new AcroFormRepository({ logger: this.logger });
+    this.signatureFieldFactory =
+      options.signatureFieldFactory || new SignatureFieldFactory({ logger: this.logger });
+    this.signatureDictionaryFactory =
+      options.signatureDictionaryFactory ||
+      new SignatureDictionaryFactory({
         logger: this.logger,
         signaturePlaceholderSize: options.signaturePlaceholderSize,
       });
+    this.dssRepository =
+      options.dssRepository || new DssRepository({ logger: this.logger });
     this.appearanceBuilder =
       options.appearanceBuilder || new SignatureAppearanceBuilder({ logger: this.logger });
   }
@@ -41,11 +51,11 @@ export class PdfProcessor {
     // 1. Manage DSS for LTV
     if (context.ltvData) {
       this.logger.info("[PdfProcessor] Embedding DSS for LTV...");
-      this.formHandler.addDSS(pdfDoc, context.ltvData);
+      this.dssRepository.addDSS(pdfDoc, context.ltvData);
     }
 
-    const hasExistingSignatures = this.formHandler.hasSignedField(pdfDoc);
-    this.formHandler.getOrCreateAcroForm(pdfDoc);
+    const hasExistingSignatures = this.acroFormRepository.hasSignedField(pdfDoc);
+    this.acroFormRepository.getOrCreateAcroForm(pdfDoc);
 
     // 2. Handle Appearance
     let appearance = null;
@@ -59,17 +69,25 @@ export class PdfProcessor {
     }
 
     // 3. Create Signature Field and Dictionary
-    const signatureFieldResult = await this.formHandler.createSignatureField(
+    const fieldName = this.acroFormRepository.generateSignatureFieldName(
       pdfDoc,
-      effectiveOptions,
-      appearance instanceof PDFRef ? appearance : appearance?.appearanceRef,
-      this._getPage.bind(this),
-      this._resolveRect.bind(this),
+      effectiveOptions.fieldName,
+    );
+
+    const signatureFieldResult = await this.signatureFieldFactory.createSignatureField(
+      pdfDoc,
+      {
+        fieldName,
+        options: effectiveOptions,
+        appearanceRef: appearance instanceof PDFRef ? appearance : appearance?.appearanceRef,
+        getPage: this._getPage.bind(this),
+        resolveRect: this._resolveRect.bind(this),
+      },
     );
 
     const { sigDictRef } = metadata.isDocumentTimestamp
-      ? this.formHandler.createDocumentTimestampDictionary(pdfDoc, options)
-      : this.formHandler.createSignatureDictionary(pdfDoc, effectiveOptions);
+      ? this.signatureDictionaryFactory.createDocumentTimestampDictionary(pdfDoc, options)
+      : this.signatureDictionaryFactory.createSignatureDictionary(pdfDoc, effectiveOptions);
 
     signatureFieldResult.fieldDict.set(PDFName.of("V"), sigDictRef);
 
@@ -102,10 +120,21 @@ export class PdfProcessor {
     const byteRangeInfo = ByteRangeManager.calculateByteRange(pdfBytes);
     const finalPdf = ByteRangeManager.applyByteRange(pdfBytes, byteRangeInfo);
 
-    return {
+    return new PreparedPdfRevision({
       pdfBytes: finalPdf,
-      ...byteRangeInfo,
-    };
+      byteRange: byteRangeInfo.byteRange,
+      signatureOffset: byteRangeInfo.signatureOffset,
+      signatureLength: byteRangeInfo.signatureLength,
+      pdfDoc,
+      modifiedRefs,
+    });
+  }
+
+  /**
+   * Add VRI entry to DSS (used by SigningPipeline for LT-level finalization).
+   */
+  addVriEntry(pdfDoc, sigHashHex, ltvData) {
+    this.dssRepository.addVRI(pdfDoc, sigHashHex, ltvData);
   }
 
   _collectModifiedRefs(pdfDoc, signatureFieldRef, sigDictRef, appearance, modifiedPageRefs = []) {

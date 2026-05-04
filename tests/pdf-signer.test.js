@@ -6,7 +6,6 @@ import { readFile } from "fs/promises";
 import { PdfSigner, PemProvider, EIDAS_LEVELS } from "../src/index.js";
 import { CertificateUtils } from "../src/utils/CertificateUtils.js";
 import { OCSPChecker } from "../src/utils/OCSPChecker.js";
-import { PdfProcessor } from "../src/core/PdfProcessor.js";
 import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
 import crypto from "crypto";
 
@@ -113,16 +112,14 @@ describe("PdfSigner", () => {
     expect(signed.toString("latin1")).toContain("/SubFilter /adbe.pkcs7.detached");
   });
 
-  it("passes shared extractor and byteRange instances into the verifier", async () => {
-    const pdfProcessor = new PdfProcessor();
+  it("passes shared extractor into the verifier", async () => {
     const extractor = new SignatureExtractor();
     const customSigner = new PdfSigner(
       { algorithm: "SHA256withRSA", verifyChain: false },
-      { extractor, pdfProcessor },
+      { extractor },
     );
 
     expect(customSigner.verifier.extractor).toBe(extractor);
-    expect(customSigner.verifier.byteRange).toBe(pdfProcessor.byteRange);
   });
 
   it("preserves LT DSS/VRI data when appending the LTA document timestamp", async () => {

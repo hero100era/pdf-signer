@@ -1,6 +1,6 @@
 // src/core/PdfSigner.js
 import { LtvManager } from "./LtvManager.js";
-import { PdfProcessor } from "./PdfProcessor.js";
+import { PdfRevisionService } from "./PdfRevisionService.js";
 import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
 import { SignatureExtractor } from "./SignatureExtractor.js";
 import { SignatureVerifier } from "./SignatureVerifier.js";
@@ -13,9 +13,9 @@ import { setupPkijs } from "../utils/pkijs-setup.js";
  * Main entry point for signing and verifying PDF documents.
  *
  * Thin facade over:
- *   SigningConfig  — resolves and normalizes all options
- *   SigningPipeline — orchestrates the full signing flow
- *   SignatureVerifier — handles verify / verifyAll
+ * SigningConfig — resolves and normalizes all options
+ * SigningPipeline — orchestrates the full signing flow
+ * SignatureVerifier — handles verify / verifyAll
  */
 export class PdfSigner {
   constructor(options = {}, deps = {}) {
@@ -24,9 +24,9 @@ export class PdfSigner {
     this.options = SigningConfig.resolve(options);
     this.logger = this.options.logger;
 
-    this.pdfProcessor =
-      deps.pdfProcessor ||
-      new PdfProcessor({
+    this.revisionService =
+      deps.revisionService ||
+      new PdfRevisionService({
         signaturePlaceholderSize: this.options.signaturePlaceholderSize,
         logger: this.logger,
       });
@@ -38,7 +38,7 @@ export class PdfSigner {
     this.pipeline =
       deps.pipeline ||
       new SigningPipeline({
-        pdfProcessor: this.pdfProcessor,
+        revisionService: this.revisionService,
         cmsBuilder: deps.cmsBuilder || new AdvancedCMSBuilder(),
         ltvManager: this.ltvManager,
         timestampProvider: this.timestampProvider,

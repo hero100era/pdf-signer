@@ -7,14 +7,9 @@ import { BaseKMSProvider } from "./BaseKMSProvider.js";
  *
  * The cloud-specific logic lives in a *driver* object passed via config:
  *
- *   new KMSProvider({ driver: awsDriver, keyId, region, certificatePem, ... })
+ * new KMSProvider({ driver: awsDriver, keyId, region, certificatePem, ... })
  *
  * Drivers in ./drivers/: AWSDriver, CloudKMSDriver, AzureKeyVaultDriver.
- *
- * A driver implements three async methods:
- *   createClient(config)     → opaque client object
- *   signDigest(client, digest, algorithm) → Buffer (raw signature)
- *   destroyClient(client)    → cleanup (optional)
  */
 export class KMSProvider extends BaseKMSProvider {
   constructor(config) {
@@ -40,8 +35,8 @@ export class KMSProvider extends BaseKMSProvider {
         await this._validateCertificateChain(certsInChain);
       }
 
-      this.initialized = true;
-      this.logger.info("KMSProvider initialized");
+      this.clearSensitiveData();
+      this.markInitialized(this.certificatePem);
     } catch (error) {
       if (this._client) {
         try {
