@@ -11,7 +11,9 @@ import { VerificationBundle } from "../src/core/VerificationBundle.js";
 import { PdfRevisionService } from "../src/core/PdfRevisionService.js";
 import { PreparedPdfRevision } from "../src/core/PreparedPdfRevision.js";
 import { SignatureContext } from "../src/core/SignatureContext.js";
-import { PdfFormHandler } from "../src/core/PdfFormHandler.js";
+import { AcroFormRepository } from "../src/core/AcroFormRepository.js";
+import { DssRepository } from "../src/core/DssRepository.js";
+import { SignatureDictionaryFactory } from "../src/core/SignatureDictionaryFactory.js";
 import { ByteRangeManager } from "../src/core/ByteRangeManager.js";
 
 async function createTestPdf() {
@@ -132,15 +134,15 @@ describe("Phase 0 guard: PdfRevisionService.prepare() return shape", () => {
   });
 });
 
-// ── Phase 2 guards: PdfFormHandler responsibilities ────────────────────────
+// ── Phase 2 guards: PDF form collaborators ─────────────────────────────────
 
-describe("Phase 0 guard: PdfFormHandler AcroForm and field management", () => {
+describe("Phase 0 guard: AcroFormRepository field management", () => {
   it("getOrCreateAcroForm creates an AcroForm with SigFlags=3", async () => {
     const pdfDoc = await PDFDocument.create();
     pdfDoc.addPage([612, 792]);
-    const handler = new PdfFormHandler();
+    const acroFormRepository = new AcroFormRepository();
 
-    const acroForm = handler.getOrCreateAcroForm(pdfDoc);
+    const acroForm = acroFormRepository.getOrCreateAcroForm(pdfDoc);
     expect(acroForm).toBeDefined();
 
     const sigFlags = acroForm.get(PDFName.of("SigFlags"));
@@ -150,9 +152,9 @@ describe("Phase 0 guard: PdfFormHandler AcroForm and field management", () => {
   it("hasSignedField returns false for unsigned PDF", async () => {
     const pdfDoc = await PDFDocument.create();
     pdfDoc.addPage([612, 792]);
-    const handler = new PdfFormHandler();
+    const acroFormRepository = new AcroFormRepository();
 
-    expect(handler.hasSignedField(pdfDoc)).toBe(false);
+    expect(acroFormRepository.hasSignedField(pdfDoc)).toBe(false);
   });
 
   it("hasSignedField returns true after signing", async () => {
@@ -165,9 +167,9 @@ describe("Phase 0 guard: PdfFormHandler AcroForm and field management", () => {
     const pdfDoc = await PDFDocument.load(signed, {
       ignoreEncryption: true,
     });
-    const handler = new PdfFormHandler();
+    const acroFormRepository = new AcroFormRepository();
 
-    expect(handler.hasSignedField(pdfDoc)).toBe(true);
+    expect(acroFormRepository.hasSignedField(pdfDoc)).toBe(true);
   });
 
   it("generateSignatureFieldName produces unique names", async () => {
@@ -178,19 +180,19 @@ describe("Phase 0 guard: PdfFormHandler AcroForm and field management", () => {
       }).sign(testPdfBuffer, provider),
       { ignoreEncryption: true },
     );
-    const handler = new PdfFormHandler();
+    const acroFormRepository = new AcroFormRepository();
 
-    const name1 = handler.generateSignatureFieldName(pdfDoc, null);
+    const name1 = acroFormRepository.generateSignatureFieldName(pdfDoc, null);
     expect(name1).toMatch(/^Sig\d+$/);
     expect(name1).not.toBe("Sig1"); // Sig1 already exists from first sign
   });
 });
 
-describe("Phase 0 guard: PdfFormHandler DSS/VRI operations", () => {
+describe("Phase 0 guard: DssRepository DSS/VRI operations", () => {
   it("addDSS creates DSS dict with certs, ocsps, crls arrays", async () => {
     const pdfDoc = await PDFDocument.create();
     pdfDoc.addPage([612, 792]);
-    const handler = new PdfFormHandler();
+    const dssRepository = new DssRepository();
 
     const ltvData = {
       certs: [Buffer.from("fake-cert-der")],
@@ -198,7 +200,7 @@ describe("Phase 0 guard: PdfFormHandler DSS/VRI operations", () => {
       crls: [Buffer.from("fake-crl")],
     };
 
-    handler.addDSS(pdfDoc, ltvData);
+    dssRepository.addDSS(pdfDoc, ltvData);
 
     const dssDict = pdfDoc.catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
     expect(dssDict).toBeDefined();
@@ -207,15 +209,15 @@ describe("Phase 0 guard: PdfFormHandler DSS/VRI operations", () => {
   it("addVRI creates VRI entry under DSS", async () => {
     const pdfDoc = await PDFDocument.create();
     pdfDoc.addPage([612, 792]);
-    const handler = new PdfFormHandler();
+    const dssRepository = new DssRepository();
 
-    handler.addDSS(pdfDoc, {
+    dssRepository.addDSS(pdfDoc, {
       certs: [Buffer.from("cert")],
       ocsps: [],
       crls: [],
     });
 
-    handler.addVRI(pdfDoc, "ABCDEF01", {
+    dssRepository.addVRI(pdfDoc, "ABCDEF01", {
       certs: [Buffer.from("cert")],
       ocsps: [],
       crls: [],
@@ -228,13 +230,13 @@ describe("Phase 0 guard: PdfFormHandler DSS/VRI operations", () => {
   });
 });
 
-describe("Phase 0 guard: PdfFormHandler signature dictionary creation", () => {
+describe("Phase 0 guard: SignatureDictionaryFactory dictionary creation", () => {
   it("createSignatureDictionary produces a valid signature dict", async () => {
     const pdfDoc = await PDFDocument.create();
     pdfDoc.addPage([612, 792]);
-    const handler = new PdfFormHandler();
+    const dictionaryFactory = new SignatureDictionaryFactory();
 
-    const { sigDict, sigDictRef } = handler.createSignatureDictionary(pdfDoc, {
+    const { sigDict, sigDictRef } = dictionaryFactory.createSignatureDictionary(pdfDoc, {
       subFilter: "ETSI.CAdES.detached",
       signingTime: new Date(),
     });
@@ -249,9 +251,9 @@ describe("Phase 0 guard: PdfFormHandler signature dictionary creation", () => {
   it("createDocumentTimestampDictionary produces DocTimeStamp dict", async () => {
     const pdfDoc = await PDFDocument.create();
     pdfDoc.addPage([612, 792]);
-    const handler = new PdfFormHandler();
+    const dictionaryFactory = new SignatureDictionaryFactory();
 
-    const { sigDictRef } = handler.createDocumentTimestampDictionary(pdfDoc);
+    const { sigDictRef } = dictionaryFactory.createDocumentTimestampDictionary(pdfDoc);
     expect(sigDictRef).toBeDefined();
   });
 });

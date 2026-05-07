@@ -5,7 +5,7 @@
 ## Key Technologies
 
 - **PDF Manipulation**: `pdf-lib` for reading and modifying PDF structures, including incremental updates for multi-signature support.
-- **Cryptography & CMS**: `node-forge`, `pkijs`, and `asn1js` for building and verifying PKCS#7/CMS structures.
+- **Cryptography & CMS**: `pkijs` and `asn1js` for building and verifying PKCS#7/CMS structures; `node-forge` for PKCS#12 handling and P12-provider signing.
 - **Signature Providers**:
   - **P12**: `node-forge` for local `.p12`/`.pfx` files.
   - **AWS KMS**: `@aws-sdk/client-kms`.
@@ -18,18 +18,25 @@
 
 - **`src/core/`**: Core signing logic.
   - `PdfSigner.js`: Main facade for signing and verification orchestration.
-  - `SigningPipeline.js`: Full signing flow orchestrator (init → sign → finalize).
+  - `SigningPipeline.js`: High-level signing flow orchestrator (prepare context → collect LTV → prepare revision → create CMS → insert signature → finalize).
   - `SigningConfig.js`: Resolves and normalizes all signing options.
   - `SignatureContext.js`: Mutable state holder for a single signing operation.
-  - `PdfProcessor.js`: High-level coordinator for PDF structural changes during signing.
-  - `PdfFormHandler.js`: AcroForm, signature fields, and DSS management.
+  - `PdfRevisionService.js`: PDF structural coordinator for signing/timestamp revisions.
+  - `CmsSigningService.js`: Creates authenticated attributes, obtains provider signatures, applies signature timestamps, and builds CMS SignedData.
+  - `PdfFinalizationService.js`: Appends VRI revisions for PAdES-LT and coordinates PAdES-LTA document timestamps.
+  - `DocumentTimestampService.js`: Prepares and inserts PAdES document timestamp revisions.
+  - `AcroFormRepository.js`: AcroForm access, field traversal, and signature field naming.
+  - `SignatureFieldFactory.js`: Signature field/widget creation and page annotation wiring.
+  - `SignatureDictionaryFactory.js`: Signature and document timestamp dictionary creation.
+  - `DssRepository.js`: DSS and VRI dictionary management.
   - `PdfIncrementalUpdater.js`: PDF incremental update (xref, trailer) for multi-signature.
   - `ByteRangeManager.js`: ByteRange placeholder discovery and signature insertion.
   - `SignatureAppearanceBuilder.js`: Visual signature appearance generation.
   - `AdvancedCMSBuilder.js`: Constructs the PKCS#7/CMS signature structures.
   - `LtvManager.js`: Long-Term Validation data (OCSP/CRL) and DSS management.
   - `SignatureExtractor.js`: Extracts signatures from PDFs for verification.
-  - `SignatureVerifier.js`: Verifies digital signatures in PDF documents.
+  - `SignatureVerifier.js`: Verifies CMS signatures and coordinates verification results.
+  - `SignatureComplianceAnalyzer.js`: Analyzes timestamp, DSS/VRI, QSCD, and PAdES/eIDAS evidence.
   - `eidas.js`: PAdES/eIDAS compliance helpers (levels, subfilters, signing-certificate-v2).
   - `algorithms.js`: Unified algorithm registry (RSA/ECDSA, hash OIDs, provider mappings).
   - `oids.js`: Centralized OID constants (CMS, X.509, QC, OCSP, eIDAS).
@@ -83,7 +90,7 @@ bun test tests/multisig.test.js
 
 ### Incremental Updates for Multi-Signing
 
-The library supports multi-signature workflows by using **PDF incremental updates**. When adding a second or subsequent signature, `PdfProcessor` delegates to `PdfIncrementalUpdater` to preserve the original PDF bytes and append new objects, an incremental XRef table, and a new trailer.
+The library supports multi-signature workflows by using **PDF incremental updates**. When adding a second or subsequent signature, `PdfRevisionService` delegates to `PdfIncrementalUpdater` to preserve the original PDF bytes and append new objects, an incremental XRef table, and a new trailer.
 
 - **Mandatory**: When performing incremental updates, the last trailer must include `Size`, `Root`, and `Prev` entries to ensure validation in tools like Adobe Acrobat or PDF-XChange Editor.
 - **XRef Format**: Each entry in the incremental XRef table must be exactly 20 bytes long (including EOL `\r\n`).

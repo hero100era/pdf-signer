@@ -1,5 +1,5 @@
 /**
- * Explicit result object from PdfProcessor.prepare().
+ * Explicit result object from PdfRevisionService.prepare().
  * Replaces loose destructured values passed through the signing pipeline.
  */
 export class PreparedPdfRevision {

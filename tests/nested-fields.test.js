@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { PDFDocument, PDFName, PDFString } from "pdf-lib";
-import { PdfFormHandler } from "../src/core/PdfFormHandler.js";
+import { AcroFormRepository } from "../src/core/AcroFormRepository.js";
 import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
 
 async function createNestedFieldsPdf() {
@@ -43,18 +43,18 @@ async function createNestedFieldsPdf() {
 
 describe("Nested Field Support", () => {
   let nestedPdfBuffer;
-  let formHandler;
+  let acroFormRepository;
   let extractor;
 
   beforeAll(async () => {
     nestedPdfBuffer = await createNestedFieldsPdf();
-    formHandler = new PdfFormHandler();
+    acroFormRepository = new AcroFormRepository();
     extractor = new SignatureExtractor();
   });
 
   it("should detect signature fields in nested structures", async () => {
     const pdfDoc = await PDFDocument.load(nestedPdfBuffer);
-    const fields = formHandler.getFields(pdfDoc);
+    const fields = acroFormRepository.getFields(pdfDoc);
 
     // This is expected to fail currently as it only looks at the top level
     const hasNestedSig = fields.some((f) => f.get(PDFName.of("T"))?.value === "NestedSig");

@@ -2,6 +2,9 @@
 import { LtvManager } from "./LtvManager.js";
 import { PdfRevisionService } from "./PdfRevisionService.js";
 import { AdvancedCMSBuilder } from "./AdvancedCMSBuilder.js";
+import { CmsSigningService } from "./CmsSigningService.js";
+import { DocumentTimestampService } from "./DocumentTimestampService.js";
+import { PdfFinalizationService } from "./PdfFinalizationService.js";
 import { SignatureExtractor } from "./SignatureExtractor.js";
 import { SignatureVerifier } from "./SignatureVerifier.js";
 import { SigningConfig } from "./SigningConfig.js";
@@ -34,14 +37,33 @@ export class PdfSigner {
     this.ltvManager = deps.ltvManager || new LtvManager({ logger: this.logger });
 
     this.timestampProvider = this._createTimestampProvider(deps);
+    this.cmsSigningService =
+      deps.cmsSigningService ||
+      new CmsSigningService({
+        cmsBuilder: deps.cmsBuilder || new AdvancedCMSBuilder(),
+        timestampProvider: this.timestampProvider,
+      });
+    this.documentTimestampService =
+      deps.documentTimestampService ||
+      new DocumentTimestampService({
+        revisionService: this.revisionService,
+        timestampProvider: this.timestampProvider,
+      });
+    this.finalizationService =
+      deps.finalizationService ||
+      new PdfFinalizationService({
+        revisionService: this.revisionService,
+        documentTimestampService: this.documentTimestampService,
+      });
 
     this.pipeline =
       deps.pipeline ||
       new SigningPipeline({
         revisionService: this.revisionService,
-        cmsBuilder: deps.cmsBuilder || new AdvancedCMSBuilder(),
         ltvManager: this.ltvManager,
-        timestampProvider: this.timestampProvider,
+        cmsSigningService: this.cmsSigningService,
+        documentTimestampService: this.documentTimestampService,
+        finalizationService: this.finalizationService,
       });
 
     this.extractor = deps.extractor || new SignatureExtractor({ logger: this.logger });

@@ -78,11 +78,6 @@ export function createProviderConfig(type, options = {}) {
         ["keyPath", "keyPem"],
         ["chainPath", "chainPem"],
       ]);
-      validateExclusivePairs(config, [
-        ["certPath", "certPem"],
-        ["keyPath", "keyPem"],
-        ["chainPath", "chainPem"],
-      ]);
       if (!config.certPath && !config.certPem) {
         throw new ValidationError("PEM provider requires either certPath or certPem");
       }

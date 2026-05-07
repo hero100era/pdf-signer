@@ -7,9 +7,8 @@ import { defaultLogger } from "../utils/Logger.js";
  * Responsible for constructing the field dictionary, registering it,
  * and wiring it into page annotations and the AcroForm Fields array.
  *
- * Unlike PdfFormHandler, this class accepts the field name as an
- * explicit parameter rather than generating it internally, since
- * field-name generation is moving to AcroFormRepository.
+ * Accepts the field name as an explicit parameter; field-name generation
+ * lives in AcroFormRepository.
  */
 export class SignatureFieldFactory {
   constructor(options = {}) {

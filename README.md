@@ -38,6 +38,18 @@ The package intentionally exposes a small top-level API:
 - `TimestampProvider`
 - `EIDAS_LEVELS`, `PADES_SUBFILTERS`, `getPAdESSubFilter`
 
+## Internal Architecture
+
+The public `PdfSigner` facade composes focused internal services:
+
+- `SigningConfig` resolves user options, eIDAS defaults, TSA settings, and placeholder sizing.
+- `SigningPipeline` coordinates the signing sequence without owning low-level PDF or CMS details.
+- `PdfRevisionService` prepares PDF revisions, AcroForm state, signature dictionaries, DSS data, visual appearances, ByteRange placeholders, and incremental updates.
+- `CmsSigningService` creates authenticated attributes, delegates raw signing to the provider, optionally timestamps the signature, and builds CMS SignedData.
+- `PdfFinalizationService` appends VRI data for PAdES-LT and coordinates PAdES-LTA document timestamps.
+- `DocumentTimestampService` creates document timestamp revisions.
+- `SignatureExtractor`, `SignatureVerifier`, and `SignatureComplianceAnalyzer` split verification into extraction, CMS validation, and PAdES/eIDAS evidence analysis.
+
 ## Quick Start
 
 ### Sign with a PEM Certificate (Recommended)
@@ -462,8 +474,8 @@ HSM_PIN=1234 TSA_URL=http://timestamp.digicert.com bun examples/sign-with-sofths
 ## Dependencies
 
 - **pdf-lib**: For PDF document manipulation.
-- **node-forge**: For CMS/PKCS#7 building and cryptographic operations.
-- **pkijs/asn1js**: ASN.1/CMS dependencies used by the library.
+- **node-forge**: For PKCS#12 parsing and RSA signing in the P12 provider.
+- **pkijs/asn1js**: ASN.1/CMS building and verification dependencies used by the library.
 - **pkcs11js**: For HSM integration.
 
 ## License

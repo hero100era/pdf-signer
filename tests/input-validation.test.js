@@ -4,7 +4,7 @@ import * as pkijs from "pkijs";
 import crypto from "crypto";
 import { PdfSigner } from "../src/index.js";
 import { AdvancedCMSBuilder } from "../src/core/AdvancedCMSBuilder.js";
-import { PdfFormHandler } from "../src/core/PdfFormHandler.js";
+import { DssRepository } from "../src/core/DssRepository.js";
 import { SignatureExtractor } from "../src/core/SignatureExtractor.js";
 import { ValidationError } from "../src/utils/Errors.js";
 
@@ -78,20 +78,20 @@ describe("Input Validation", () => {
     });
   });
 
-  describe("PdfFormHandler.addDSS", () => {
+  describe("DssRepository.addDSS", () => {
     it("should throw ValidationError for null ltvData", () => {
-      const handler = new PdfFormHandler();
-      expect(() => handler.addDSS({}, null)).toThrow(ValidationError);
+      const dssRepository = new DssRepository();
+      expect(() => dssRepository.addDSS({}, null)).toThrow(ValidationError);
     });
 
     it("should throw ValidationError for undefined ltvData", () => {
-      const handler = new PdfFormHandler();
-      expect(() => handler.addDSS({}, undefined)).toThrow(ValidationError);
+      const dssRepository = new DssRepository();
+      expect(() => dssRepository.addDSS({}, undefined)).toThrow(ValidationError);
     });
 
     it("should throw ValidationError for string ltvData", () => {
-      const handler = new PdfFormHandler();
-      expect(() => handler.addDSS({}, "bad")).toThrow(ValidationError);
+      const dssRepository = new DssRepository();
+      expect(() => dssRepository.addDSS({}, "bad")).toThrow(ValidationError);
     });
   });
 

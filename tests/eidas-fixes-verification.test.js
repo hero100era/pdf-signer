@@ -12,7 +12,7 @@ import { PdfSigner, PemProvider, EIDAS_LEVELS } from "../src/index.js";
 import { CertificateUtils } from "../src/utils/CertificateUtils.js";
 import { RFC3161Protocol } from "../src/utils/RFC3161Protocol.js";
 import { TimestampProvider } from "../src/utils/TimestampProvider.js";
-import { SignatureVerifier } from "../src/core/SignatureVerifier.js";
+import { SignatureComplianceAnalyzer } from "../src/core/SignatureComplianceAnalyzer.js";
 import crypto from "crypto";
 
 async function createTestPdf() {
@@ -143,15 +143,15 @@ describe("eIDAS Compliance Fixes Verification", () => {
     });
 
     it("should require cryptographic timestamp token verification", async () => {
-      const verifier = new SignatureVerifier({ verifyChain: false });
+      const analyzer = new SignatureComplianceAnalyzer();
       const validateToken = vi.spyOn(RFC3161Protocol, "validateToken").mockResolvedValue(true);
 
       const hashAlgorithmSpy = vi
-        .spyOn(verifier, "_extractTSTInfoHashAlgorithm")
+        .spyOn(analyzer, "_extractTSTInfoHashAlgorithm")
         .mockReturnValue("sha256");
 
       const token = Buffer.from("3000", "hex");
-      const result = await verifier._validateTimestamps(
+      const result = await analyzer._validateTimestamps(
         { fieldName: "Sig1", subFilter: "/ETSI.CAdES.detached" },
         {
           signature: { valueBlock: { valueHex: Buffer.from("signed-value") } },
@@ -195,22 +195,20 @@ describe("eIDAS Compliance Fixes Verification", () => {
     });
 
     it("should not report LT when DSS exists without signature-specific VRI evidence", async () => {
-      const verifier = new SignatureVerifier({
-        verifyChain: false,
-      });
+      const analyzer = new SignatureComplianceAnalyzer();
       const pdfDoc = await PDFDocument.create();
       pdfDoc.addPage([300, 300]);
       const dssDict = pdfDoc.context.obj({});
       pdfDoc.catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
-      const timestampSpy = vi.spyOn(verifier, "_validateTimestamps").mockResolvedValue({
+      const timestampSpy = vi.spyOn(analyzer, "_validateTimestamps").mockResolvedValue({
         timestampValid: false,
         timestampError: null,
         hasTimestamp: false,
         isDocTimeStamp: false,
       });
-      const qscdSpy = vi.spyOn(verifier, "_detectQSCDFromCerts").mockReturnValue(false);
+      const qscdSpy = vi.spyOn(analyzer, "_detectQSCDFromCerts").mockReturnValue(false);
 
-      const result = await verifier._checkEidasCompliance(
+      const result = await analyzer.analyze(
         { signature: Buffer.from("sig"), subFilter: "/ETSI.CAdES.detached" },
         {
           signerInfos: [

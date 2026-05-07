@@ -3,7 +3,7 @@ import { defaultLogger } from "../utils/Logger.js";
 
 /**
  * Manages AcroForm access, field enumeration, and signature field naming.
- * Extracted from PdfFormHandler to isolate AcroForm-related responsibilities.
+ * Isolates AcroForm-related responsibilities.
  */
 export class AcroFormRepository {
   constructor(options = {}) {
