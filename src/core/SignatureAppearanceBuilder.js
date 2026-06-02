@@ -152,16 +152,34 @@ export class SignatureAppearanceBuilder {
   }
 
   _sanitizeAppearanceText(text) {
-    // Escape PDF string special characters per PDF 32000-1:2008 Section 7.3.4.2
-    // Parenthesized strings use backslash escaping
-    return String(text)
-      .replace(/\\/g, "\\\\")
-      .replace(/\(/g, "\\(")
-      .replace(/\)/g, "\\)")
-      .replace(/\r/g, "\\r")
-      .replace(/\n/g, "\\n")
-      .replace(/\t/g, "\\t")
-      .replace(/\f/g, "\\f");
+    // Escape PDF literal-string special characters per PDF 32000-1:2008 §7.3.4.2.
+    // Encode to UTF-8 first so every emitted escape represents a PDF string byte,
+    // not a JavaScript UTF-16 code unit.
+    return Array.from(Buffer.from(String(text), "utf-8"), (byte) => {
+      switch (byte) {
+        case 0x08:
+          return "\\b";
+        case 0x09:
+          return "\\t";
+        case 0x0a:
+          return "\\n";
+        case 0x0c:
+          return "\\f";
+        case 0x0d:
+          return "\\r";
+        case 0x28:
+          return "\\(";
+        case 0x29:
+          return "\\)";
+        case 0x5c:
+          return "\\\\";
+        default:
+          if (byte < 0x20 || byte > 0x7e) {
+            return "\\" + byte.toString(8).padStart(3, "0");
+          }
+          return String.fromCharCode(byte);
+      }
+    }).join("");
   }
 
   _formatAppearanceDate(date) {

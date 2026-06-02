@@ -18,12 +18,14 @@ async function runMultiSignatureExample() {
   const provider1 = new PemProvider({
     certPath: "./certs/cert.pem",
     keyPath: "./certs/key.pem",
+    chainPath: "./certs/chain.pem",
     verifyChain: false,
   });
 
   const provider2 = new PemProvider({
     certPath: "./certs/test-signer-2.cert.pem",
     keyPath: "./certs/test-signer-2.key.pem",
+    chainPath: "./certs/chain.pem",
     verifyChain: false,
   });
 

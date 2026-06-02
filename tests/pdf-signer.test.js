@@ -61,6 +61,7 @@ describe("PdfSigner", () => {
     provider = new PemProvider({
       certPath: "./certs/cert.pem",
       keyPath: "./certs/key.pem",
+      chainPath: "./certs/chain.pem",
       verifyChain: false,
     });
     await provider.initialize();
@@ -97,8 +98,10 @@ describe("PdfSigner", () => {
       xrefOffsets[xrefOffsets.length - 1],
     );
 
-    // The LT append writes the updated DSS object plus a registered cert stream.
-    expect(lastRevisionEntryCount).toBe(2);
+    // The LT append writes the DSS dict plus one flate-compressed cert
+    // stream per cert in the chain (leaf + intermediate + root).
+    const chainLength = (await provider.getCertificateChain()).length;
+    expect(lastRevisionEntryCount).toBe(chainLength + 1);
   });
 
   it("preserves legacy subfilter selection during signing", async () => {
@@ -164,6 +167,17 @@ describe("OCSPChecker", () => {
     expect(checker).toBeDefined();
     expect(typeof checker.check).toBe("function");
     expect(checker.timeout).toBe(10000);
+  });
+
+  it("should honor OCSP_TIMEOUT environment override", () => {
+    const previous = process.env.OCSP_TIMEOUT;
+    process.env.OCSP_TIMEOUT = "2500";
+    try {
+      expect(new OCSPChecker().timeout).toBe(2500);
+    } finally {
+      if (previous === undefined) delete process.env.OCSP_TIMEOUT;
+      else process.env.OCSP_TIMEOUT = previous;
+    }
   });
 
   it("should handle certificate without OCSP URL", async () => {

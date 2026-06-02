@@ -2,7 +2,7 @@ import { getHashOID } from "../core/algorithms.js";
 import crypto from "crypto";
 import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
-import { CryptoError } from "./Errors.js";
+import { CryptoError, PdfSignerError } from "./Errors.js";
 import { BufferUtils } from "./BufferUtils.js";
 import { CMS_CONTENT_TYPES, TST_CONTENT_TYPES } from "../core/oids.js";
 
@@ -62,14 +62,17 @@ export class RFC3161Protocol {
       // Parse outer SEQUENCE (TimeStampResp)
       const outer = RFC3161Protocol._parseTag(responseBuffer, offset);
       if (outer.tag !== 0x30) {
-        throw new Error(`Expected SEQUENCE (0x30), got 0x${outer.tag.toString(16)}`);
+        throw new CryptoError(
+          `Expected SEQUENCE (0x30), got 0x${outer.tag.toString(16)}`,
+          "tsa_parse",
+        );
       }
       offset = outer.contentStart;
 
       // Parse PKIStatusInfo SEQUENCE
       const statusInfo = RFC3161Protocol._parseTag(responseBuffer, offset);
       if (statusInfo.tag !== 0x30) {
-        throw new Error("Expected PKIStatusInfo SEQUENCE");
+        throw new CryptoError("Expected PKIStatusInfo SEQUENCE", "tsa_parse");
       }
 
       // Parse PKIStatus INTEGER
@@ -87,25 +90,27 @@ export class RFC3161Protocol {
           4: "revocationWarning",
           5: "revocationNotification",
         };
-        throw new Error(
+        throw new CryptoError(
           `TSA rejected request with status: ${statusNames[statusValue] || statusValue}`,
+          "tsa_rejected",
         );
       }
 
       // Move past PKIStatusInfo
       const tokenOffset = statusInfo.contentStart + statusInfo.length;
       if (tokenOffset >= responseBuffer.length) {
-        throw new Error("No TimeStampToken in TSA response");
+        throw new CryptoError("No TimeStampToken in TSA response", "tsa_parse");
       }
 
       // The rest is TimeStampToken (ContentInfo)
       const tokenTag = RFC3161Protocol._parseTag(responseBuffer, tokenOffset);
       if (tokenTag.tag !== 0x30) {
-        throw new Error("Expected ContentInfo SEQUENCE for TimeStampToken");
+        throw new CryptoError("Expected ContentInfo SEQUENCE for TimeStampToken", "tsa_parse");
       }
 
       return responseBuffer.slice(tokenOffset, tokenOffset + tokenTag.totalLength);
     } catch (error) {
+      if (error instanceof PdfSignerError) throw error;
       throw new CryptoError(`Failed to parse TSA response: ${error.message}`, "tsa_parse", error);
     }
   }
@@ -132,12 +137,12 @@ export class RFC3161Protocol {
   ) {
     try {
       const asn1 = asn1js.fromBER(BufferUtils.toArrayBuffer(token));
-      if (asn1.offset === -1) throw new Error("ASN.1 parsing failed");
+      if (asn1.offset === -1) throw new CryptoError("ASN.1 parsing failed", "tsa_validation");
 
       const contentInfo = new pkijs.ContentInfo({ schema: asn1.result });
       if (contentInfo.contentType !== CMS_CONTENT_TYPES.SIGNED_DATA) {
         // id-signedData
-        throw new Error("TimeStampToken is not a SignedData structure");
+        throw new CryptoError("TimeStampToken is not a SignedData structure", "tsa_validation");
       }
 
       const signedData = new pkijs.SignedData({
@@ -147,14 +152,17 @@ export class RFC3161Protocol {
       const encap = signedData.encapContentInfo;
       if (encap.eContentType !== TST_CONTENT_TYPES.TST_INFO) {
         // id-ct-TSTInfo
-        throw new Error("Encapsulated content is not TSTInfo");
+        throw new CryptoError("Encapsulated content is not TSTInfo", "tsa_validation");
       }
 
       // 0. Cryptographic Signature Verification (Opt-in for eIDAS compliance)
       if (options.verifySignature) {
         try {
           if (!options.signedContent) {
-            throw new Error("Missing original timestamped content for verification");
+            throw new CryptoError(
+              "Missing original timestamped content for verification",
+              "tsa_validation",
+            );
           }
 
           const verificationResult = await signedData.verify({
@@ -171,15 +179,19 @@ export class RFC3161Protocol {
               verificationResult.result === true);
 
           if (!isValid) {
-            throw new Error("TSA signature verification failed");
+            throw new CryptoError("TSA signature verification failed", "tsa_signature");
           }
         } catch (e) {
-          // Fail only if we strictly requested signature verification
-          throw new Error(`TSA cryptographic verification failed: ${e.message}`);
+          if (e instanceof PdfSignerError) throw e;
+          throw new CryptoError(
+            `TSA cryptographic verification failed: ${e.message}`,
+            "tsa_signature",
+            e,
+          );
         }
       }
 
-      if (!encap.eContent) throw new Error("Missing TSTInfo content");
+      if (!encap.eContent) throw new CryptoError("Missing TSTInfo content", "tsa_validation");
 
       const tstInfoAsn1 = asn1js.fromBER(encap.eContent.valueBlock.valueHex);
       const tstInfo = new pkijs.TSTInfo({ schema: tstInfoAsn1.result });
@@ -187,26 +199,36 @@ export class RFC3161Protocol {
       // 1. Verify MessageImprint (Hash)
       const actualHash = Buffer.from(tstInfo.messageImprint.hashedMessage.valueBlock.valueHex);
       if (!expectedHash.equals(actualHash)) {
-        throw new Error("MessageImprint mismatch: timestamp does not cover the requested data");
+        throw new CryptoError(
+          "MessageImprint mismatch: timestamp does not cover the requested data",
+          "tsa_hash_mismatch",
+        );
       }
 
       // 2. Verify Nonce
       if (expectedNonce) {
         if (!tstInfo.nonce) {
-          throw new Error("Nonce mismatch: token does not contain a nonce");
+          throw new CryptoError(
+            "Nonce mismatch: token does not contain a nonce",
+            "tsa_nonce_mismatch",
+          );
         }
         const actualNonce = Buffer.from(tstInfo.nonce.valueBlock.valueHex);
         const normalizedActual = BufferUtils.stripAsn1LeadingZeros(actualNonce);
         const normalizedExpected = BufferUtils.stripAsn1LeadingZeros(expectedNonce);
         if (!normalizedExpected.equals(normalizedActual)) {
-          throw new Error("Nonce mismatch: possible replay or wrong response");
+          throw new CryptoError(
+            "Nonce mismatch: possible replay or wrong response",
+            "tsa_nonce_mismatch",
+          );
         }
       }
 
       // 3. Verify TSA Policy
       if (options.expectedPolicy && tstInfo.policy !== options.expectedPolicy) {
-        throw new Error(
+        throw new CryptoError(
           `TSA policy mismatch: expected ${options.expectedPolicy}, got ${tstInfo.policy}`,
+          "tsa_policy_mismatch",
         );
       }
 
@@ -214,14 +236,16 @@ export class RFC3161Protocol {
       if (options.maxAccuracySeconds !== undefined && tstInfo.accuracy) {
         const accuracySeconds = tstInfo.accuracy.seconds || 0;
         if (accuracySeconds > options.maxAccuracySeconds) {
-          throw new Error(
+          throw new CryptoError(
             `TSA accuracy (${accuracySeconds}s) exceeds maximum allowed (${options.maxAccuracySeconds}s)`,
+            "tsa_accuracy_exceeded",
           );
         }
       }
 
       return true;
     } catch (error) {
+      if (error instanceof PdfSignerError) throw error;
       throw new CryptoError(
         `Timestamp validation failed: ${error.message}`,
         "tsa_validation",

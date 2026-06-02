@@ -146,10 +146,6 @@ export class CertificateUtils {
     return result;
   }
 
-  static isSelfSigned(cert) {
-    return this.getSubjectHex(cert) === this.getIssuerHex(cert);
-  }
-
   /**
    * Get public key information (algorithm and bit length)
    * @param {pkijs.Certificate} cert

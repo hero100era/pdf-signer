@@ -11,12 +11,6 @@ import crypto from "crypto";
 import { BaseLocalKeyProvider } from "./BaseLocalKeyProvider.js";
 import { ValidationError, CryptoError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
-import {
-  assertSupportedSignatureAlgorithm,
-  getHashAlgorithm,
-  getSignatureScheme,
-  PSS_SALT_LENGTHS,
-} from "../core/algorithms.js";
 import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
 export class PemProvider extends BaseLocalKeyProvider {
@@ -26,79 +20,38 @@ export class PemProvider extends BaseLocalKeyProvider {
   }
 
   async initialize() {
-    try {
-      const certPem = await resolveFileOrInline(this.config, "certPath", "certPem", "utf-8");
-      if (!certPem) {
-        throw new ValidationError("PemProvider requires either certPath or certPem");
-      }
-
-      const keyPem = await resolveFileOrInline(this.config, "keyPath", "keyPem", "utf-8");
-      if (!keyPem) {
-        throw new ValidationError("PemProvider requires either keyPath or keyPem");
-      }
-
-      try {
-        this.privateKey = crypto.createPrivateKey({
-          key: keyPem,
-          format: "pem",
-          passphrase: this.config.keyPassphrase,
-        });
-      } catch (error) {
-        throw new CryptoError(`Failed to load private key: ${error.message}`, "key_load", error);
-      }
-
-      // Build full chain (leaf + intermediates), deduplicating
-      const cert = CertificateUtils.fromPem(certPem);
-      let chainPems = [certPem];
-
-      const chainSource = await resolveFileOrInline(this.config, "chainPath", "chainPem", "utf-8");
-      if (chainSource) {
-        chainPems = this._buildChainWithDedup(certPem, cert, chainSource);
-      }
-
-      const certsInChain = chainPems.map((pem) => CertificateUtils.fromPem(pem));
-
-      await this.finalizeCertificates(certsInChain, {
-        skipValidation: this.config.skipCertValidation === true,
-      });
-      this.markInitialized(cert);
-    } catch (error) {
-      throw this._wrapError(error, "initialization");
-    }
+    await this._runInit({ skipValidation: this.config.skipCertValidation === true });
   }
 
-  async sign(dataToSign, algorithm = "SHA256withRSA") {
-    this.ensureInitialized();
-    assertSupportedSignatureAlgorithm(algorithm);
+  async loadKeyMaterial() {
+    const certPem = await resolveFileOrInline(this.config, "certPath", "certPem", "utf-8");
+    if (!certPem) {
+      throw new ValidationError("PemProvider requires either certPath or certPem");
+    }
+
+    const keyPem = await resolveFileOrInline(this.config, "keyPath", "keyPem", "utf-8");
+    if (!keyPem) {
+      throw new ValidationError("PemProvider requires either keyPath or keyPem");
+    }
 
     try {
-      const hashAlgorithm = getHashAlgorithm(algorithm);
-      const scheme = getSignatureScheme(algorithm);
-
-      const sign = crypto.createSign(hashAlgorithm);
-      sign.update(dataToSign);
-
-      let signOptions = this.privateKey;
-      if (scheme === "pss") {
-        const saltLength = PSS_SALT_LENGTHS[hashAlgorithm];
-        if (saltLength === undefined) {
-          throw new CryptoError(
-            `PSS salt length unknown for hash algorithm "${hashAlgorithm}". ` +
-              `Supported: ${Object.keys(PSS_SALT_LENGTHS).join(", ")}`,
-            "sign",
-          );
-        }
-        signOptions = {
-          key: this.privateKey,
-          padding: crypto.constants.RSA_PKCS1_PSS_PADDING,
-          saltLength,
-        };
-      }
-
-      return sign.sign(signOptions);
+      this.privateKey = crypto.createPrivateKey({
+        key: keyPem,
+        format: "pem",
+        passphrase: this.config.keyPassphrase,
+      });
     } catch (error) {
-      throw new CryptoError(`PEM signing failed: ${error.message}`, "sign", error);
+      throw new CryptoError(`Failed to load private key: ${error.message}`, "key_load", error);
     }
+
+    // Build full chain (leaf + intermediates), deduplicating
+    const cert = CertificateUtils.fromPem(certPem);
+    const chainSource = await resolveFileOrInline(this.config, "chainPath", "chainPem", "utf-8");
+    const chainPems = chainSource
+      ? this._buildChainWithDedup(certPem, cert, chainSource)
+      : [certPem];
+
+    return chainPems.map((pem) => CertificateUtils.fromPem(pem));
   }
 
   _buildChainWithDedup(certPem, cert, chainSource) {

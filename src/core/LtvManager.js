@@ -1,10 +1,8 @@
-import { PDFName, PDFRef } from "pdf-lib";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { ValidationError, ProviderError } from "../utils/Errors.js";
 import { OCSPChecker } from "../utils/OCSPChecker.js";
 import { CRLChecker } from "../utils/CRLChecker.js";
 import { defaultLogger } from "../utils/Logger.js";
-import { computeVriHash } from "./algorithms.js";
 
 /**
  * Manages Long-Term Validation (LTV) data and Document Security Store (DSS).
@@ -18,44 +16,47 @@ export class LtvManager {
 
   /**
    * Fetch revocation data for a certificate chain.
-   * Collects immutable per-certificate results in chain order, then merges.
-   * This preserves deterministic ordering of certs/OCSPs/CRLs.
+   *
+   * Uses Promise.allSettled so one failing check never discards the results
+   * of successful checks. When `options.strictLTV` is true and at least one
+   * check fails, throws a ProviderError aggregating every failure. Otherwise
+   * returns the partial data with `incomplete: true` and a string summary of
+   * the failed certs so the caller can log a single warning.
+   *
+   * @param {string[]} certChainPems
+   * @param {object} [options]
+   * @param {boolean} [options.strictLTV=false] - Surface failures as errors
+   * @returns {Promise<{certs: Buffer[], ocsps: Buffer[], crls: Buffer[], incomplete: boolean, summary: string}>}
    */
   async fetchLtvData(certChainPems, options = {}) {
     const pkijsChain = certChainPems.map((pem) => CertificateUtils.fromPem(pem));
     const certs = pkijsChain.map((cert) => CertificateUtils.toDer(cert));
 
-    // Collect per-cert results as an array (index-preserved order)
-    const certResults = Array.from({ length: pkijsChain.length - 1 }, () => null);
-    const failedChecks = [];
+    // No revocation checking needed for the root cert (nothing to revoke against).
+    const targets = pkijsChain.slice(0, -1);
 
-    const revocationPromises = pkijsChain.slice(0, -1).map((cert, i) => {
-      const issuer = pkijsChain[i + 1];
-      return this._checkRevocation(cert, issuer, i, options)
-        .then((res) => {
-          certResults[i] = res;
-        })
-        .catch((e) => {
-          if (e instanceof ValidationError) throw e;
-          const cn = CertificateUtils.getSubjectCN(cert);
-          const msg = `Revocation check failed for cert ${i} (${cn}): ${e.message}`;
-          failedChecks.push({ certIndex: i, cn, reason: msg });
-          this.logger.warn(msg);
-          if (options.strictLTV) {
-            throw new ProviderError(msg, "RevocationCheck", e);
-          }
-        });
+    const settled = await Promise.allSettled(
+      targets.map((cert, i) => this._checkRevocation(cert, pkijsChain[i + 1], i)),
+    );
+
+    const certResults = Array.from({ length: targets.length }, () => null);
+    const failureMessages = [];
+
+    settled.forEach((result, i) => {
+      if (result.status === "fulfilled") {
+        certResults[i] = result.value;
+        return;
+      }
+      const error =
+        result.reason instanceof Error ? result.reason : new Error(String(result.reason));
+      // A REVOKED cert or other ValidationError must propagate immediately.
+      if (error instanceof ValidationError) throw error;
+      const cn = CertificateUtils.getSubjectCN(targets[i]);
+      const msg = `cert ${i} (${cn}): ${error.message}`;
+      failureMessages.push(msg);
+      this.logger.warn(`[LtvManager] Revocation check failed for ${msg}`);
     });
 
-    await Promise.all(revocationPromises);
-
-    if (failedChecks.length > 0 && !options.strictLTV) {
-      this.logger.warn(
-        `[LtvManager] LTV data incomplete: ${failedChecks.length} certificate(s) failed revocation check.`,
-      );
-    }
-
-    // Merge results in chain order for deterministic output
     const ocsps = [];
     const crls = [];
     for (const res of certResults) {
@@ -64,7 +65,21 @@ export class LtvManager {
       if (res.crls) crls.push(...res.crls);
     }
 
-    return { certs, ocsps, crls };
+    if (failureMessages.length > 0) {
+      const summary = failureMessages.join("; ");
+      if (options.strictLTV) {
+        throw new ProviderError(
+          `Strict LTV: ${failureMessages.length} revocation check(s) failed: ${summary}`,
+          "RevocationCheck",
+        );
+      }
+      this.logger.warn(
+        `[LtvManager] LTV data incomplete: ${failureMessages.length} certificate(s) failed revocation check.`,
+      );
+      return { certs, ocsps, crls, incomplete: true, summary };
+    }
+
+    return { certs, ocsps, crls, incomplete: false, summary: "" };
   }
 
   async _checkRevocation(cert, issuer, index) {
@@ -97,26 +112,10 @@ export class LtvManager {
     }
 
     const crlReason = crlRes ? crlRes.reason : "no response";
-    throw new Error(`OCSP=${ocspReason}, CRL=${crlReason}`);
-  }
-
-  /**
-   * Add VRI entry to DSS.
-   * @param {PDFDocument} pdfDoc
-   * @param {Buffer} cmsSignature
-   * @param {object} ltvData
-   * @param {import("./DssRepository.js").DssRepository} dssRepository
-   */
-  addVriEntry(pdfDoc, cmsSignature, ltvData, dssRepository) {
-    if (!ltvData) return;
-
-    const sigHash = computeVriHash(cmsSignature);
-    dssRepository.addVRI(pdfDoc, sigHash, ltvData);
-
-    const dssRef = pdfDoc.catalog.get(PDFName.of("DSS"));
-    const modifiedRefs = [pdfDoc.catalog.ref];
-    if (dssRef instanceof PDFRef) modifiedRefs.push(dssRef);
-
-    return modifiedRefs;
+    throw new ProviderError(
+      `Revocation data unavailable for cert ${index} (${CertificateUtils.getSubjectCN(cert)}): OCSP=${ocspReason}, CRL=${crlReason}. ` +
+        `Ensure the certificate's AIA/CRL endpoints are reachable, or supply pre-collected responses.`,
+      "RevocationCheck",
+    );
   }
 }

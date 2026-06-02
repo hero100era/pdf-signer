@@ -21,6 +21,7 @@ async function signEIDASBaseline() {
   const provider = new PemProvider({
     certPath: "./certs/cert.pem",
     keyPath: "./certs/key.pem",
+    chainPath: "./certs/chain.pem",
     verifyChain: false, // Set to true in production with real certificates
   });
   await provider.initialize();
@@ -59,6 +60,7 @@ async function signEIDASWithTimestamp() {
   const provider = new PemProvider({
     certPath: "./certs/cert.pem",
     keyPath: "./certs/key.pem",
+    chainPath: "./certs/chain.pem",
     verifyChain: false, // Set to true in production
   });
   await provider.initialize();
@@ -94,6 +96,7 @@ async function signEIDASWithLTV() {
   const provider = new PemProvider({
     certPath: "./certs/cert.pem",
     keyPath: "./certs/key.pem",
+    chainPath: "./certs/chain.pem",
     verifyChain: false, // Set to true in production
   });
   await provider.initialize();
@@ -132,6 +135,7 @@ async function signEIDASWithArchive() {
   const provider = new PemProvider({
     certPath: "./certs/cert.pem",
     keyPath: "./certs/key.pem",
+    chainPath: "./certs/chain.pem",
     verifyChain: false,
   });
   await provider.initialize();

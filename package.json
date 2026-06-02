@@ -8,6 +8,9 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:watch": "vitest",
+    "setup:test-certs": "node tests/scripts/generate-test-certs.js",
+    "pretest": "node tests/scripts/generate-test-certs.js",
     "postinstall": "npm rebuild pkcs11js 2>/dev/null || true",
     "lint": "oxlint src tests examples",
     "fmt": "oxfmt",

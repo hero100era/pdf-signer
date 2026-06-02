@@ -126,16 +126,21 @@ export const EXTENDED_KEY_USAGES = {
 };
 
 // ============================================================================
-// eIDAS Certificate Policy OIDs
+// eIDAS Certificate Policy OIDs (ETSI TS 119 411-2)
 // ============================================================================
+// arc 0.4.0.194112.1.X:
+//   .0 = QCP-n   (natural person)
+//   .1 = QCP-n-qscd (natural + SSCD)
+//   .2 = QCP-l   (legal person)
+//   .3 = QCP-l-qscd (legal + SSCD)
 export const EIDAS_POLICY_OIDS = {
-  /** QCP Public - Qualified certificate for natural persons */
-  QCP_PUBLIC: "0.4.0.194112.1.2",
-  /** QCP Public with SSCD */
-  QCP_PUBLIC_SSCD: "0.4.0.194112.1.1",
-  /** QCP Natural person */
+  /** QCP-l — Qualified certificate for legal persons */
+  QCP_LEGAL: "0.4.0.194112.1.2",
+  /** QCP-l-qscd — Qualified certificate for legal persons with SSCD */
+  QCP_LEGAL_SSCD: "0.4.0.194112.1.3",
+  /** QCP-n — Qualified certificate for natural persons */
   QCP_NATURAL: "0.4.0.194112.1.0",
-  /** QCP Natural person with SSCD */
+  /** QCP-n-qscd — Qualified certificate for natural persons with SSCD */
   QCP_NATURAL_SSCD: "0.4.0.194112.1.1",
 };
 

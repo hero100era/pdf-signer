@@ -1,4 +1,5 @@
 import { createProviderConfig } from "../core/ProviderConfigSchema.js";
+import { ValidationError } from "../utils/Errors.js";
 
 const KMS_DRIVERS = {
   "aws-kms": () => import("../providers/drivers/AWSDriver.js").then(({ awsDriver }) => awsDriver),
@@ -28,7 +29,7 @@ const PROVIDERS = {
 export async function createProvider(type, config = {}) {
   const Provider = await PROVIDERS[type]?.();
   if (!Provider) {
-    throw new Error(
+    throw new ValidationError(
       `Unknown provider: "${type}". Valid options: ${Object.keys(PROVIDERS).join(", ")}`,
     );
   }

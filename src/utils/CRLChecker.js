@@ -6,7 +6,13 @@ import { RevocationChecker } from "./RevocationChecker.js";
 import { CERTIFICATE_EXTENSIONS } from "../core/oids.js";
 
 export class CRLChecker extends RevocationChecker {
-  static defaultTimeout = parseInt(process.env.CRL_TIMEOUT, 10) || 20000;
+  constructor(options = {}) {
+    super({
+      envTimeoutVar: "CRL_TIMEOUT",
+      defaultTimeout: 20000,
+      ...options,
+    });
+  }
 
   get _name() {
     return "CRL";
@@ -62,13 +68,16 @@ export class CRLChecker extends RevocationChecker {
         if (!fullName || fullName.idBlock.tagNumber !== 0) continue;
 
         for (const gn of fullName.valueBlock.value) {
+          // GeneralName choice [6] uniformResourceIdentifier
           if (gn.idBlock.tagNumber === 6) {
-            return gn.valueBlock.value;
+            // IA5String — prefer parsed value, fall back to hex-decoded string.
+            if (typeof gn.valueBlock.value === "string") return gn.valueBlock.value;
+            return Buffer.from(gn.valueBlock.valueHex).toString("utf-8");
           }
         }
       }
-    } catch (_e) {
-      /* fall through */
+    } catch (e) {
+      this.logger.trace(`[CRLChecker] Failed to parse CRL Distribution Points: ${e.message}`);
     }
     return null;
   }

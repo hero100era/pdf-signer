@@ -138,7 +138,7 @@ export class PdfRevisionService {
    * @returns {Promise<Buffer>} Updated PDF bytes
    */
   async appendVriRevision(pdfDoc, signedPdf, cmsSignature, ltvData, originalLargestObjNum) {
-    const sigHash = this._computeVriHash(cmsSignature);
+    const sigHash = computeVriHash(cmsSignature);
     this.dssRepository.addVRI(pdfDoc, sigHash, ltvData);
 
     const dssRef = pdfDoc.catalog.get(PDFName.of("DSS"));
@@ -151,10 +151,6 @@ export class PdfRevisionService {
       modifiedRefs,
       originalLargestObjNum,
     );
-  }
-
-  _computeVriHash(cmsSignature) {
-    return computeVriHash(cmsSignature);
   }
 
   _collectModifiedRefs(pdfDoc, signatureFieldRef, sigDictRef, appearance, modifiedPageRefs = []) {

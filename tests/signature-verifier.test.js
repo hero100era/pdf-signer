@@ -36,6 +36,7 @@ describe("SignatureVerifier", () => {
     provider = new PemProvider({
       certPath: "./certs/cert.pem",
       keyPath: "./certs/key.pem",
+      chainPath: "./certs/chain.pem",
       verifyChain: false,
     });
     await provider.initialize();

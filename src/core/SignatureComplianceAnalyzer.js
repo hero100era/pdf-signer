@@ -6,6 +6,7 @@ import { RFC3161Protocol } from "../utils/RFC3161Protocol.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
+import { CryptoError } from "../utils/Errors.js";
 import { isPAdESBaselineCompliant, EIDAS_LEVELS } from "./eidas.js";
 import { CMS_ATTRIBUTES } from "./oids.js";
 import { computeVriHash, OID_TO_NODE_HASH } from "./algorithms.js";
@@ -118,7 +119,11 @@ export class SignatureComplianceAnalyzer {
   async _validateTspToken(tspToken, content, fieldName, label) {
     try {
       const hashAlg = this._extractTSTInfoHashAlgorithm(tspToken);
-      if (!hashAlg) throw new Error(`Could not determine hash algorithm from ${label} TSTInfo`);
+      if (!hashAlg)
+        throw new CryptoError(
+          `Could not determine hash algorithm from ${label} TSTInfo`,
+          "tsa_validation",
+        );
 
       const hash = crypto.createHash(hashAlg).update(content).digest();
       await RFC3161Protocol.validateToken(tspToken, hash, undefined, {
@@ -147,7 +152,11 @@ export class SignatureComplianceAnalyzer {
 
       return OID_TO_NODE_HASH[hashAlgOid] || "sha256";
     } catch (e) {
-      throw new Error(`Failed to extract hash algorithm from TSTInfo: ${e.message}`);
+      throw new CryptoError(
+        `Failed to extract hash algorithm from TSTInfo: ${e.message}`,
+        "tsa_validation",
+        e,
+      );
     }
   }
 
@@ -206,7 +215,7 @@ export class SignatureComplianceAnalyzer {
       return false;
     }
 
-    return ["Cert", "OCSP", "CRL"].some((key) => {
+    return ["OCSP", "CRL"].some((key) => {
       const entry = vriEntry.lookupMaybe(PDFName.of(key), PDFArray);
       return entry instanceof PDFArray && entry.size() > 0;
     });

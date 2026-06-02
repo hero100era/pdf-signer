@@ -1,4 +1,5 @@
 import { fetchWithTimeout } from "./HttpUtils.js";
+import { CryptoError } from "./Errors.js";
 
 /**
  * HTTP Transport client for RFC 3161 Timestamp Authority
@@ -35,11 +36,14 @@ export class HttpTimestampClient {
     );
 
     if (!response) {
-      throw new Error("No response received from TSA server");
+      throw new CryptoError("No response received from TSA server", "tsa_transport");
     }
 
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      throw new CryptoError(
+        `HTTP ${response.status}: ${response.statusText || "(no status text)"}`,
+        "tsa_transport",
+      );
     }
 
     const arrayBuffer = await response.arrayBuffer();

@@ -13,6 +13,7 @@ import { CertificateUtils } from "../src/utils/CertificateUtils.js";
 import { RFC3161Protocol } from "../src/utils/RFC3161Protocol.js";
 import { TimestampProvider } from "../src/utils/TimestampProvider.js";
 import { SignatureComplianceAnalyzer } from "../src/core/SignatureComplianceAnalyzer.js";
+import { computeVriHash } from "../src/core/algorithms.js";
 import crypto from "crypto";
 
 async function createTestPdf() {
@@ -30,6 +31,7 @@ describe("eIDAS Compliance Fixes Verification", () => {
     provider = new PemProvider({
       certPath: "./certs/cert.pem",
       keyPath: "./certs/key.pem",
+      chainPath: "./certs/chain.pem",
       verifyChain: false,
     });
     await provider.initialize();
@@ -231,6 +233,58 @@ describe("eIDAS Compliance Fixes Verification", () => {
       expect(result.hasDss).toBe(true);
       expect(result.hasLTV).toBe(false);
       expect(result.eidasLevel).toBe(EIDAS_LEVELS.BASELINE);
+
+      timestampSpy.mockRestore();
+      qscdSpy.mockRestore();
+    });
+
+    it("should not report LT when matching VRI contains only certificates", async () => {
+      const analyzer = new SignatureComplianceAnalyzer();
+      const signature = Buffer.from("sig");
+      const pdfDoc = await PDFDocument.create();
+      pdfDoc.addPage([300, 300]);
+
+      const dssDict = pdfDoc.context.obj({});
+      const vriDict = pdfDoc.context.obj({});
+      const vriEntry = pdfDoc.context.obj({});
+      const certArray = pdfDoc.context.obj([]);
+      certArray.push(pdfDoc.context.register(pdfDoc.context.flateStream(Buffer.from("cert"))));
+      vriEntry.set(PDFName.of("Cert"), certArray);
+      vriDict.set(PDFName.of(computeVriHash(signature)), vriEntry);
+      dssDict.set(PDFName.of("VRI"), vriDict);
+      pdfDoc.catalog.set(PDFName.of("DSS"), pdfDoc.context.register(dssDict));
+
+      const timestampSpy = vi.spyOn(analyzer, "_validateTimestamps").mockResolvedValue({
+        timestampValid: true,
+        timestampError: null,
+        hasTimestamp: true,
+        isDocTimeStamp: false,
+      });
+      const qscdSpy = vi.spyOn(analyzer, "_detectQSCDFromCerts").mockReturnValue(false);
+
+      const result = await analyzer.analyze(
+        { signature, subFilter: "/ETSI.CAdES.detached" },
+        {
+          signerInfos: [
+            {
+              signedAttrs: {
+                attributes: [
+                  { type: "1.2.840.113549.1.9.3" },
+                  { type: "1.2.840.113549.1.9.4" },
+                  { type: "1.2.840.113549.1.9.16.2.47" },
+                ],
+              },
+              unsignedAttrs: { attributes: [] },
+            },
+          ],
+        },
+        Buffer.from("bytes"),
+        pdfDoc,
+      );
+
+      expect(result.hasDss).toBe(true);
+      expect(result.hasLTV).toBe(false);
+      expect(result.eidasLevel).toBe(EIDAS_LEVELS.T);
 
       timestampSpy.mockRestore();
       qscdSpy.mockRestore();

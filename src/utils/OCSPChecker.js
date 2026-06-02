@@ -6,7 +6,13 @@ import { RevocationChecker } from "./RevocationChecker.js";
 import { CERTIFICATE_EXTENSIONS, SIGNATURE_ALGORITHMS, OCSP_OIDS } from "../core/oids.js";
 
 export class OCSPChecker extends RevocationChecker {
-  static defaultTimeout = parseInt(process.env.OCSP_TIMEOUT, 10) || 10000;
+  constructor(options = {}) {
+    super({
+      envTimeoutVar: "OCSP_TIMEOUT",
+      defaultTimeout: 10000,
+      ...options,
+    });
+  }
 
   get _name() {
     return "OCSP";
@@ -60,12 +66,13 @@ export class OCSPChecker extends RevocationChecker {
         if (method === OCSP_OIDS.ACCESS_METHOD) {
           const location = desc.valueBlock.value[1];
           if (location.idBlock.tagNumber === 6) {
-            return Buffer.from(location.valueBlock.valueHex).toString();
+            if (typeof location.valueBlock.value === "string") return location.valueBlock.value;
+            return Buffer.from(location.valueBlock.valueHex).toString("utf-8");
           }
         }
       }
-    } catch (_e) {
-      /* fall through */
+    } catch (e) {
+      this.logger.trace(`[OCSPChecker] Failed to parse AIA extension: ${e.message}`);
     }
     return null;
   }

@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import crypto from "crypto";
 import { RFC3161Protocol } from "../src/utils/RFC3161Protocol.js";
+import { CryptoError, PdfSignerError } from "../src/utils/Errors.js";
 
 describe("RFC3161Protocol", () => {
   describe("buildRequest", () => {
@@ -69,9 +70,12 @@ describe("RFC3161Protocol", () => {
   describe("validateToken", () => {
     it("should reject invalid ASN.1", async () => {
       const badToken = Buffer.from([0xff, 0xff]);
-      await expect(RFC3161Protocol.validateToken(badToken, Buffer.alloc(32))).rejects.toThrow(
-        /Timestamp validation failed/,
-      );
+      const err = await RFC3161Protocol.validateToken(badToken, Buffer.alloc(32)).catch((e) => e);
+      expect(err).toBeInstanceOf(PdfSignerError);
+      expect(err).toBeInstanceOf(CryptoError);
+      // Either the inner detail is exposed, or the outer "Timestamp validation
+      // failed" wrapper is — both are valid shapes after the H1 refactor.
+      expect(err.code).toBe("CRYPTO_ERROR");
     });
 
     it("should reject token that is not SignedData", async () => {

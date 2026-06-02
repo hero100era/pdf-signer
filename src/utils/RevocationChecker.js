@@ -3,13 +3,35 @@
  *
  * Subclasses: OCSPChecker, CRLChecker.
  * Each implements: _name, _noUrlReason, _getUrl(cert), _checkWithUrl(url, cert, issuerCert).
+ *
+ * `_getUrl` MUST return a string URL or null — never an asn1js/Buffer value.
  */
 import { defaultLogger } from "./Logger.js";
 import { fetchWithTimeout } from "./HttpUtils.js";
+import { ProviderError } from "./Errors.js";
+
+/**
+ * @param {string|number|undefined} value
+ * @param {number} fallback
+ * @returns {number}
+ */
+function readEnvInt(value, fallback) {
+  if (value === undefined || value === null || value === "") return fallback;
+  const parsed = Number.parseInt(String(value), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 export class RevocationChecker {
+  /**
+   * @param {object} [options]
+   * @param {number} [options.timeout] - Per-instance timeout override
+   * @param {string} [options.envTimeoutVar] - Name of env var to read at construction time
+   * @param {number} [options.defaultTimeout] - Fallback timeout when neither override nor env var is set
+   * @param {object} [options.logger]
+   */
   constructor(options = {}) {
-    this.timeout = options.timeout || this.constructor.defaultTimeout;
+    const envTimeout = readEnvInt(process.env[options.envTimeoutVar], undefined);
+    this.timeout = options.timeout || envTimeout || options.defaultTimeout || 10000;
     this.logger = options.logger || defaultLogger;
   }
 
@@ -34,22 +56,38 @@ export class RevocationChecker {
 
   /** @returns {string} Human-readable protocol name for logging ("OCSP", "CRL") */
   get _name() {
-    throw new Error("Not implemented");
+    throw new ProviderError(
+      "RevocationChecker._name must be implemented by subclass",
+      "RevocationChecker",
+    );
   }
 
   /** @returns {string} Reason message when no URL is found */
   get _noUrlReason() {
-    throw new Error("Not implemented");
+    throw new ProviderError(
+      "RevocationChecker._noUrlReason must be implemented by subclass",
+      "RevocationChecker",
+    );
   }
 
-  /** @param {pkijs.Certificate} cert @returns {string|null} */
+  /**
+   * Extract the revocation URL from the certificate.
+   * @param {pkijs.Certificate} cert
+   * @returns {string|null} String URL or null if the certificate has no revocation endpoint
+   */
   _getUrl(_cert) {
-    throw new Error("Not implemented");
+    throw new ProviderError(
+      "RevocationChecker._getUrl must be implemented by subclass",
+      "RevocationChecker",
+    );
   }
 
   /** @param {string} url @param {pkijs.Certificate} cert @param {pkijs.Certificate} issuerCert @returns {Promise<{status: string, responseBytes?: Buffer}>} */
   async _checkWithUrl(_url, _cert, _issuerCert) {
-    throw new Error("Not implemented");
+    throw new ProviderError(
+      "RevocationChecker._checkWithUrl must be implemented by subclass",
+      "RevocationChecker",
+    );
   }
 
   // ── Shared helpers ────────────────────────────────────────────────────────
@@ -61,7 +99,10 @@ export class RevocationChecker {
   async _fetchBuffer(url, fetchOptions, timeout) {
     const response = await fetchWithTimeout(url, fetchOptions, timeout);
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+      throw new ProviderError(
+        `HTTP ${response.status}: ${response.statusText || "(no status text)"}`,
+        this._name,
+      );
     }
     const arrayBuffer = await response.arrayBuffer();
     return { buffer: Buffer.from(arrayBuffer), response };

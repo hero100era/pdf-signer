@@ -10,9 +10,6 @@ import { EIDAS_LEVELS } from "./eidas.js";
  * Verifies digital signatures in PDF documents.
  */
 export class SignatureVerifier {
-  static _normalizeSubFilter(subFilter) {
-    return SignatureComplianceAnalyzer.normalizeSubFilter(subFilter);
-  }
   /**
    * @param {Object} [options]
    * @param {boolean} [options.verifyChain=true] - Verify certificate chain

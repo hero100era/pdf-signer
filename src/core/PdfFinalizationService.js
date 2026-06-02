@@ -13,7 +13,17 @@ export class PdfFinalizationService {
     const { includeLTV, eidasLevel, logger } = options;
 
     if (includeLTV && context.ltvData) {
-      logger.info("[PdfFinalizationService] Adding VRI entry for PAdES-LT...");
+      const { incomplete, summary } = context.ltvData;
+
+      if (incomplete) {
+        logger.warn(
+          `[PdfFinalizationService] Embedding incomplete LTV data. ` +
+            `The signed PDF will not pass PAdES-LT validation. Details: ${summary || "n/a"}`,
+        );
+      } else {
+        logger.info("[PdfFinalizationService] Adding VRI entry for PAdES-LT...");
+      }
+
       const pdfDoc = await context.getPdfDoc();
       const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
 

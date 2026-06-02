@@ -387,9 +387,39 @@ const signer = new PdfSigner({
 
 ## Examples
 
-### 1. Generate P12 Certificate
+### Test certificates
 
-To test P12 signing, you can generate a self-signed certificate:
+The test suite uses a small in-tree PKI built by `tests/scripts/generate-test-certs.js`
+(auto-run via the `pretest` npm hook). It produces a proper two-level chain so
+that signed PDFs include a complete certificate chain for the reader to walk:
+
+```
+Test Root CA (self-signed)
+  └─ Test Intermediate CA
+       ├─ Default signer  (cert.pem / key.pem / test.p12)
+       └─ Test signer 2   (test-signer-2.cert.pem)
+```
+
+To fully trust signatures in a PDF reader, install the root into the reader's
+trust store:
+
+```bash
+# macOS (Adobe Reader, Preview, etc.)
+sudo security add-trusted-cert -d -r trustRoot \
+  -k /Library/Keychains/System.keychain certs/ca-root.crt
+
+# Linux (NSS-based readers like Adobe Reader)
+certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "Test Root CA" -i certs/ca-root.crt
+
+# Windows: double-click certs/ca-root.crt → Install Certificate → Trusted Root Certification Authorities
+```
+
+Without installing the root, the reader will still display the full chain but
+mark the signature as "identity unknown" because the root isn't trusted.
+
+### 1. Generate P12 Certificate (manual / outside the test suite)
+
+If you want a self-signed cert without the test PKI:
 
 ```bash
 # 1. Generate private key and certificate

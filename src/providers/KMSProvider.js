@@ -1,5 +1,6 @@
 // src/providers/KMSProvider.js
 import { CertificateUtils } from "../utils/CertificateUtils.js";
+import { ValidationError } from "../utils/Errors.js";
 import { BaseKMSProvider } from "./BaseKMSProvider.js";
 
 /**
@@ -15,7 +16,7 @@ export class KMSProvider extends BaseKMSProvider {
   constructor(config) {
     super(config);
     if (!config.driver) {
-      throw new Error("KMSProvider requires a 'driver' in config");
+      throw new ValidationError("KMSProvider requires a 'driver' in config");
     }
     this.driver = config.driver;
     this._client = null;
