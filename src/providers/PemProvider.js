@@ -20,7 +20,9 @@ export class PemProvider extends BaseLocalKeyProvider {
   }
 
   async initialize() {
-    await this._runInit({ skipValidation: this.config.skipCertValidation === true });
+    await this._runInit({
+      skipValidation: this.config.skipCertValidation === true,
+    });
   }
 
   async loadKeyMaterial() {
@@ -63,6 +65,14 @@ export class PemProvider extends BaseLocalKeyProvider {
       return chainPems;
     }
     return [certPem, ...chainPems];
+  }
+
+  clearSensitiveData() {
+    if (this.config) {
+      this.config.keyPassphrase = null;
+      this.config.keyPem = null;
+      this.config.certPem = null;
+    }
   }
 
   async cleanupKeyMaterial() {

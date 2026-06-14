@@ -23,7 +23,9 @@ export class P12Provider extends BaseLocalKeyProvider {
   }
 
   async initialize() {
-    await this._runInit({ skipValidation: this.config.skipCertValidation === true });
+    await this._runInit({
+      skipValidation: this.config.skipCertValidation === true,
+    });
   }
 
   async loadKeyMaterial() {
@@ -37,9 +39,9 @@ export class P12Provider extends BaseLocalKeyProvider {
     const p12Asn1 = forge.asn1.fromDer(p12Der);
     const p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, this.config.password || "");
 
-    const keyBag = p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[
-      forge.pki.oids.pkcs8ShroudedKeyBag
-    ]?.[0];
+    const keyBag = p12.getBags({
+      bagType: forge.pki.oids.pkcs8ShroudedKeyBag,
+    })[forge.pki.oids.pkcs8ShroudedKeyBag]?.[0];
     if (!keyBag) throw new ProviderError("No private key found in P12 file", "P12Provider");
 
     // node-forge only supports RSA. EC keys lack the RSA modulus property (n).
@@ -75,6 +77,13 @@ export class P12Provider extends BaseLocalKeyProvider {
       throw new ProviderError("No certificates found in P12 file", "P12Provider");
 
     return CertificateUtils.sortChain(certs);
+  }
+
+  clearSensitiveData() {
+    if (this.config) {
+      this.config.password = null;
+      this.config.p12Buffer = null;
+    }
   }
 
   async cleanupKeyMaterial() {

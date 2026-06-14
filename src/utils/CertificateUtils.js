@@ -202,6 +202,29 @@ export class CertificateUtils {
   // Chain Operations (from CertificateChain)
   // ─────────────────────────────────────────────────────────────────────────
 
+  /**
+   * Initialize provider certificates from a sorted chain.
+   *
+   * Shared template used by BaseLocalKeyProvider._runInit() and
+   * SoftHSMProvider._loadCertificate() to avoid duplicating the
+   * validate → set → clear flow across provider types.
+   *
+   * @param {import("../providers/BaseProvider.js").BaseProvider} provider
+   * @param {pkijs.Certificate[]} sortedChain - Certificate chain with leaf first
+   * @param {object} [opts]
+   * @param {boolean} [opts.skipValidation] - Skip cert/chain validation
+   */
+  static async initProviderCertificates(provider, sortedChain, opts = {}) {
+    if (!opts.skipValidation) {
+      provider.validateSigningCertificate(sortedChain[0]);
+      await provider._validateCertificateChain(sortedChain);
+    }
+    const leafPem = CertificateUtils.toPem(sortedChain[0]);
+    const chainPems = sortedChain.map((c) => CertificateUtils.toPem(c));
+    provider.setCertificates(leafPem, chainPems);
+    provider.clearSensitiveData();
+  }
+
   static sortChain(certs) {
     if (certs.length <= 1) return certs;
 

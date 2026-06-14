@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll } from "vitest";
 import crypto from "crypto";
 import { readFile } from "fs/promises";
 import { PemProvider } from "../src/index.js";
-import { AdvancedCMSBuilder } from "../src/core/AdvancedCMSBuilder.js";
 
 const PSS_CASES = [
   { name: "SHA256withRSAandMGF1", hash: "sha256", saltLength: 32 },
@@ -70,7 +69,7 @@ describe("RSASSA-PSS Support", () => {
   }
 
   it("rejects an unsupported PSS salt length on the AlgorithmIdentifier builder", async () => {
-    const builder = new AdvancedCMSBuilder();
-    expect(() => builder._buildPSSParams("SHA-224")).toThrow(/PSS salt length unknown/);
+    const { buildCMSBuilderPSSParams } = await import("../src/core/PSSParams.js");
+    expect(() => buildCMSBuilderPSSParams("SHA-224")).toThrow(/PSS salt length unknown/);
   });
 });

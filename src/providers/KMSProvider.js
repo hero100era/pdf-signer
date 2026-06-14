@@ -51,6 +51,14 @@ export class KMSProvider extends BaseKMSProvider {
     }
   }
 
+  clearSensitiveData() {
+    if (this.config) {
+      this.config.certificatePem = null;
+      this.config.certificateChainPems = null;
+      this.config.credentials = null;
+    }
+  }
+
   async performSign(dataToSign, algorithm) {
     const digest = this.computeDigest(dataToSign, algorithm);
     return this.driver.signDigest(this._client, digest, algorithm);
