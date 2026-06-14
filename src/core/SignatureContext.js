@@ -6,55 +6,54 @@ import { ValidationError } from "../utils/Errors.js";
  * Prevents redundant PDF loading and centralizes configuration.
  */
 export class SignatureContext {
-    /**
-     * @param {Buffer} pdfBuffer - The initial PDF buffer
-     */
-    constructor(pdfBuffer) {
-        if (!pdfBuffer || !Buffer.isBuffer(pdfBuffer)) {
-            throw new ValidationError("pdfBuffer must be a Buffer");
-        }
-        this.pdfBuffer = pdfBuffer;
-        this.pdfDoc = null;
-        this.certChainPems = [];
-        this.leafCert = null;
-        this.ltvData = null;
-        this.signingTime = new Date();
-        this.originalLargestObjNum = 0;
+  /**
+   * @param {Buffer} pdfBuffer - The initial PDF buffer
+   */
+  constructor(pdfBuffer) {
+    if (!pdfBuffer || !Buffer.isBuffer(pdfBuffer)) {
+      throw new ValidationError("pdfBuffer must be a Buffer");
     }
+    this.pdfBuffer = pdfBuffer;
+    this.pdfDoc = null;
+    this.certChainPems = [];
+    this.leafCert = null;
+    this.ltvData = null;
+    this.signingTime = new Date();
+    this.originalLargestObjNum = 0;
+  }
 
-    /**
-     * Lazy-load the PDFDocument instance
-     */
-    async getPdfDoc() {
-        if (!this.pdfDoc) {
-            this.pdfDoc = await PDFDocument.load(this.pdfBuffer, {
-                ignoreEncryption: true,
-            });
-            this.originalLargestObjNum =
-                this.pdfDoc.context.largestObjectNumber;
-        }
-        return this.pdfDoc;
+  /**
+   * Lazy-load the PDFDocument instance
+   */
+  async getPdfDoc() {
+    if (!this.pdfDoc) {
+      this.pdfDoc = await PDFDocument.load(this.pdfBuffer, {
+        ignoreEncryption: true,
+      });
+      this.originalLargestObjNum = this.pdfDoc.context.largestObjectNumber;
     }
+    return this.pdfDoc;
+  }
 
-    /**
-     * Inject a pre-loaded PDFDocument to avoid a redundant load.
-     * Sets originalLargestObjNum from the injected doc.
-     */
-    injectPdfDoc(pdfDoc) {
-        this.pdfDoc = pdfDoc;
-        this.originalLargestObjNum = pdfDoc.context.largestObjectNumber;
-    }
+  /**
+   * Inject a pre-loaded PDFDocument to avoid a redundant load.
+   * Sets originalLargestObjNum from the injected doc.
+   */
+  injectPdfDoc(pdfDoc) {
+    this.pdfDoc = pdfDoc;
+    this.originalLargestObjNum = pdfDoc.context.largestObjectNumber;
+  }
 
-    /**
-     * Update the internal buffer.
-     * By default, we keep the pdfDoc instance to avoid redundant reloads.
-     * Manual byte insertions in placeholders (ByteRange/Contents) don't invalidate
-     * the structural integrity of the pdfDoc instance.
-     */
-    updatePdfBuffer(newBuffer, forceReload = false) {
-        this.pdfBuffer = newBuffer;
-        if (forceReload) {
-            this.pdfDoc = null;
-        }
+  /**
+   * Update the internal buffer.
+   * By default, we keep the pdfDoc instance to avoid redundant reloads.
+   * Manual byte insertions in placeholders (ByteRange/Contents) don't invalidate
+   * the structural integrity of the pdfDoc instance.
+   */
+  updatePdfBuffer(newBuffer, forceReload = false) {
+    this.pdfBuffer = newBuffer;
+    if (forceReload) {
+      this.pdfDoc = null;
     }
+  }
 }

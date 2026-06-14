@@ -5,113 +5,113 @@
  * Defaults to console.
  */
 export class Logger {
-    constructor(options = {}) {
-        this.enabled = options.enabled !== false;
-        this.debug = options.debug || false;
-        this.externalLogger = options.logger || console;
-        this.maxMetricsPerName = options.maxMetricsPerName || 100;
-        this.timers = new Map();
-        this.metrics = new Map();
-    }
+  constructor(options = {}) {
+    this.enabled = options.enabled !== false;
+    this.debug = options.debug || false;
+    this.externalLogger = options.logger || console;
+    this.maxMetricsPerName = options.maxMetricsPerName || 100;
+    this.timers = new Map();
+    this.metrics = new Map();
+  }
 
-    info(message, ...args) {
-        if (this.enabled) {
-            this.externalLogger.info(message, ...args);
-        }
+  info(message, ...args) {
+    if (this.enabled) {
+      this.externalLogger.info(message, ...args);
     }
+  }
 
-    error(message, ...args) {
-        if (this.enabled) {
-            this.externalLogger.error(message, ...args);
-        }
+  error(message, ...args) {
+    if (this.enabled) {
+      this.externalLogger.error(message, ...args);
     }
+  }
 
-    warn(message, ...args) {
-        if (this.enabled) {
-            this.externalLogger.warn(message, ...args);
-        }
+  warn(message, ...args) {
+    if (this.enabled) {
+      this.externalLogger.warn(message, ...args);
     }
+  }
 
-    trace(message, ...args) {
-        if (this.enabled && this.debug) {
-            this.externalLogger.debug(message, ...args);
-        }
+  trace(message, ...args) {
+    if (this.enabled && this.debug) {
+      this.externalLogger.debug(message, ...args);
     }
+  }
 
-    /**
-     * Start a named timer for performance measurement
-     * @param {string} label - Timer label
-     */
-    time(label) {
-        this.timers.set(label, performance.now());
-    }
+  /**
+   * Start a named timer for performance measurement
+   * @param {string} label - Timer label
+   */
+  time(label) {
+    this.timers.set(label, performance.now());
+  }
 
-    /**
-     * End a named timer and record the duration
-     * @param {string} label - Timer label
-     * @returns {number} Duration in milliseconds
-     */
-    timeEnd(label) {
-        if (!this.timers.has(label)) {
-            this.warn(`Timer "${label}" was not started`);
-            return 0;
-        }
-        const start = this.timers.get(label);
-        const duration = performance.now() - start;
-        this.timers.delete(label);
-        this.metric(label, duration, "ms");
-        return duration;
+  /**
+   * End a named timer and record the duration
+   * @param {string} label - Timer label
+   * @returns {number} Duration in milliseconds
+   */
+  timeEnd(label) {
+    if (!this.timers.has(label)) {
+      this.warn(`Timer "${label}" was not started`);
+      return 0;
     }
+    const start = this.timers.get(label);
+    const duration = performance.now() - start;
+    this.timers.delete(label);
+    this.metric(label, duration, "ms");
+    return duration;
+  }
 
-    /**
-     * Record a metric value
-     * @param {string} name - Metric name
-     * @param {number} value - Metric value
-     * @param {string} unit - Unit of measurement (optional)
-     */
-    metric(name, value, unit = "") {
-        if (!this.metrics.has(name)) {
-            this.metrics.set(name, []);
-        }
-        const entries = this.metrics.get(name);
-        entries.push({ value, unit, timestamp: Date.now() });
-        if (entries.length > this.maxMetricsPerName) {
-            entries.shift();
-        }
+  /**
+   * Record a metric value
+   * @param {string} name - Metric name
+   * @param {number} value - Metric value
+   * @param {string} unit - Unit of measurement (optional)
+   */
+  metric(name, value, unit = "") {
+    if (!this.metrics.has(name)) {
+      this.metrics.set(name, []);
     }
+    const entries = this.metrics.get(name);
+    entries.push({ value, unit, timestamp: Date.now() });
+    if (entries.length > this.maxMetricsPerName) {
+      entries.shift();
+    }
+  }
 
-    /**
-     * Get all metrics
-     * @returns {Map} Metrics map
-     */
-    getMetrics() {
-        return new Map(this.metrics);
-    }
+  /**
+   * Get all metrics
+   * @returns {Map} Metrics map
+   */
+  getMetrics() {
+    return new Map(this.metrics);
+  }
 
-    /**
-     * Get statistics for a specific metric
-     * @param {string} name - Metric name
-     * @returns {object} Statistics object with min, max, avg, count
-     */
-    getMetricStats(name) {
-        if (!this.metrics.has(name)) {
-            return null;
-        }
-        const values = this.metrics.get(name).map((m) => m.value);
-        return {
-            min: Math.min(...values),
-            max: Math.max(...values),
-            avg: values.reduce((a, b) => a + b, 0) / values.length,
-            count: values.length,
-        };
+  /**
+   * Get statistics for a specific metric
+   * @param {string} name - Metric name
+   * @returns {object} Statistics object with min, max, avg, count
+   */
+  getMetricStats(name) {
+    if (!this.metrics.has(name)) {
+      return null;
     }
+    const values = this.metrics.get(name).map((m) => m.value);
+    return {
+      min: Math.min(...values),
+      max: Math.max(...values),
+      avg: values.reduce((a, b) => a + b, 0) / values.length,
+      count: values.length,
+    };
+  }
 
-    /**
-     * Clear all metrics
-     */
-    clearMetrics() {
-        this.metrics.clear();
-    }
+  /**
+   * Clear all metrics
+   */
+  clearMetrics() {
+    this.metrics.clear();
+  }
 }
 
 export const defaultLogger = new Logger();
