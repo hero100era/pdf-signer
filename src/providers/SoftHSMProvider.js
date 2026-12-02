@@ -4,6 +4,7 @@ import { BaseProvider } from "./BaseProvider.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
 import { ProviderError, CryptoError } from "../utils/Errors.js";
+import { loadOptionalDependency } from "./optionalDependency.js";
 import {
   assertSupportedSignatureAlgorithm,
   getPKCS11Mechanism,
@@ -66,7 +67,12 @@ export class SoftHSMProvider extends BaseProvider {
 
   async initialize() {
     try {
-      const Pkcs11js = require("pkcs11js");
+      const Pkcs11js = await loadOptionalDependency(
+        () => require("pkcs11js"),
+        "pkcs11js",
+        "SoftHSMProvider",
+        "SoftHSM provider",
+      );
       this._pkcs11js = Pkcs11js;
 
       const libraryPath =

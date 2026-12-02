@@ -1,5 +1,6 @@
 // src/providers/drivers/CloudKMSDriver.js
 import { ValidationError } from "../../utils/Errors.js";
+import { loadOptionalDependency } from "../optionalDependency.js";
 import { getNodeHashName, getSignatureScheme } from "../../core/algorithms.js";
 
 function assertCloudKmsAlgorithmMatch(keyVersionAlgorithm, requestedAlgorithm) {
@@ -34,7 +35,12 @@ export const cloudKMSDriver = {
       );
     }
 
-    const { KeyManagementServiceClient } = await import("@google-cloud/kms");
+    const { KeyManagementServiceClient } = await loadOptionalDependency(
+      () => import("@google-cloud/kms"),
+      "@google-cloud/kms",
+      "cloudKMSDriver",
+      "Google Cloud KMS driver",
+    );
 
     const kmsClient = new KeyManagementServiceClient({
       credentials: config.credentials,

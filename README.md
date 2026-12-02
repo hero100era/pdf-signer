@@ -24,6 +24,16 @@ A powerful and flexible Node.js library for digitally signing and verifying PDF 
 npm install pdf-signer
 ```
 
+If you use optional backends, install their peer dependencies:
+
+```bash
+# Google Cloud KMS (cloudKMSDriver)
+npm install @google-cloud/kms
+
+# SoftHSM / PKCS#11 (SoftHSMProvider)
+npm install pkcs11js
+```
+
 ## Public API
 
 The package intentionally exposes a small top-level API:
@@ -483,7 +493,7 @@ If you get this error when using `softhsm2-util --slot 0`, it often means the sl
 
 #### Run the SoftHSM example
 
-`pkcs11js` is rebuilt during install via `postinstall`, which is required for the native addon to match the local Node runtime.
+`pkcs11js` is an optional peer dependency (`npm install pkcs11js`); npm compiles its native addon against your local Node runtime during installation (if you switch Node versions later, run `npm rebuild pkcs11js`).
 
 ```bash
 export SOFTHSM2_CONF=$HOME/.softhsm/softhsm2.conf

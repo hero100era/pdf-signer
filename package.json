@@ -11,7 +11,6 @@
     "test:watch": "vitest",
     "setup:test-certs": "node tests/scripts/generate-test-certs.js",
     "pretest": "node tests/scripts/generate-test-certs.js",
-    "postinstall": "npm rebuild pkcs11js 2>/dev/null || true",
     "lint": "oxlint src tests examples",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check"
@@ -20,16 +19,26 @@
     "@aws-sdk/client-kms": "^3.1038.0",
     "@azure/identity": "^4.13.1",
     "@azure/keyvault-keys": "^4.10.0",
-    "@google-cloud/kms": "^6.3.0",
     "asn1js": "^3.0.10",
     "node-forge": "^1.4.0",
     "pdf-lib": "^1.17.1",
-    "pkcs11js": "^2.1.6",
     "pkijs": "^3.4.0"
   },
   "devDependencies": {
     "oxfmt": "^0.81.0",
     "oxlint": "^1.62.0",
     "vitest": "^4.1.5"
+  },
+  "peerDependencies": {
+    "@google-cloud/kms": "^6.3.0",
+    "pkcs11js": "^2.1.6"
+  },
+  "peerDependenciesMeta": {
+    "@google-cloud/kms": {
+      "optional": true
+    },
+    "pkcs11js": {
+      "optional": true
+    }
   }
 }
