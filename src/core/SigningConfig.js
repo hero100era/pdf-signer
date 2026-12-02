@@ -50,16 +50,21 @@ export class SigningConfig {
       );
     }
 
-    const eidasParams = createEIDASParameters({
-      level: requestedLevel,
-      includeTimestamp: safeOptions.includeTimestamp,
-    });
+    const eidasParams = createEIDASParameters({ level: requestedLevel });
+    const tsaUrl = safeOptions.tsaUrl || process.env.TSA_URL || null;
 
     const includeTimestamp =
-      safeOptions.includeTimestamp ??
-      (eidasParams.includeTimestamp || !!(safeOptions.tsaUrl || process.env.TSA_URL));
+      safeOptions.includeTimestamp ?? (eidasParams.includeTimestamp || !!tsaUrl);
 
-    const includeLTV = safeOptions.includeLTV ?? eidasParams.includeValidationData ?? false;
+    const includeLTV = safeOptions.includeLTV ?? eidasParams.includeValidationData;
+
+    const signingTime = safeOptions.signingTime ?? null;
+    if (
+      signingTime !== null &&
+      (!(signingTime instanceof Date) || Number.isNaN(signingTime.getTime()))
+    ) {
+      throw new ValidationError("signingTime must be a valid Date instance.");
+    }
 
     const placeholderSize =
       safeOptions.signaturePlaceholderSize ??
@@ -79,10 +84,10 @@ export class SigningConfig {
       verifyChain: safeOptions.verifyChain ?? true,
       trustedCerts: safeOptions.trustedCerts || null,
       trustedTsaCerts: safeOptions.trustedTsaCerts || null,
-      tsaUrl: safeOptions.tsaUrl || process.env.TSA_URL || null,
+      tsaUrl,
       tsaUsername: safeOptions.tsaUsername || process.env.TSA_USERNAME || null,
       tsaPassword: safeOptions.tsaPassword || process.env.TSA_PASSWORD || null,
-      signingTime: safeOptions.signingTime ?? null,
+      signingTime,
       signaturePlaceholderSize: placeholderSize,
       includeLTV,
       strictLTV: safeOptions.strictLTV ?? false,

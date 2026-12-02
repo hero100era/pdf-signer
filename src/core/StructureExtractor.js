@@ -10,14 +10,6 @@ import { AcroFormRepository } from "./AcroFormRepository.js";
  */
 export class StructureExtractor {
   /**
-   * @param {object} [options]
-   * @param {object} [options.logger]
-   */
-  constructor(options = {}) {
-    this.logger = options.logger;
-  }
-
-  /**
    * Extract signatures from a loaded PDFDocument using AcroForm structure.
    * @param {import("pdf-lib").PDFDocument} pdfDoc
    * @param {Buffer} pdfBuffer
@@ -89,13 +81,22 @@ export class StructureExtractor {
       byteRange.push(val && typeof val.asNumber === "function" ? val.asNumber() : Number(val));
     }
 
-    const rawSig = this._extractRawSignatureFromObject(pdfBuffer, sigDictRef);
+    let rawSig = null;
+    const getRawSig = () => {
+      if (rawSig === null) {
+        rawSig = this._extractRawSignatureFromObject(pdfBuffer, sigDictRef) || false;
+      }
+      return rawSig || null;
+    };
 
-    if (byteRange.some((val) => val === BYTERANGE_PLACEHOLDER) && rawSig?.byteRange) {
-      byteRange[0] = rawSig.byteRange[0];
-      byteRange[1] = rawSig.byteRange[1];
-      byteRange[2] = rawSig.byteRange[2];
-      byteRange[3] = rawSig.byteRange[3];
+    if (byteRange.some((val) => val === BYTERANGE_PLACEHOLDER)) {
+      const recovered = getRawSig();
+      if (recovered?.byteRange) {
+        byteRange[0] = recovered.byteRange[0];
+        byteRange[1] = recovered.byteRange[1];
+        byteRange[2] = recovered.byteRange[2];
+        byteRange[3] = recovered.byteRange[3];
+      }
     }
 
     const contentsRef = sigDict.get(PDFName.of("Contents"));
@@ -107,34 +108,36 @@ export class StructureExtractor {
     let contentsBuffer;
     let isPlaceholder = false;
 
-    if (lookupContents instanceof PDFHexString) {
-      const hexStr = lookupContents.asString().replace(/\s+/g, "");
-      isPlaceholder = /^0+$/.test(hexStr);
-      contentsBuffer = Buffer.from(hexStr, "hex");
-    } else if (lookupContents instanceof PDFString) {
+    if (lookupContents instanceof PDFString) {
       contentsBuffer = Buffer.from(lookupContents.asBytes());
       isPlaceholder = contentsBuffer.every((b) => b === 0);
-    } else if (typeof lookupContents.asString === "function") {
-      const hexStr = lookupContents.asString().replace(/\s+/g, "");
-      isPlaceholder = /^0+$/.test(hexStr);
-      contentsBuffer = Buffer.from(hexStr, "hex");
     } else {
-      const hexString = lookupContents.toString();
-      if (hexString.startsWith("<") && hexString.endsWith(">")) {
-        const cleaned = hexString.slice(1, -1).replace(/\s+/g, "");
-        isPlaceholder = /^0+$/.test(cleaned);
-        contentsBuffer = Buffer.from(cleaned, "hex");
-      } else {
-        return null;
-      }
+      const rawHex = this._extractHexString(lookupContents);
+      if (rawHex === null) return null;
+      isPlaceholder = /^0+$/.test(rawHex);
+      contentsBuffer = Buffer.from(rawHex, "hex");
     }
 
-    if (isPlaceholder && rawSig?.contentsHex) {
-      contentsBuffer = Buffer.from(rawSig.contentsHex.replace(/\s+/g, ""), "hex");
+    if (isPlaceholder) {
+      const recovered = getRawSig();
+      if (recovered?.contentsHex) {
+        contentsBuffer = Buffer.from(recovered.contentsHex.replace(/\s+/g, ""), "hex");
+      }
     }
 
     const signature = BufferUtils.trimAsn1Padding(contentsBuffer);
     return { byteRange, signature, subFilter, type: normalizedType };
+  }
+
+  _extractHexString(lookupContents) {
+    if (lookupContents instanceof PDFHexString || typeof lookupContents.asString === "function") {
+      return lookupContents.asString().replace(/\s+/g, "");
+    }
+    const str = lookupContents.toString();
+    if (str.startsWith("<") && str.endsWith(">")) {
+      return str.slice(1, -1).replace(/\s+/g, "");
+    }
+    return null;
   }
 
   /**

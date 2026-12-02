@@ -62,7 +62,6 @@ export class PdfSigner {
         revisionService: this.revisionService,
         ltvManager: this.ltvManager,
         cmsSigningService: this.cmsSigningService,
-        documentTimestampService: this.documentTimestampService,
         finalizationService: this.finalizationService,
       });
 
@@ -98,7 +97,7 @@ export class PdfSigner {
    * @returns {Promise<Buffer>}
    */
   async addDocumentTimestamp(pdfBuffer) {
-    return this.pipeline.addDocumentTimestamp(pdfBuffer, this.options);
+    return this.documentTimestampService.addDocumentTimestamp(pdfBuffer, this.options);
   }
 
   /**

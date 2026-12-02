@@ -163,7 +163,8 @@ export class SoftHSMProvider extends BaseProvider {
 
   async _findPrivateKey() {
     const Pkcs11js = this._pkcs11js;
-    const keyLabel = Buffer.from(this.config.keyLabel || "signing-key");
+    const resolvedLabel = this.config.keyLabel || "signing-key";
+    const keyLabel = Buffer.from(resolvedLabel);
 
     this.pkcs11.C_FindObjectsInit(this.session, [
       { type: Pkcs11js.CKA_CLASS, value: Pkcs11js.CKO_PRIVATE_KEY },
@@ -179,7 +180,7 @@ export class SoftHSMProvider extends BaseProvider {
 
     if (objects.length === 0) {
       throw new ProviderError(
-        `Private key with label '${this.config.keyLabel}' not found in HSM`,
+        `Private key with label '${resolvedLabel}' not found in HSM`,
         "SoftHSMProvider",
       );
     }
@@ -199,17 +200,8 @@ export class SoftHSMProvider extends BaseProvider {
       const extraCerts = this.config.chainPath
         ? CertificateUtils.parsePemChain(await readFile(this.config.chainPath, "utf8"))
         : [];
-      const seenDer = new Set();
-      const uniqueCerts = [];
-      for (const candidate of [cert, ...extraCerts]) {
-        const derHex = CertificateUtils.toDer(candidate).toString("hex");
-        if (!seenDer.has(derHex)) {
-          seenDer.add(derHex);
-          uniqueCerts.push(candidate);
-        }
-      }
-      sortedChain = CertificateUtils.sortChain(uniqueCerts);
-      await CertificateUtils.initProviderCertificates(this, sortedChain, {
+      sortedChain = CertificateUtils.deduplicateAndSortChain([cert, ...extraCerts]);
+      await this.finalizeCertificates(sortedChain, {
         skipValidation: this.config.skipCertValidation,
       });
       return;
@@ -246,7 +238,7 @@ export class SoftHSMProvider extends BaseProvider {
     }
 
     sortedChain = CertificateUtils.sortChain(hsmCerts);
-    await CertificateUtils.initProviderCertificates(this, sortedChain, {
+    await this.finalizeCertificates(sortedChain, {
       skipValidation: this.config.skipCertValidation,
     });
   }

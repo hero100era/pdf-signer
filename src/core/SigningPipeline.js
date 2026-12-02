@@ -1,6 +1,6 @@
 // src/core/SigningPipeline.js
 import { SignatureContext } from "./SignatureContext.js";
-import { ValidationError, CryptoError } from "../utils/Errors.js";
+import { ValidationError } from "../utils/Errors.js";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { ByteRangeManager } from "./ByteRangeManager.js";
 
@@ -16,14 +16,12 @@ export class SigningPipeline {
    * @param {import("./PdfRevisionService.js").PdfRevisionService} deps.revisionService
    * @param {LtvManager} deps.ltvManager
    * @param {CmsSigningService} deps.cmsSigningService
-   * @param {DocumentTimestampService} deps.documentTimestampService
    * @param {PdfFinalizationService} deps.finalizationService
    */
   constructor(deps) {
     this.revisionService = deps.revisionService;
     this.ltvManager = deps.ltvManager;
     this.cmsSigningService = deps.cmsSigningService;
-    this.documentTimestampService = deps.documentTimestampService;
     this.finalizationService = deps.finalizationService;
   }
 
@@ -68,10 +66,6 @@ export class SigningPipeline {
       signOpts,
     );
 
-    if (cmsSignature.length * 2 > preparedRevision.signatureLength) {
-      throw new CryptoError("CMS size exceeds placeholder.", "cms_too_large");
-    }
-
     let signedPdf = ByteRangeManager.insertSignature(
       preparedRevision.pdfBytes,
       cmsSignature,
@@ -81,16 +75,6 @@ export class SigningPipeline {
     context.updatePdfBuffer(signedPdf);
 
     return this.finalizationService.finalize(context, signedPdf, cmsSignature, opts);
-  }
-
-  /**
-   * Add a Document Timestamp for PAdES-LTA.
-   * @param {Buffer} pdfBuffer
-   * @param {object} options - Resolved SigningConfig
-   * @returns {Promise<Buffer>}
-   */
-  async addDocumentTimestamp(pdfBuffer, opts = {}, cachedPdfDoc = null) {
-    return this.documentTimestampService.addDocumentTimestamp(pdfBuffer, opts, cachedPdfDoc);
   }
 
   // ── Pipeline steps ────────────────────────────────────────────────────────

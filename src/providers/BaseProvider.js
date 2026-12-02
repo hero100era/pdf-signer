@@ -93,15 +93,7 @@ export class BaseProvider {
    */
   async _validateCertificateChain(pkijsChain) {
     const verifySignatures = this.config.verifyChain !== false;
-    const rawTrustedRoots = this.config.trustedRoots;
-    let trustedRoots = [];
-    if (Array.isArray(rawTrustedRoots)) {
-      trustedRoots = rawTrustedRoots.flatMap((entry) =>
-        typeof entry === "string" ? CertificateUtils.parsePemChain(entry) : [entry],
-      );
-    } else if (typeof rawTrustedRoots === "string") {
-      trustedRoots = CertificateUtils.parsePemChain(rawTrustedRoots);
-    }
+    const trustedRoots = CertificateUtils.normalizeCertificates(this.config.trustedRoots);
 
     const result = await CertificateUtils.validateChain(pkijsChain, {
       verifySignatures,
@@ -114,14 +106,23 @@ export class BaseProvider {
 
   /**
    * Finalize certificates: validate leaf, validate chain, set certificates, clear secrets.
-   * Template method that PemProvider, P12Provider, and KMSProvider all follow.
+   * Template method that PemProvider, P12Provider, SoftHSMProvider, and KMSProvider all follow.
    *
    * @param {pkijs.Certificate[]} sortedChain - Certificate chain with leaf first
    * @param {object} [opts]
    * @param {boolean} [opts.skipValidation] - Skip cert/chain validation
    */
   async finalizeCertificates(sortedChain, opts = {}) {
-    await CertificateUtils.initProviderCertificates(this, sortedChain, opts);
+    if (!Array.isArray(sortedChain) || sortedChain.length === 0) {
+      throw new ValidationError("Certificate chain must contain at least one certificate");
+    }
+    if (!opts.skipValidation) {
+      this.validateSigningCertificate(sortedChain[0]);
+      await this._validateCertificateChain(sortedChain);
+    }
+    const chainPems = sortedChain.map((c) => CertificateUtils.toPem(c));
+    this.setCertificates(chainPems[0], chainPems);
+    this.clearSensitiveData();
   }
 
   /**

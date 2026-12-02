@@ -217,22 +217,55 @@ export class CertificateUtils {
    * Initialize provider certificates from a sorted chain.
    *
    * @param {import("../providers/BaseProvider.js").BaseProvider} provider
-   * @param {pkijs.Certificate[]} sortedChain - Certificate chain with leaf first
-   * @param {object} [opts]
-   * @param {boolean} [opts.skipValidation] - Skip cert/chain validation
+   * @param {pkijs.Certificate|pkijs.Certificate[]|string|string[]} certs
+   * @returns {pkijs.Certificate[]}
    */
-  static async initProviderCertificates(provider, sortedChain, opts = {}) {
-    if (!Array.isArray(sortedChain) || sortedChain.length === 0) {
-      throw new ValidationError("Certificate chain must contain at least one certificate");
+  static normalizeCertificates(certs) {
+    if (!certs) return [];
+    if (typeof certs === "string") return this.parsePemChain(certs);
+    if (Array.isArray(certs)) {
+      return certs.flatMap((entry) =>
+        typeof entry === "string" ? this.parsePemChain(entry) : [entry],
+      );
     }
-    if (!opts.skipValidation) {
-      provider.validateSigningCertificate(sortedChain[0]);
-      await provider._validateCertificateChain(sortedChain);
+    return [certs];
+  }
+
+  /**
+   * Deduplicate certificates by DER bytes and sort leaf-first.
+   * @param {pkijs.Certificate[]} certs
+   * @returns {pkijs.Certificate[]}
+   */
+  static deduplicateAndSortChain(certs) {
+    const seenDer = new Set();
+    const uniqueCerts = [];
+    for (const cert of certs) {
+      const derHex = this.toDer(cert).toString("hex");
+      if (!seenDer.has(derHex)) {
+        seenDer.add(derHex);
+        uniqueCerts.push(cert);
+      }
     }
-    const leafPem = CertificateUtils.toPem(sortedChain[0]);
-    const chainPems = sortedChain.map((c) => CertificateUtils.toPem(c));
-    provider.setCertificates(leafPem, chainPems);
-    provider.clearSensitiveData();
+    return this.sortChain(uniqueCerts);
+  }
+
+  /**
+   * Extract Extended Key Usage OIDs from a certificate.
+   * @param {pkijs.Certificate} cert
+   * @returns {string[]}
+   */
+  static getExtendedKeyUsages(cert) {
+    const ekuExt = cert?.extensions?.find(
+      (e) => e.extnID === CERTIFICATE_EXTENSIONS.EXTENDED_KEY_USAGE,
+    );
+    if (!ekuExt) return [];
+    try {
+      const parsed = asn1js.fromBER(ekuExt.extnValue.valueBlock.valueHex);
+      if (parsed.offset === -1) return [];
+      return parsed.result.valueBlock.value.map((v) => v.valueBlock.toString());
+    } catch {
+      return [];
+    }
   }
 
   static sortChain(certs) {

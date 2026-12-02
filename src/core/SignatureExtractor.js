@@ -15,10 +15,8 @@ import { RegexExtractor } from "./RegexExtractor.js";
 export class SignatureExtractor {
   constructor(options = {}) {
     this.logger = options.logger || defaultLogger;
-    this.minSignatureHex = options.minSignatureHex || 32;
-    this.structureExtractor =
-      options.structureExtractor || new StructureExtractor({ logger: this.logger });
-    this.regexExtractor = options.regexExtractor || new RegexExtractor({ logger: this.logger });
+    this.structureExtractor = options.structureExtractor || new StructureExtractor();
+    this.regexExtractor = options.regexExtractor || new RegexExtractor();
   }
 
   /**
@@ -35,17 +33,16 @@ export class SignatureExtractor {
       });
 
       // Try structure-based extraction first (more reliable)
-      const results = this.structureExtractor.extract(pdfDoc, pdfBuffer);
-      let signatures;
+      let results = this.structureExtractor.extract(pdfDoc, pdfBuffer);
       if (results.length > 0) {
         this.logger.info(`[SignatureExtractor] Found ${results.length} signatures`);
-        signatures = SignatureExtractor.sortByRevision(results);
       } else {
         // Fall back to regex-based extraction
         this.logger.trace("[SignatureExtractor] Trying regex fallback");
-        signatures = SignatureExtractor.sortByRevision(this.regexExtractor.extract(pdfBuffer));
+        results = this.regexExtractor.extract(pdfBuffer);
       }
 
+      const signatures = SignatureExtractor.sortByRevision(results);
       return new VerificationBundle({ signatures, pdfDoc });
     } catch (error) {
       if (error instanceof ValidationError || error instanceof StructureError) {

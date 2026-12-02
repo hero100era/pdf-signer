@@ -101,6 +101,17 @@ export class SignatureComplianceAnalyzer {
     const subFilter = SignatureComplianceAnalyzer.normalizeSubFilter(sigInfo.subFilter);
     const isDocTimeStamp = sigInfo.type === "DocTimeStamp" || subFilter === "ETSI.RFC3161";
 
+    if (isDocTimeStamp) {
+      const tspToken = sigInfo.signature;
+      const result = await this._validateTspToken(
+        tspToken,
+        bytesToVerify,
+        sigInfo.fieldName,
+        "DocTimeStamp",
+      );
+      return { ...result, hasTimestamp, isDocTimeStamp };
+    }
+
     if (hasTimestamp) {
       const tspToken = Buffer.from(tspAttr.values[0].toBER(false));
       const sigValue = Buffer.from(signerInfo.signature.valueBlock.valueHex);
@@ -109,17 +120,6 @@ export class SignatureComplianceAnalyzer {
         sigValue,
         sigInfo.fieldName,
         "Timestamp",
-      );
-      return { ...result, hasTimestamp, isDocTimeStamp };
-    }
-
-    if (isDocTimeStamp) {
-      const tspToken = sigInfo.signature;
-      const result = await this._validateTspToken(
-        tspToken,
-        bytesToVerify,
-        sigInfo.fieldName,
-        "DocTimeStamp",
       );
       return { ...result, hasTimestamp, isDocTimeStamp };
     }
@@ -178,7 +178,10 @@ export class SignatureComplianceAnalyzer {
       const hashAlgOid = tstInfo.messageImprint.hashAlgorithm.algorithmId;
       const hashAlg = OID_TO_NODE_HASH[hashAlgOid];
       if (!hashAlg) {
-        throw new CryptoError(`Unsupported TSTInfo hash algorithm OID: ${hashAlgOid}`, "tsa_validation");
+        throw new CryptoError(
+          `Unsupported TSTInfo hash algorithm OID: ${hashAlgOid}`,
+          "tsa_validation",
+        );
       }
 
       return hashAlg;
@@ -212,7 +215,7 @@ export class SignatureComplianceAnalyzer {
         ).toString("hex");
         return issuerHex === targetIssuer && serialHex === targetSerial;
       });
-      if (matched) return matched;
+      return matched || null;
     }
 
     return certs.find((c) => c instanceof pkijs.Certificate) || null;
@@ -261,7 +264,8 @@ export class SignatureComplianceAnalyzer {
         .digest();
 
       return (
-        expectedHash.length === actualHash.length && crypto.timingSafeEqual(expectedHash, actualHash)
+        expectedHash.length === actualHash.length &&
+        crypto.timingSafeEqual(expectedHash, actualHash)
       );
     } catch (e) {
       this.logger.trace(
@@ -271,9 +275,12 @@ export class SignatureComplianceAnalyzer {
     }
   }
 
-  _detectQSCDFromCerts(signedData, signerCert = null) {
+  _detectQSCDFromCerts(signedData, signerCert = undefined) {
     try {
-      const leafCert = signerCert || this._findSignerCertificate(signedData, signedData?.signerInfos?.[0]);
+      const leafCert =
+        signerCert !== undefined
+          ? signerCert
+          : this._findSignerCertificate(signedData, signedData?.signerInfos?.[0]);
       if (!leafCert) return false;
       return CertificateUtils.getQCStatements(leafCert).onQSCD;
     } catch (e) {

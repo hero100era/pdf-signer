@@ -91,6 +91,14 @@ export class DssRepository {
    * @param {Date} [signingTime] - Timestamp for /TU entry
    */
   addVRI(pdfDoc, sigHashHex, ltvData, signingTime = new Date()) {
+    if (!ltvData || typeof ltvData !== "object") {
+      throw new ValidationError("ltvData must be an object with certs, ocsps, and crls arrays");
+    }
+    if (!sigHashHex) {
+      this.logger.trace("[DssRepository] Skipping VRI entry mapping (no signature hash provided)");
+      return;
+    }
+
     const catalog = pdfDoc.catalog;
     const dssDict = catalog.lookupMaybe(PDFName.of("DSS"), PDFDict);
     if (!dssDict) return; // Should have been created by addDSS
@@ -113,12 +121,6 @@ export class DssRepository {
     this._addDssEntries(vriEntry, "OCSP", ltvData.ocsps, pdfDoc);
     this._addDssEntries(vriEntry, "CRL", ltvData.crls, pdfDoc);
 
-    if (sigHashHex) {
-      vriDict.set(PDFName.of(sigHashHex.toUpperCase()), vriEntryRef);
-    } else {
-      this.logger.trace(
-        "[DssRepository] Skipping VRI entry mapping (no signature hash provided for one-pass sign)",
-      );
-    }
+    vriDict.set(PDFName.of(sigHashHex.toUpperCase()), vriEntryRef);
   }
 }

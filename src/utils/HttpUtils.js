@@ -29,6 +29,38 @@ export function sanitizeUrlForLog(rawUrl) {
   }
 }
 
+function parseIpv6Hextets(ip) {
+  const withoutZone = ip.split("%")[0];
+  const halves = withoutZone.split("::");
+  if (halves.length > 2) return null;
+
+  const parsePart = (part) => {
+    if (!part) return [];
+    const tokens = part.split(":");
+    const last = tokens[tokens.length - 1];
+    if (last.includes(".")) {
+      const v4 = last.split(".").map(Number);
+      if (v4.length !== 4 || v4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+      tokens.pop();
+      const prefix = tokens.map((t) => Number.parseInt(t, 16));
+      if (prefix.some((n) => Number.isNaN(n) || n < 0 || n > 0xffff)) return null;
+      return [...prefix, (v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]];
+    }
+    const nums = tokens.map((t) => Number.parseInt(t, 16));
+    return nums.some((n) => Number.isNaN(n) || n < 0 || n > 0xffff) ? null : nums;
+  };
+
+  const head = parsePart(halves[0]);
+  if (!head) return null;
+  if (halves.length === 1) return head.length === 8 ? head : null;
+
+  const tail = parsePart(halves[1]);
+  if (!tail) return null;
+  const missing = 8 - head.length - tail.length;
+  if (missing < 1) return null;
+  return [...head, ...Array.from({ length: missing }, () => 0), ...tail];
+}
+
 /**
  * Check whether an IPv4 or IPv6 address is loopback, private, link-local, or unspecified.
  * @param {string} ip
@@ -52,17 +84,19 @@ export function isPrivateOrReservedIp(ip) {
     return false;
   }
   if (version === 6) {
-    if (normalized === "::" || normalized === "::1") return true;
-    if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true; // fc00::/7 ULA
-    if (normalized.startsWith("fe8") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb")) {
-      return true; // fe80::/10 link-local
+    const hextets = parseIpv6Hextets(normalized);
+    if (!hextets) return true;
+    const isAllZeroPrefix = hextets.slice(0, 5).every((h) => h === 0);
+    // :: and ::1 (unspecified / loopback in any canonical or expanded form)
+    if (isAllZeroPrefix && hextets[5] === 0 && hextets[6] === 0 && hextets[7] <= 1) return true;
+    // ::ffff:0:0/96 IPv4-mapped IPv6 (covers both ::ffff:127.0.0.1 and ::ffff:7f00:1)
+    if (isAllZeroPrefix && hextets[5] === 0xffff) {
+      const ipv4 = `${hextets[6] >> 8}.${hextets[6] & 0xff}.${hextets[7] >> 8}.${hextets[7] & 0xff}`;
+      return isPrivateOrReservedIp(ipv4);
     }
-    if (normalized.startsWith("ff")) return true; // multicast
-    // IPv4-mapped IPv6 (::ffff:a.b.c.d)
-    const mappedMatch = normalized.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mappedMatch) {
-      return isPrivateOrReservedIp(mappedMatch[1]);
-    }
+    if ((hextets[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((hextets[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((hextets[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
     return false;
   }
   return true;
@@ -254,31 +288,6 @@ export async function fetchBufferWithLimits(url, fetchOptions = {}, limits = {})
 
     const buffer = await readResponseWithLimit(response, maxBytes);
     return { response, buffer };
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
-
-/**
- * Fetch a URL with an automatic timeout via AbortController.
- * @param {string} url - URL to fetch
- * @param {Object} [fetchOptions] - Options passed to fetch()
- * @param {number} [timeout=15000] - Timeout in milliseconds
- * @returns {Promise<Response>} - Fetch Response object
- */
-export async function fetchWithTimeout(url, fetchOptions = {}, timeout = DEFAULT_TIMEOUT_MS) {
-  const safeTimeout = Number.isFinite(timeout) && timeout > 0 ? timeout : DEFAULT_TIMEOUT_MS;
-  await validateExternalUrl(url, { allowPrivateNetwork: fetchOptions.allowPrivateNetwork === true });
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), safeTimeout);
-
-  try {
-    const response = await fetch(url, {
-      ...fetchOptions,
-      signal: controller.signal,
-    });
-    return response;
   } finally {
     clearTimeout(timeoutId);
   }

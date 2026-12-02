@@ -10,12 +10,14 @@ import { defaultLogger } from "./Logger.js";
 import { fetchBufferWithLimits, sanitizeUrlForLog } from "./HttpUtils.js";
 import { ProviderError } from "./Errors.js";
 
+const CLOCK_SKEW_MS = 5 * 60 * 1000; // 5 minutes
+
 /**
  * @param {string|number|undefined} value
  * @param {number|undefined} fallback
  * @returns {number|undefined}
  */
-function readPositiveInt(value, fallback) {
+export function readPositiveInt(value, fallback) {
   if (value === undefined || value === null || value === "") return fallback;
   const parsed = Number.parseInt(String(value), 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -123,6 +125,39 @@ export class RevocationChecker {
       );
     }
     return { buffer, response };
+  }
+
+  /**
+   * Validate thisUpdate / nextUpdate timestamps with clock-skew tolerance.
+   * Returns a failure result object if stale or future-dated, or null when fresh.
+   */
+  static checkFreshness(thisUpdate, nextUpdate, label) {
+    const now = Date.now();
+    if (thisUpdate && thisUpdate.getTime() > now + CLOCK_SKEW_MS) {
+      return {
+        status: RevocationChecker.STATUS.UNKNOWN,
+        reason: `${label} thisUpdate is in the future`,
+      };
+    }
+    if (nextUpdate && nextUpdate.getTime() < now - CLOCK_SKEW_MS) {
+      return {
+        status: RevocationChecker.STATUS.UNKNOWN,
+        reason: `${label} is expired (past nextUpdate)`,
+      };
+    }
+    return null;
+  }
+
+  /**
+   * Extract an http(s) URI from an ASN.1 GeneralName [6] uniformResourceIdentifier.
+   */
+  static extractHttpUri(generalName) {
+    if (generalName?.idBlock?.tagNumber !== 6) return null;
+    const uri =
+      typeof generalName.valueBlock.value === "string"
+        ? generalName.valueBlock.value
+        : Buffer.from(generalName.valueBlock.valueHex).toString("utf-8");
+    return /^https?:\/\//i.test(uri) ? uri : null;
   }
 
   static STATUS = {

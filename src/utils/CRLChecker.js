@@ -5,8 +5,6 @@ import { BufferUtils } from "./BufferUtils.js";
 import { RevocationChecker } from "./RevocationChecker.js";
 import { CERTIFICATE_EXTENSIONS } from "../core/oids.js";
 
-const CLOCK_SKEW_MS = 5 * 60 * 1000; // 5 minutes
-
 export class CRLChecker extends RevocationChecker {
   constructor(options = {}) {
     super({
@@ -42,13 +40,12 @@ export class CRLChecker extends RevocationChecker {
     }
 
     // 1. Check CRL freshness (thisUpdate / nextUpdate)
-    const now = Date.now();
-    if (crl.thisUpdate?.value && crl.thisUpdate.value.getTime() > now + CLOCK_SKEW_MS) {
-      return { status: RevocationChecker.STATUS.UNKNOWN, reason: "CRL thisUpdate is in the future" };
-    }
-    if (crl.nextUpdate?.value && crl.nextUpdate.value.getTime() < now - CLOCK_SKEW_MS) {
-      return { status: RevocationChecker.STATUS.UNKNOWN, reason: "CRL is expired (past nextUpdate)" };
-    }
+    const freshnessFailure = RevocationChecker.checkFreshness(
+      crl.thisUpdate?.value,
+      crl.nextUpdate?.value,
+      "CRL",
+    );
+    if (freshnessFailure) return freshnessFailure;
 
     // 2. Reject delta CRLs (incomplete revocation lists)
     const hasDeltaIndicator = crl.crlExtensions?.extensions?.some(
@@ -100,16 +97,8 @@ export class CRLChecker extends RevocationChecker {
         if (!fullName || fullName.idBlock.tagNumber !== 0) continue;
 
         for (const gn of fullName.valueBlock.value) {
-          // GeneralName choice [6] uniformResourceIdentifier
-          if (gn.idBlock.tagNumber === 6) {
-            const uri =
-              typeof gn.valueBlock.value === "string"
-                ? gn.valueBlock.value
-                : Buffer.from(gn.valueBlock.valueHex).toString("utf-8");
-            if (/^https?:\/\//i.test(uri)) {
-              return uri;
-            }
-          }
+          const uri = RevocationChecker.extractHttpUri(gn);
+          if (uri) return uri;
         }
       }
     } catch (e) {

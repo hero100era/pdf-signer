@@ -18,6 +18,7 @@ import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import crypto from "crypto";
 import { BufferUtils } from "../utils/BufferUtils.js";
+import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { CMS_ATTRIBUTES } from "./oids.js";
 import { getHashOID, normalizeHashName } from "./algorithms.js";
 import { ValidationError } from "../utils/Errors.js";
@@ -63,8 +64,8 @@ export function buildESSCertIDv2(cert, hashAlgorithm = "SHA-256") {
     );
   }
 
-  const certDer = cert.toSchema().toBER(false);
-  const certHash = crypto.createHash(normalizedHash).update(Buffer.from(certDer)).digest();
+  const certDer = CertificateUtils.toDer(cert);
+  const certHash = crypto.createHash(normalizedHash).update(certDer).digest();
 
   // IssuerSerial structure
   // GeneralName.directoryName is [4] EXPLICIT Name (CONTEXT-SPECIFIC tagClass = 3)
@@ -200,7 +201,5 @@ export function createEIDASParameters(options = {}) {
     subFilter: getPAdESSubFilter(level),
     includeTimestamp: options.includeTimestamp ?? needsTimestamp,
     includeValidationData: needsValidationData,
-    includeArchivalTimestamp: level === EIDAS_LEVELS.LTA,
-    requireSigningCertificateV2: level !== EIDAS_LEVELS.LEGACY,
   };
 }

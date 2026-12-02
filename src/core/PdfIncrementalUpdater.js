@@ -72,9 +72,10 @@ export class PdfIncrementalUpdater {
 
     this.logger.trace(`[PdfIncrementalUpdater] Serializing ${uniqueRefs.length} unique objects`);
 
-    // 2. Serialize modified objects
+    // 2. Serialize modified objects (uniqueRefs is already sorted by objectNumber)
     const incrementalPart = [];
     const objectEntries = {};
+    const sortedObjectNumbers = [];
 
     // Ensure there is a newline after the original buffer if it doesn't have one
     let currentOffset = originalBuffer.length;
@@ -97,6 +98,7 @@ export class PdfIncrementalUpdater {
       obj.copyBytesInto(objBytes, 0);
 
       objectEntries[ref.objectNumber] = { offset: currentOffset, generation: genNum };
+      sortedObjectNumbers.push(ref.objectNumber);
       incrementalPart.push(objHeader);
       incrementalPart.push(Buffer.from(objBytes));
       incrementalPart.push(objFooter);
@@ -105,9 +107,6 @@ export class PdfIncrementalUpdater {
     }
 
     // 3. Create incremental XRef table
-    const sortedObjectNumbers = Object.keys(objectEntries)
-      .map(Number)
-      .sort((a, b) => a - b);
 
     // Ensure xref starts on a clean line with standard CRLF.
     // The xrefOffset MUST point exactly to the 'x' character in 'xref'.
@@ -163,13 +162,6 @@ export class PdfIncrementalUpdater {
       if (trailerInfo.Encrypt) {
         trailerString += ` /Encrypt ${trailerInfo.Encrypt.toString()}`;
       }
-    } else if (pdfDoc.context.trailer) {
-      const id = pdfDoc.context.trailer.get(PDFName.of("ID"));
-      if (id) trailerString += ` /ID ${id.toString()}`;
-      const info = pdfDoc.context.trailer.get(PDFName.of("Info"));
-      if (info) trailerString += ` /Info ${info.toString()}`;
-      const encrypt = pdfDoc.context.trailer.get(PDFName.of("Encrypt"));
-      if (encrypt) trailerString += ` /Encrypt ${encrypt.toString()}`;
     }
 
     trailerString += " >>";
@@ -193,8 +185,8 @@ export class PdfIncrementalUpdater {
     lines.push(`${start} ${count}\r\n`);
     for (let i = 0; i < count; i++) {
       const entry = entries[start + i];
-      const offset = typeof entry === "number" ? entry : entry.offset;
-      const generation = typeof entry === "number" ? 0 : entry.generation || 0;
+      const offset = entry.offset;
+      const generation = entry.generation || 0;
       // PDF 32000-1:2008, 7.5.4 Cross-Reference Table:
       // 10-digit offset (10) + space (1) + 5-digit gen (5) + space (1) + 'n' (1) + CRLF (2) = 20
       lines.push(

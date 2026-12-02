@@ -3,6 +3,14 @@
 import { readFile } from "fs/promises";
 import { ValidationError } from "../utils/Errors.js";
 
+function assertMutuallyExclusive(config, fileField, inlineField) {
+  if (config[fileField] && config[inlineField]) {
+    throw new ValidationError(
+      `Cannot specify both '${fileField}' and '${inlineField}' — they are mutually exclusive`,
+    );
+  }
+}
+
 /**
  * Resolve a config value that can be either a file path or inline content.
  * If fileField is set on the config, reads that file. Otherwise returns the
@@ -15,11 +23,7 @@ import { ValidationError } from "../utils/Errors.js";
  * @returns {Promise<Buffer|string|null>}
  */
 export async function resolveFileOrInline(config, fileField, inlineField, encoding) {
-  if (config[fileField] && config[inlineField]) {
-    throw new ValidationError(
-      `Cannot specify both '${fileField}' and '${inlineField}' — they are mutually exclusive`,
-    );
-  }
+  assertMutuallyExclusive(config, fileField, inlineField);
   if (config[fileField]) {
     return encoding ? readFile(config[fileField], encoding) : readFile(config[fileField]);
   }
@@ -62,11 +66,7 @@ function createKmsConfig(options = {}, fields = {}) {
  */
 function validateExclusivePairs(config, pairs) {
   for (const [fileField, inlineField] of pairs) {
-    if (config[fileField] && config[inlineField]) {
-      throw new ValidationError(
-        `Cannot specify both '${fileField}' and '${inlineField}' — they are mutually exclusive`,
-      );
-    }
+    assertMutuallyExclusive(config, fileField, inlineField);
   }
 }
 

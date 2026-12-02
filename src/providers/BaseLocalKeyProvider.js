@@ -31,6 +31,13 @@ export class BaseLocalKeyProvider extends BaseProvider {
         "ABSTRACT_CLASS_ERROR",
       );
     }
+    this.privateKey = null;
+  }
+
+  async initialize() {
+    await this._runInit({
+      skipValidation: this.config.skipCertValidation === true,
+    });
   }
 
   /**
@@ -59,14 +66,10 @@ export class BaseLocalKeyProvider extends BaseProvider {
   }
 
   _verifyKeyMatchesCertificate(leafCert) {
-    const keySpki = crypto
-      .createPublicKey(this.privateKey)
-      .export({ type: "spki", format: "der" });
+    const keySpki = crypto.createPublicKey(this.privateKey).export({ type: "spki", format: "der" });
     const certSpki = Buffer.from(leafCert.subjectPublicKeyInfo.toSchema().toBER(false));
     if (!keySpki.equals(certSpki)) {
-      throw new ValidationError(
-        "Private key does not match the leaf certificate's public key.",
-      );
+      throw new ValidationError("Private key does not match the leaf certificate's public key.");
     }
   }
 
@@ -142,6 +145,7 @@ export class BaseLocalKeyProvider extends BaseProvider {
    * Subclasses should override this.
    */
   async cleanupKeyMaterial() {
-    // noop by default
+    this.privateKey = null;
+    this.clearSensitiveData();
   }
 }

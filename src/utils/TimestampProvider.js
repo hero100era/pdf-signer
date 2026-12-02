@@ -1,25 +1,20 @@
 // src/utils/TimestampProvider.js
 import crypto from "crypto";
 import { defaultLogger } from "./Logger.js";
-import { CryptoError } from "./Errors.js";
+import { CryptoError, ValidationError } from "./Errors.js";
 import { RFC3161Protocol } from "./RFC3161Protocol.js";
 import { HttpTimestampClient } from "./HttpTimestampClient.js";
 import { sanitizeUrlForLog } from "./HttpUtils.js";
+import { readPositiveInt } from "./RevocationChecker.js";
 import { normalizeHashName } from "../core/algorithms.js";
-
-function resolvePositiveTimeout(value, fallback) {
-  if (value === undefined || value === null || value === "") return fallback;
-  const parsed = Number.parseInt(String(value), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
 
 /**
  * RFC 3161 Timestamp Authority client
  */
 export class TimestampProvider {
   constructor(config = {}) {
-    const envTimeout = resolvePositiveTimeout(process.env.TSA_TIMEOUT, undefined);
-    const optTimeout = resolvePositiveTimeout(config.timeout, undefined);
+    const envTimeout = readPositiveInt(process.env.TSA_TIMEOUT, undefined);
+    const optTimeout = readPositiveInt(config.timeout, undefined);
     this.config = {
       url: config.url || "http://timestamp.digicert.com",
       username: config.username || process.env.TSA_USERNAME || null,
@@ -76,6 +71,7 @@ export class TimestampProvider {
       this.logger.trace(`[TSA] Token extracted and validated: ${token.length} bytes`);
       return token;
     } catch (error) {
+      if (error instanceof ValidationError) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       throw new CryptoError(`Timestamp request failed: ${msg}`, "timestamp", error);
     }

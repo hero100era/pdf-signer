@@ -19,7 +19,6 @@ export class DocumentTimestampService {
     }
 
     const context = new SignatureContext(pdfBuffer);
-    if (opts?.signingTime) context.signingTime = opts.signingTime;
     if (cachedPdfDoc) context.injectPdfDoc(cachedPdfDoc);
 
     const preparedRevision = await this.revisionService.prepare(context, opts || {}, {

@@ -11,8 +11,6 @@ import {
   DEPRECATED_ALGORITHMS,
 } from "../core/oids.js";
 
-const CLOCK_SKEW_MS = 5 * 60 * 1000; // 5 minutes
-
 export class OCSPChecker extends RevocationChecker {
   constructor(options = {}) {
     super({
@@ -84,7 +82,6 @@ export class OCSPChecker extends RevocationChecker {
     }
 
     // 3. Check response freshness (thisUpdate / nextUpdate) on matching SingleResponse
-    const now = Date.now();
     const responses = basicRes.tbsResponseData?.responses || [];
     if (responses.length > 0) {
       const targetSerial = BufferUtils.stripAsn1LeadingZeros(
@@ -97,24 +94,12 @@ export class OCSPChecker extends RevocationChecker {
           ).toString("hex") === targetSerial,
       );
       if (matchingSingle) {
-        if (
-          matchingSingle.thisUpdate &&
-          matchingSingle.thisUpdate.getTime() > now + CLOCK_SKEW_MS
-        ) {
-          return {
-            status: RevocationChecker.STATUS.UNKNOWN,
-            reason: "OCSP response thisUpdate is in the future",
-          };
-        }
-        if (
-          matchingSingle.nextUpdate &&
-          matchingSingle.nextUpdate.getTime() < now - CLOCK_SKEW_MS
-        ) {
-          return {
-            status: RevocationChecker.STATUS.UNKNOWN,
-            reason: "OCSP response is expired (past nextUpdate)",
-          };
-        }
+        const freshnessFailure = RevocationChecker.checkFreshness(
+          matchingSingle.thisUpdate,
+          matchingSingle.nextUpdate,
+          "OCSP response",
+        );
+        if (freshnessFailure) return freshnessFailure;
       }
     }
 
@@ -140,16 +125,8 @@ export class OCSPChecker extends RevocationChecker {
       for (const desc of aiaAsn1.valueBlock.value) {
         const method = desc.valueBlock.value[0].valueBlock.toString();
         if (method === OCSP_OIDS.ACCESS_METHOD) {
-          const location = desc.valueBlock.value[1];
-          if (location.idBlock.tagNumber === 6) {
-            const uri =
-              typeof location.valueBlock.value === "string"
-                ? location.valueBlock.value
-                : Buffer.from(location.valueBlock.valueHex).toString("utf-8");
-            if (/^https?:\/\//i.test(uri)) {
-              return uri;
-            }
-          }
+          const uri = RevocationChecker.extractHttpUri(desc.valueBlock.value[1]);
+          if (uri) return uri;
         }
       }
     } catch (e) {

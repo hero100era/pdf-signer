@@ -86,23 +86,14 @@ export class CertificateValidator {
   // ── Extended Key Usage ─────────────────────────────────────────────────
 
   static _validateExtendedKeyUsage(cert, log) {
-    const ekuExt = cert.extensions?.find(
-      (e) => e.extnID === CERTIFICATE_EXTENSIONS.EXTENDED_KEY_USAGE,
-    );
-    if (!ekuExt) return;
+    const ekus = CertificateUtils.getExtendedKeyUsages(cert);
+    if (ekus.length === 0) return;
 
-    try {
-      const ekuAsn1 = asn1js.fromBER(ekuExt.extnValue.valueBlock.valueHex);
-      const ekus = ekuAsn1.result.valueBlock.value.map((v) => v.valueBlock.toString());
+    const hasPdfSigning = ekus.includes(EXTENDED_KEY_USAGES.PDF_SIGNING);
+    const hasDocSigning = ekus.includes(EXTENDED_KEY_USAGES.DOCUMENT_SIGNING);
 
-      const hasPdfSigning = ekus.includes(EXTENDED_KEY_USAGES.PDF_SIGNING);
-      const hasDocSigning = ekus.includes(EXTENDED_KEY_USAGES.DOCUMENT_SIGNING);
-
-      if (!hasPdfSigning && !hasDocSigning && ekus.length > 0) {
-        log.warn("Certificate EKU does not explicitly include pdfSigning or documentSigning.");
-      }
-    } catch (e) {
-      log.warn(`Failed to parse EKU: ${e.message}`);
+    if (!hasPdfSigning && !hasDocSigning) {
+      log.warn("Certificate EKU does not explicitly include pdfSigning or documentSigning.");
     }
   }
 

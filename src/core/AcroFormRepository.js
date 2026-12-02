@@ -1,15 +1,12 @@
 import { PDFName, PDFDict, PDFArray, PDFNumber, PDFBool, PDFString, PDFHexString } from "pdf-lib";
-import { defaultLogger } from "../utils/Logger.js";
+
+const inheritedFieldTypes = new WeakMap();
 
 /**
  * Manages AcroForm access, field enumeration, and signature field naming.
  * Isolates AcroForm-related responsibilities.
  */
 export class AcroFormRepository {
-  constructor(options = {}) {
-    this.logger = options.logger || defaultLogger;
-  }
-
   /**
    * Get or create AcroForm in the PDF.
    * Ensures SigFlags includes bits 1 & 2 (SignaturesExist | AppendOnly) and Fields array exists.
@@ -86,9 +83,9 @@ export class AcroFormRepository {
       }
 
       if (effectiveFT && (!kids || kids.size() === 0 || field.has(PDFName.of("V")))) {
-        if (!ownFT && effectiveFT) {
+        if (!ownFT) {
           // Track effective inherited /FT without mutating the PDF dictionary
-          field.__inheritedFT = effectiveFT;
+          inheritedFieldTypes.set(field, effectiveFT);
         }
         result.push(field);
       }
@@ -99,7 +96,7 @@ export class AcroFormRepository {
    * Return the effective /FT PDFName string for a collected field.
    */
   static getEffectiveFieldType(field) {
-    const ft = field.get(PDFName.of("FT")) || field.__inheritedFT;
+    const ft = field.get(PDFName.of("FT")) || inheritedFieldTypes.get(field);
     return ft?.toString();
   }
 

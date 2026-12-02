@@ -36,14 +36,11 @@ export class PdfRevisionService {
     this.logger = options.logger || defaultLogger;
     this.incrementalUpdater =
       options.incrementalUpdater || new PdfIncrementalUpdater({ logger: this.logger });
-    this.acroFormRepository =
-      options.acroFormRepository || new AcroFormRepository({ logger: this.logger });
-    this.signatureFieldFactory =
-      options.signatureFieldFactory || new SignatureFieldFactory({ logger: this.logger });
+    this.acroFormRepository = options.acroFormRepository || new AcroFormRepository();
+    this.signatureFieldFactory = options.signatureFieldFactory || new SignatureFieldFactory();
     this.signatureDictionaryFactory =
       options.signatureDictionaryFactory ||
       new SignatureDictionaryFactory({
-        logger: this.logger,
         signaturePlaceholderSize: options.signaturePlaceholderSize,
       });
     this.dssRepository = options.dssRepository || new DssRepository({ logger: this.logger });
@@ -72,8 +69,15 @@ export class PdfRevisionService {
     const effectiveOptions = {
       ...options,
       ...safeMetadata,
-      signingTime: context.signingTime || safeMetadata.signingTime || options.signingTime || new Date(),
+      signingTime:
+        context.signingTime || safeMetadata.signingTime || options.signingTime || new Date(),
     };
+    if (
+      !(effectiveOptions.signingTime instanceof Date) ||
+      Number.isNaN(effectiveOptions.signingTime.getTime())
+    ) {
+      throw new ValidationError("signingTime must be a valid Date instance.");
+    }
 
     const isDocumentTimestamp = metadata?.isDocumentTimestamp === true;
 
@@ -86,15 +90,16 @@ export class PdfRevisionService {
     const hasExistingSignatures = this.acroFormRepository.hasSignedField(pdfDoc);
     this.acroFormRepository.getOrCreateAcroForm(pdfDoc);
 
-    // 2. Handle Appearance
+    // 2. Resolve page & rect once for non-timestamp signatures, then build appearance
+    let page = null;
+    let rect = [0, 0, 0, 0];
     let appearance = null;
-    if (!effectiveOptions.invisible && !isDocumentTimestamp) {
-      appearance = await this.appearanceBuilder.createAppearance(
-        pdfDoc,
-        effectiveOptions,
-        this._getPage.bind(this),
-        this._resolveRect.bind(this),
-      );
+    if (!isDocumentTimestamp) {
+      page = this._getPage(pdfDoc, effectiveOptions);
+      if (!effectiveOptions.invisible) {
+        rect = this._resolveRect(page, effectiveOptions);
+        appearance = await this.appearanceBuilder.createAppearance(pdfDoc, effectiveOptions, rect);
+      }
     }
 
     // 3. Create Signature Field and Dictionary
@@ -105,10 +110,10 @@ export class PdfRevisionService {
 
     const signatureFieldResult = await this.signatureFieldFactory.createSignatureField(pdfDoc, {
       fieldName,
-      options: effectiveOptions,
+      options: { ...effectiveOptions, isDocumentTimestamp },
       appearanceRef: appearance?.appearanceRef,
-      getPage: this._getPage.bind(this),
-      resolveRect: this._resolveRect.bind(this),
+      page,
+      rect,
     });
 
     const { sigDictRef } = isDocumentTimestamp
@@ -120,16 +125,16 @@ export class PdfRevisionService {
     // 4. Save PDF
     let pdfBytes;
 
-    const modifiedRefs = this._collectModifiedRefs(
-      pdfDoc,
-      signatureFieldResult.fieldRef,
-      sigDictRef,
-      appearance,
-      signatureFieldResult.modifiedPageRefs,
-    );
-
     if (hasExistingSignatures || isDocumentTimestamp) {
       this.logger.info("[PdfRevisionService] Using incremental update.");
+      const modifiedRefs = this._collectModifiedRefs(
+        pdfDoc,
+        signatureFieldResult.fieldRef,
+        sigDictRef,
+        appearance,
+        signatureFieldResult.modifiedPageRefs,
+        Boolean(context.ltvData),
+      );
       pdfBytes = await this.incrementalUpdater.saveIncremental(
         pdfDoc,
         context.pdfBuffer,
@@ -153,46 +158,24 @@ export class PdfRevisionService {
       byteRange: byteRangeInfo.byteRange,
       signatureOffset: byteRangeInfo.signatureOffset,
       signatureLength: byteRangeInfo.signatureLength,
-      pdfDoc,
-      modifiedRefs,
     });
   }
 
   /**
    * Append a VRI entry as an incremental revision.
-   * @param {PDFDocument} pdfDoc
+   * @param {import("./SignatureContext").SignatureContext} context
    * @param {Buffer} signedPdf - Current signed PDF bytes
    * @param {Buffer} cmsSignature - CMS signature bytes (for VRI hash)
-   * @param {object} ltvData - LTV data with certs, ocsps, crls
-   * @param {number} originalLargestObjNum - Largest object number before VRI changes
-   * @param {Date} [signingTime] - Reference timestamp for VRI /TU entry
    * @returns {Promise<Buffer>} Updated PDF bytes
    */
-  async appendVriRevision(
-    pdfDoc,
-    signedPdf,
-    cmsSignature,
-    ltvData,
-    originalLargestObjNum,
-    signingTime = new Date(),
-  ) {
+  async appendVriRevision(context, signedPdf, cmsSignature) {
+    const pdfDoc = await context.getPdfDoc();
+    const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
+
     const sigHash = computeVriHash(cmsSignature);
-    this.dssRepository.addVRI(pdfDoc, sigHash, ltvData, signingTime);
+    this.dssRepository.addVRI(pdfDoc, sigHash, context.ltvData, context.signingTime);
 
-    const modifiedRefs = [];
-    const catalogRef = resolveCatalogRef(pdfDoc);
-    if (catalogRef) modifiedRefs.push(catalogRef);
-
-    const dssRef = pdfDoc.catalog.get(PDFName.of("DSS"));
-    if (dssRef instanceof PDFRef) {
-      modifiedRefs.push(dssRef);
-      const dssDict = pdfDoc.context.lookupMaybe(dssRef, PDFDict);
-      const vriRef = dssDict?.get(PDFName.of("VRI"));
-      if (vriRef instanceof PDFRef) modifiedRefs.push(vriRef);
-    } else if (dssRef instanceof PDFDict) {
-      const vriRef = dssRef.get(PDFName.of("VRI"));
-      if (vriRef instanceof PDFRef) modifiedRefs.push(vriRef);
-    }
+    const modifiedRefs = this._collectDssRefs(pdfDoc, { includeCatalog: true });
 
     return this.incrementalUpdater.saveIncremental(
       pdfDoc,
@@ -202,7 +185,33 @@ export class PdfRevisionService {
     );
   }
 
-  _collectModifiedRefs(pdfDoc, signatureFieldRef, sigDictRef, appearance, modifiedPageRefs = []) {
+  _collectDssRefs(pdfDoc, { includeCatalog = false } = {}) {
+    const refs = [];
+    if (includeCatalog) {
+      const catalogRef = resolveCatalogRef(pdfDoc);
+      if (catalogRef) refs.push(catalogRef);
+    }
+    const dssEntry = pdfDoc.catalog.get(PDFName.of("DSS"));
+    if (dssEntry instanceof PDFRef) {
+      refs.push(dssEntry);
+      const dssDict = pdfDoc.context.lookupMaybe(dssEntry, PDFDict);
+      const vriRef = dssDict?.get(PDFName.of("VRI"));
+      if (vriRef instanceof PDFRef) refs.push(vriRef);
+    } else if (dssEntry instanceof PDFDict) {
+      const vriRef = dssEntry.get(PDFName.of("VRI"));
+      if (vriRef instanceof PDFRef) refs.push(vriRef);
+    }
+    return refs;
+  }
+
+  _collectModifiedRefs(
+    pdfDoc,
+    signatureFieldRef,
+    sigDictRef,
+    appearance,
+    modifiedPageRefs = [],
+    includeDss = false,
+  ) {
     const refs = new Set([signatureFieldRef, sigDictRef]);
     const catalogRef = resolveCatalogRef(pdfDoc);
     if (catalogRef) refs.add(catalogRef);
@@ -225,12 +234,8 @@ export class PdfRevisionService {
       if (fieldsRef instanceof PDFRef) refs.add(fieldsRef);
     }
 
-    const dssEntry = pdfDoc.catalog.get(PDFName.of("DSS"));
-    if (dssEntry instanceof PDFRef) {
-      refs.add(dssEntry);
-      const dssDict = pdfDoc.context.lookupMaybe(dssEntry, PDFDict);
-      const vriRef = dssDict?.get(PDFName.of("VRI"));
-      if (vriRef instanceof PDFRef) refs.add(vriRef);
+    if (includeDss) {
+      for (const ref of this._collectDssRefs(pdfDoc)) refs.add(ref);
     }
 
     return Array.from(refs);

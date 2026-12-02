@@ -1,5 +1,6 @@
 import { BufferUtils } from "../utils/BufferUtils.js";
-import { BYTE_RANGE_PATTERN } from "./constants.js";
+
+const ANCHORED_BYTE_RANGE_PATTERN = /^\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/;
 
 /**
  * Fallback regex-based signature extraction strategy.
@@ -11,14 +12,6 @@ import { BYTE_RANGE_PATTERN } from "./constants.js";
  * cannot be mis-paired with unrelated hex strings.
  */
 export class RegexExtractor {
-  /**
-   * @param {object} [options]
-   * @param {object} [options.logger]
-   */
-  constructor(options = {}) {
-    this.logger = options.logger;
-  }
-
   /**
    * Extract signatures from raw PDF bytes using regex pattern matching.
    * @param {Buffer} pdfBuffer
@@ -33,18 +26,22 @@ export class RegexExtractor {
       const dictBounds = this._findEnclosingDict(pdfBuffer, br.index);
       if (!dictBounds) continue;
 
-      const contentsHex = this._findContentsInRange(pdfBuffer, dictBounds.start, dictBounds.end);
-      if (!contentsHex) continue;
+      const contentsMatch = this._findContentsInRange(pdfBuffer, dictBounds.start, dictBounds.end);
+      if (!contentsMatch) continue;
 
-      const sigBuffer = Buffer.from(contentsHex, "hex");
+      const sigBuffer = Buffer.from(contentsMatch.hex, "hex");
       const signature = BufferUtils.trimAsn1Padding(sigBuffer);
 
-      // Extract /SubFilter and /Type from the same dictionary slice (bounded around non-hex regions)
-      const headerSlice = pdfBuffer
-        .subarray(dictBounds.start, Math.min(dictBounds.end, dictBounds.start + 4096))
+      // Extract /SubFilter and /Type from dictionary regions outside /Contents <...>
+      const beforeContents = pdfBuffer
+        .subarray(dictBounds.start, Math.min(contentsMatch.spanStart, dictBounds.start + 4096))
         .toString("latin1");
-      const subFilterMatch = /\/SubFilter\s*(\/[^\s/<>\[\]()]+)/.exec(headerSlice);
-      const typeMatch = /\/Type\s*\/([^\s/<>\[\]()]+)/.exec(headerSlice);
+      const afterContents = pdfBuffer
+        .subarray(contentsMatch.spanEnd, Math.min(dictBounds.end, contentsMatch.spanEnd + 4096))
+        .toString("latin1");
+      const headerSlice = `${beforeContents}\n${afterContents}`;
+      const subFilterMatch = /\/SubFilter\s*(\/[^\s/<>[\]()]+)/.exec(headerSlice);
+      const typeMatch = /\/Type\s*\/([^\s/<>[\]()]+)/.exec(headerSlice);
 
       results.push({
         byteRange: br.byteRange,
@@ -61,19 +58,60 @@ export class RegexExtractor {
   // ── Private helpers ──────────────────────────────────────────────────────
 
   _findEnclosingDict(pdfBuffer, pos) {
-    const dictStart = pdfBuffer.lastIndexOf(Buffer.from("<<"), pos);
+    const minStart = Math.max(0, pos - 256 * 1024);
+    let dictStart = -1;
+    let depth = 0;
+
+    for (let i = pos - 1; i >= minStart; i--) {
+      if (pdfBuffer[i] === 0x3e && i > 0 && pdfBuffer[i - 1] === 0x3e) {
+        depth++;
+        i--;
+      } else if (pdfBuffer[i] === 0x3c && i > 0 && pdfBuffer[i - 1] === 0x3c) {
+        if (depth === 0) {
+          dictStart = i - 1;
+          break;
+        }
+        depth--;
+        i--;
+      }
+    }
+
     if (dictStart === -1) return null;
 
+    const maxEnd = Math.min(pdfBuffer.length, dictStart + 256 * 1024);
     const endObj = pdfBuffer.indexOf(Buffer.from("endobj"), pos);
-    const dictEnd = pdfBuffer.indexOf(Buffer.from(">>"), pos);
-    const end =
-      dictEnd !== -1 && (endObj === -1 || dictEnd < endObj)
-        ? dictEnd + 2
-        : endObj !== -1
-          ? endObj
-          : Math.min(pdfBuffer.length, dictStart + 256 * 1024);
+    const scanLimit = endObj !== -1 && endObj < maxEnd ? endObj : maxEnd;
 
-    return { start: dictStart, end };
+    depth = 1;
+    for (let i = dictStart + 2; i < scanLimit; i++) {
+      const b = pdfBuffer[i];
+      if (b === 0x3c && i + 1 < scanLimit && pdfBuffer[i + 1] === 0x3c) {
+        depth++;
+        i++;
+      } else if (b === 0x3e && i + 1 < scanLimit && pdfBuffer[i + 1] === 0x3e) {
+        depth--;
+        i++;
+        if (depth === 0) {
+          return { start: dictStart, end: i + 1 };
+        }
+      } else if (b === 0x3c) {
+        // Skip single <...> hex string
+        const hexEnd = pdfBuffer.indexOf(0x3e, i + 1);
+        if (hexEnd === -1 || hexEnd >= scanLimit) break;
+        i = hexEnd;
+      } else if (b === 0x28) {
+        // Skip (...) PDF literal string (handling backslash escapes and nested parens)
+        let parenDepth = 1;
+        for (i = i + 1; i < scanLimit && parenDepth > 0; i++) {
+          if (pdfBuffer[i] === 0x5c) i++;
+          else if (pdfBuffer[i] === 0x28) parenDepth++;
+          else if (pdfBuffer[i] === 0x29) parenDepth--;
+        }
+        i--;
+      }
+    }
+
+    return { start: dictStart, end: scanLimit };
   }
 
   _findByteRanges(pdfBuffer) {
@@ -89,7 +127,7 @@ export class RegexExtractor {
       const sliceEnd = Math.min(pdfBuffer.length, pos + maxSlice);
       const slice = pdfBuffer.subarray(pos, sliceEnd).toString("latin1");
 
-      const match = BYTE_RANGE_PATTERN.exec(slice);
+      const match = ANCHORED_BYTE_RANGE_PATTERN.exec(slice);
       if (match) {
         results.push({
           index: pos,
@@ -97,7 +135,7 @@ export class RegexExtractor {
         });
       }
 
-      searchStart = pos + 1;
+      searchStart = pos + needle.length;
     }
 
     return results;
@@ -126,12 +164,12 @@ export class RegexExtractor {
       if (cursor < rangeEnd && pdfBuffer[cursor] === 0x3c) {
         // '<'
         const hexStart = cursor + 1;
-        const hexEnd = pdfBuffer.indexOf(Buffer.from(">"), hexStart);
-        if (hexEnd !== -1 && hexEnd <= rangeEnd) {
+        const hexEnd = pdfBuffer.indexOf(0x3e, hexStart);
+        if (hexEnd !== -1 && hexEnd < rangeEnd) {
           const rawHex = pdfBuffer.subarray(hexStart, hexEnd).toString("latin1");
           const cleaned = rawHex.replace(/\s+/g, "");
           if (cleaned.length > 0 && /^[0-9a-fA-F]+$/.test(cleaned)) {
-            return cleaned;
+            return { hex: cleaned, spanStart: pos, spanEnd: hexEnd + 1 };
           }
         }
       }

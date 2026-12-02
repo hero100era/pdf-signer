@@ -100,7 +100,7 @@ export function getHashAlgorithm(algorithm) {
 }
 
 export function getNodeHashName(algorithm) {
-  return getHashAlgorithm(algorithm).replaceAll("-", "").toLowerCase();
+  return normalizeHashName(getHashAlgorithm(algorithm));
 }
 
 /**
@@ -163,9 +163,9 @@ export function computeVriHash(cmsSignature) {
 }
 
 export const PSS_SALT_LENGTHS = {
-  "SHA-256": 32,
-  "SHA-384": 48,
-  "SHA-512": 64,
+  sha256: 32,
+  sha384: 48,
+  sha512: 64,
 };
 
 /** Map hash-algorithm OIDs to Node.js crypto hash names. */

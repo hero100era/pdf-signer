@@ -8,17 +8,6 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { EIDAS_LEVELS } from "./eidas.js";
 import { CMS_CONTENT_TYPES } from "./oids.js";
 
-function normalizeTrustedCerts(certs) {
-  if (!certs) return [];
-  if (typeof certs === "string") return CertificateUtils.parsePemChain(certs);
-  if (Array.isArray(certs)) {
-    return certs.flatMap((c) =>
-      typeof c === "string" ? CertificateUtils.parsePemChain(c) : [c],
-    );
-  }
-  return [certs];
-}
-
 /**
  * Verifies digital signatures in PDF documents.
  */
@@ -35,8 +24,8 @@ export class SignatureVerifier {
    */
   constructor(options = {}) {
     this.verifyChain = options.verifyChain ?? true;
-    this.trustedCerts = normalizeTrustedCerts(options.trustedCerts);
-    this.trustedTsaCerts = normalizeTrustedCerts(options.trustedTsaCerts);
+    this.trustedCerts = CertificateUtils.normalizeCertificates(options.trustedCerts);
+    this.trustedTsaCerts = CertificateUtils.normalizeCertificates(options.trustedTsaCerts);
     this.checkDate = options.checkDate || null;
     this.logger = options.logger || defaultLogger;
     this.extractor = options.deps?.extractor || new SignatureExtractor({ logger: this.logger });
@@ -111,7 +100,10 @@ export class SignatureVerifier {
     }
     const [offset1, length1, offset2, length2] = byteRange;
     if (!byteRange.every((n) => Number.isSafeInteger(n) && n >= 0)) {
-      return { valid: false, reason: "Invalid ByteRange: offsets and lengths must be non-negative integers" };
+      return {
+        valid: false,
+        reason: "Invalid ByteRange: offsets and lengths must be non-negative integers",
+      };
     }
     if (offset1 !== 0) {
       return { valid: false, reason: `Invalid ByteRange: first offset must be 0, got ${offset1}` };
@@ -169,22 +161,32 @@ export class SignatureVerifier {
       };
     }
 
-    const verifyParams = {
-      signer: 0,
-      data: BufferUtils.toArrayBuffer(bytesToVerify),
-      checkChain: this.verifyChain,
-    };
-    if (this.trustedCerts.length > 0) {
-      verifyParams.trustedCerts = this.trustedCerts;
-    }
-    if (this.checkDate) {
-      verifyParams.checkDate = this.checkDate;
-    }
+    const subFilter = SignatureComplianceAnalyzer.normalizeSubFilter(sigInfo.subFilter);
+    const isDocTimeStamp = sigInfo.type === "DocTimeStamp" || subFilter === "ETSI.RFC3161";
 
-    const result = await signedData.verify(verifyParams);
+    let isValid = false;
+    let failureReason = null;
 
-    const isValid =
-      result === true || (result != null && typeof result === "object" && result.result === true);
+    if (!isDocTimeStamp) {
+      const verifyParams = {
+        signer: 0,
+        data: BufferUtils.toArrayBuffer(bytesToVerify),
+        checkChain: this.verifyChain,
+      };
+      if (this.trustedCerts.length > 0) {
+        verifyParams.trustedCerts = this.trustedCerts;
+      }
+      if (this.checkDate) {
+        verifyParams.checkDate = this.checkDate;
+      }
+
+      const result = await signedData.verify(verifyParams);
+      isValid =
+        result === true || (result != null && typeof result === "object" && result.result === true);
+      if (!isValid) {
+        failureReason = result?.resultMessage || "CMS signature verification failed";
+      }
+    }
 
     const eidasCompliance = await this.complianceAnalyzer.analyze(
       sigInfo,
@@ -192,6 +194,13 @@ export class SignatureVerifier {
       bytesToVerify,
       pdfDoc,
     );
+
+    if (isDocTimeStamp) {
+      isValid = eidasCompliance.timestampValid;
+      if (!isValid) {
+        failureReason = eidasCompliance.timestampError || "Document timestamp verification failed";
+      }
+    }
 
     // eIDAS: For T-level and above, timestamp MUST be valid
     if (
@@ -213,6 +222,7 @@ export class SignatureVerifier {
 
     return {
       valid: isValid,
+      ...(isValid ? {} : { reason: failureReason }),
       signerInfo: sigInfo,
       fieldName: sigInfo.fieldName,
       coversWholeDocument: rangeCheck.coversWholeDocument,

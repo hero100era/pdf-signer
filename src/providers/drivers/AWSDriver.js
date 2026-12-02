@@ -41,8 +41,7 @@ export const awsDriver = {
       );
     }
 
-    const SignCommand =
-      client.SignCommand || (await import("@aws-sdk/client-kms")).SignCommand;
+    const SignCommand = client.SignCommand || (await import("@aws-sdk/client-kms")).SignCommand;
     const response = await client.kmsClient.send(
       new SignCommand({
         KeyId: client.keyId,

@@ -4,12 +4,8 @@ import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import { CryptoError, PdfSignerError } from "./Errors.js";
 import { BufferUtils } from "./BufferUtils.js";
-import {
-  CERTIFICATE_EXTENSIONS,
-  CMS_CONTENT_TYPES,
-  EXTENDED_KEY_USAGES,
-  TST_CONTENT_TYPES,
-} from "../core/oids.js";
+import { CertificateUtils } from "./CertificateUtils.js";
+import { CMS_CONTENT_TYPES, EXTENDED_KEY_USAGES, TST_CONTENT_TYPES } from "../core/oids.js";
 
 /**
  * RFC 3161 Timestamp Authority protocol handler
@@ -175,8 +171,9 @@ export class RFC3161Protocol {
       const tstInfo = new pkijs.TSTInfo({ schema: tstInfoAsn1.result });
 
       // 0. Cryptographic Signature Verification
-      // Note: RFC 3161 TimeStampToken is an ENCAPSULATED SignedData (signing TSTInfo eContent).
-      // Do NOT pass external signedContent as `data`, otherwise pkijs hashes the wrong payload.
+      // Note: pkijs SignedData.verify() on an encapsulated TSTInfo token first checks
+      // tstInfo.verify({ data }) against the external timestamped payload (`signedContent`)
+      // before switching `data` to encapContentInfo.eContent to verify the TSA CMS signature.
       if (options.verifySignature) {
         try {
           const trustedCerts = options.trustedCerts || [];
@@ -303,30 +300,14 @@ export class RFC3161Protocol {
   }
 
   static _hasTimeStampingEku(cert) {
-    const ekuExt = cert?.extensions?.find(
-      (e) => e.extnID === CERTIFICATE_EXTENSIONS.EXTENDED_KEY_USAGE,
-    );
-    if (!ekuExt) return false;
-    try {
-      const parsed = asn1js.fromBER(ekuExt.extnValue.valueBlock.valueHex);
-      if (parsed.offset === -1) return false;
-      const ekus = parsed.result.valueBlock.value.map((v) => v.valueBlock.toString());
-      return ekus.includes(EXTENDED_KEY_USAGES.TIME_STAMPING);
-    } catch {
-      return false;
-    }
+    return CertificateUtils.getExtendedKeyUsages(cert).includes(EXTENDED_KEY_USAGES.TIME_STAMPING);
   }
 
   static _encodeLength(length) {
     if (length < 0x80) return Buffer.from([length]);
     if (length < 0x100) return Buffer.from([0x81, length]);
     if (length < 0x10000) return Buffer.from([0x82, (length >>> 8) & 0xff, length & 0xff]);
-    return Buffer.from([
-      0x83,
-      (length >>> 16) & 0xff,
-      (length >>> 8) & 0xff,
-      length & 0xff,
-    ]);
+    return Buffer.from([0x83, (length >>> 16) & 0xff, (length >>> 8) & 0xff, length & 0xff]);
   }
 
   static _encodeTLV(tag, value) {

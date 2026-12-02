@@ -1,5 +1,4 @@
-import { PDFName, PDFArray, PDFString, PDFHexString, PDFNumber } from "pdf-lib";
-import { defaultLogger } from "../utils/Logger.js";
+import { PDFName, PDFString, PDFHexString, PDFNumber } from "pdf-lib";
 import {
   BYTERANGE_PLACEHOLDER,
   SIGNATURE_PLACEHOLDER_SIZE_DEFAULT,
@@ -12,29 +11,35 @@ import {
  */
 export class SignatureDictionaryFactory {
   constructor(options = {}) {
-    this.logger = options.logger || defaultLogger;
     this.placeholderSize = options.signaturePlaceholderSize || SIGNATURE_PLACEHOLDER_SIZE_DEFAULT;
   }
 
-  /**
-   * Create signature dictionary (/Type /Sig)
-   */
-  createSignatureDictionary(pdfDoc, options) {
-    const placeholder = Buffer.alloc(this.placeholderSize / 2, 0);
-
-    const sigDict = pdfDoc.context.obj({
-      Type: PDFName.of("Sig"),
+  _createBaseDictionary(pdfDoc, { type, subFilter, placeholderSize }) {
+    const size = placeholderSize || this.placeholderSize;
+    return pdfDoc.context.obj({
+      Type: PDFName.of(type),
       Filter: PDFName.of("Adobe.PPKLite"),
-      SubFilter: PDFName.of(options.subFilter || "ETSI.CAdES.detached"),
+      SubFilter: PDFName.of(subFilter),
       ByteRange: pdfDoc.context.obj([
         PDFNumber.of(0),
         PDFNumber.of(BYTERANGE_PLACEHOLDER),
         PDFNumber.of(BYTERANGE_PLACEHOLDER),
         PDFNumber.of(BYTERANGE_PLACEHOLDER),
       ]),
-      Contents: PDFHexString.of(placeholder.toString("hex")),
-      M: PDFString.of(formatPDFDate(options.signingTime || new Date())),
+      Contents: PDFHexString.of("0".repeat(size)),
     });
+  }
+
+  /**
+   * Create signature dictionary (/Type /Sig)
+   */
+  createSignatureDictionary(pdfDoc, options = {}) {
+    const sigDict = this._createBaseDictionary(pdfDoc, {
+      type: "Sig",
+      subFilter: options.subFilter || "ETSI.CAdES.detached",
+      placeholderSize: options.signaturePlaceholderSize,
+    });
+    sigDict.set(PDFName.of("M"), PDFString.of(formatPDFDate(options.signingTime || new Date())));
 
     if (options.reason) sigDict.set(PDFName.of("Reason"), PDFString.of(options.reason));
     if (options.location) sigDict.set(PDFName.of("Location"), PDFString.of(options.location));
@@ -48,21 +53,11 @@ export class SignatureDictionaryFactory {
    * For PAdES-LTA compliance.
    */
   createDocumentTimestampDictionary(pdfDoc, options = {}) {
-    const size = options.signaturePlaceholderSize || this.placeholderSize || 8192;
-
-    const sigDict = pdfDoc.context.obj({
-      Type: PDFName.of("DocTimeStamp"),
-      Filter: PDFName.of("Adobe.PPKLite"),
-      SubFilter: PDFName.of("ETSI.RFC3161"),
-      Contents: PDFHexString.of("0".repeat(size)),
-      ByteRange: PDFArray.withContext(pdfDoc.context),
+    const sigDict = this._createBaseDictionary(pdfDoc, {
+      type: "DocTimeStamp",
+      subFilter: "ETSI.RFC3161",
+      placeholderSize: options.signaturePlaceholderSize,
     });
-
-    // Add ByteRange placeholder
-    sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(0));
-    sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
-    sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
-    sigDict.get(PDFName.of("ByteRange")).push(PDFNumber.of(BYTERANGE_PLACEHOLDER));
 
     const sigDictRef = pdfDoc.context.register(sigDict);
     return { sigDictRef, sigDict };

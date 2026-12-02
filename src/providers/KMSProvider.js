@@ -1,7 +1,9 @@
 // src/providers/KMSProvider.js
+import crypto from "crypto";
 import { CertificateUtils } from "../utils/CertificateUtils.js";
-import { ValidationError, createMissingConfigError } from "../utils/Errors.js";
-import { BaseKMSProvider } from "./BaseKMSProvider.js";
+import { CryptoError, PdfSignerError, ValidationError } from "../utils/Errors.js";
+import { assertSupportedSignatureAlgorithm, getNodeHashName } from "../core/algorithms.js";
+import { BaseProvider } from "./BaseProvider.js";
 
 /**
  * Unified KMS signing provider — one class for all cloud KMS backends.
@@ -12,7 +14,7 @@ import { BaseKMSProvider } from "./BaseKMSProvider.js";
  *
  * Drivers in ./drivers/: AWSDriver, CloudKMSDriver, AzureKeyVaultDriver.
  */
-export class KMSProvider extends BaseKMSProvider {
+export class KMSProvider extends BaseProvider {
   constructor(config) {
     super(config);
     if (!config?.driver) {
@@ -25,7 +27,10 @@ export class KMSProvider extends BaseKMSProvider {
   async initialize() {
     try {
       if (!this.config.certificatePem) {
-        throw createMissingConfigError(this.constructor.name, "certificatePem");
+        throw new ValidationError(
+          "KMSProvider requires certificatePem configuration. " +
+            "KMS providers manage private keys remotely, but you must provide the certificate.",
+        );
       }
 
       this._client = await this.driver.createClient(this.config);
@@ -46,20 +51,12 @@ export class KMSProvider extends BaseKMSProvider {
       // Always include leaf certificatePem, deduplicate by DER bytes, and sort leaf-first
       const rawPems = [
         this.config.certificatePem,
-        ...(Array.isArray(this.config.certificateChainPems) ? this.config.certificateChainPems : []),
+        ...(Array.isArray(this.config.certificateChainPems)
+          ? this.config.certificateChainPems
+          : []),
       ];
-      const seenDer = new Set();
-      const uniqueCerts = [];
-      for (const pem of rawPems) {
-        for (const cert of CertificateUtils.parsePemChain(pem)) {
-          const derHex = CertificateUtils.toDer(cert).toString("hex");
-          if (!seenDer.has(derHex)) {
-            seenDer.add(derHex);
-            uniqueCerts.push(cert);
-          }
-        }
-      }
-      const sortedChain = CertificateUtils.sortChain(uniqueCerts);
+      const certs = rawPems.flatMap((pem) => CertificateUtils.parsePemChain(pem));
+      const sortedChain = CertificateUtils.deduplicateAndSortChain(certs);
       await this.finalizeCertificates(sortedChain, { skipValidation: false });
       this.markInitialized(sortedChain[0]);
     } catch (error) {
@@ -86,9 +83,17 @@ export class KMSProvider extends BaseKMSProvider {
     }
   }
 
-  async performSign(dataToSign, algorithm) {
-    const digest = this.computeDigest(dataToSign, algorithm);
-    return this.driver.signDigest(this._client, digest, algorithm);
+  async sign(dataToSign, algorithm = "SHA256withRSA") {
+    this.ensureInitialized();
+    assertSupportedSignatureAlgorithm(algorithm);
+
+    try {
+      const digest = crypto.createHash(getNodeHashName(algorithm)).update(dataToSign).digest();
+      return await this.driver.signDigest(this._client, digest, algorithm);
+    } catch (error) {
+      if (error instanceof PdfSignerError) throw error;
+      throw new CryptoError(`KMS signing failed: ${error.message}`, "sign", error);
+    }
   }
 
   async destroy() {

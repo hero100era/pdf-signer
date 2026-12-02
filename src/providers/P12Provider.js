@@ -12,17 +12,6 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
 export class P12Provider extends BaseLocalKeyProvider {
-  constructor(config) {
-    super(config);
-    this.privateKey = null;
-  }
-
-  async initialize() {
-    await this._runInit({
-      skipValidation: this.config.skipCertValidation === true,
-    });
-  }
-
   async loadKeyMaterial() {
     const rawBuffer = await resolveFileOrInline(this.config, "p12Path", "p12Buffer");
 
@@ -72,9 +61,7 @@ export class P12Provider extends BaseLocalKeyProvider {
       );
     }
 
-    const certs = (
-      p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || []
-    )
+    const certs = (p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || [])
       .filter((b) => b && b.cert)
       .map((b) => {
         const der = forge.asn1.toDer(forge.pki.certificateToAsn1(b.cert)).getBytes();
@@ -92,10 +79,5 @@ export class P12Provider extends BaseLocalKeyProvider {
       this.config.password = null;
       this.config.p12Buffer = null;
     }
-  }
-
-  async cleanupKeyMaterial() {
-    this.privateKey = null;
-    this.clearSensitiveData();
   }
 }

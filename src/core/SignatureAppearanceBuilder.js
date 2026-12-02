@@ -22,7 +22,7 @@ export class SignatureAppearanceBuilder {
    * @param {Object} options - Options with appearanceImage (Buffer or file path)
    * @returns {Promise<{ appearanceRef: PDFRef, imageRef?: PDFRef }>}
    */
-  async createImageAppearance(pdfDoc, options, getPage, resolveRect) {
+  async createImageAppearance(pdfDoc, options, rect) {
     let imageBuffer = options.appearanceImage;
 
     // Validate imageBuffer type
@@ -34,7 +34,10 @@ export class SignatureAppearanceBuilder {
       const fs = await import("fs").then((m) => m.promises);
       const stat = await fs.stat(imageBuffer);
       if (!stat.isFile()) {
-        throw new StructureError("appearanceImage path is not a regular file", "invalid-image-type");
+        throw new StructureError(
+          "appearanceImage path is not a regular file",
+          "invalid-image-type",
+        );
       }
       if (stat.size === 0) {
         throw new StructureError("appearanceImage buffer is empty", "empty-image");
@@ -67,30 +70,15 @@ export class SignatureAppearanceBuilder {
       );
     }
 
-    // Embed image and create appearance
-    const page = getPage(pdfDoc, options);
-    const rect = resolveRect(page, options);
-    const width = Math.max(1, rect[2] - rect[0]);
-    const height = Math.max(1, rect[3] - rect[1]);
-
-    // Determine image type from buffer
-    let embeddedImage;
+    // Determine image type from buffer magic bytes before embedding
+    let formatLabel;
+    let embedFn;
     if (imageBuffer.length >= 2 && imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8) {
-      // JPEG
-      try {
-        embeddedImage = await pdfDoc.embedJpg(imageBuffer);
-      } catch (embedError) {
-        this.logger.warn(`JPEG embedding failed, falling back to text: ${embedError.message}`);
-        return await this.createDefaultTextAppearance(pdfDoc, options, getPage, resolveRect);
-      }
+      formatLabel = "JPEG";
+      embedFn = () => pdfDoc.embedJpg(imageBuffer);
     } else if (imageBuffer.length >= 8 && imageBuffer.subarray(0, 8).equals(PNG_MAGIC)) {
-      // PNG
-      try {
-        embeddedImage = await pdfDoc.embedPng(imageBuffer);
-      } catch (embedError) {
-        this.logger.warn(`PNG embedding failed, falling back to text: ${embedError.message}`);
-        return await this.createDefaultTextAppearance(pdfDoc, options, getPage, resolveRect);
-      }
+      formatLabel = "PNG";
+      embedFn = () => pdfDoc.embedPng(imageBuffer);
     } else {
       throw new StructureError(
         "Unsupported image format - use JPEG or PNG",
@@ -98,9 +86,22 @@ export class SignatureAppearanceBuilder {
       );
     }
 
+    let embeddedImage;
+    try {
+      embeddedImage = await embedFn();
+    } catch (embedError) {
+      this.logger.warn(
+        `${formatLabel} embedding failed, falling back to text: ${embedError.message}`,
+      );
+      return this.createDefaultTextAppearance(pdfDoc, options, rect);
+    }
+
     // Serialize the image into pdfDoc.context immediately so incremental saves include it
     await embeddedImage.embed();
     const imageRef = embeddedImage.ref;
+
+    const width = Math.max(1, rect[2] - rect[0]);
+    const height = Math.max(1, rect[3] - rect[1]);
 
     // Create form XObject with the image
     const content = `q ${width} 0 0 ${height} 0 0 cm /Image Do Q`;
@@ -122,9 +123,7 @@ export class SignatureAppearanceBuilder {
    *
    * @returns {Promise<{ appearanceRef: PDFRef, imageRef?: PDFRef }>}
    */
-  async createDefaultTextAppearance(pdfDoc, options, getPage, resolveRect) {
-    const page = getPage(pdfDoc, options);
-    const rect = resolveRect(page, options);
+  async createDefaultTextAppearance(pdfDoc, options, rect) {
     const width = Math.max(1, rect[2] - rect[0]);
     const height = Math.max(1, rect[3] - rect[1]);
 
@@ -161,7 +160,7 @@ export class SignatureAppearanceBuilder {
    *
    * All modes return the same shape: { appearanceRef, imageRef? }
    */
-  async createAppearance(pdfDoc, options, getPage, resolveRect) {
+  async createAppearance(pdfDoc, options, rect) {
     // Mode 1: Use pre-built custom appearance stream
     if (options.appearanceStream) {
       this.logger.trace("Using custom appearance stream");
@@ -172,11 +171,11 @@ export class SignatureAppearanceBuilder {
     // Mode 2: Use custom image (e.g., scanned handwritten signature)
     if (options.appearanceImage) {
       this.logger.trace("Using custom appearance image");
-      return await this.createImageAppearance(pdfDoc, options, getPage, resolveRect);
+      return this.createImageAppearance(pdfDoc, options, rect);
     }
 
     // Mode 3: Generate default text appearance
-    return await this.createDefaultTextAppearance(pdfDoc, options, getPage, resolveRect);
+    return this.createDefaultTextAppearance(pdfDoc, options, rect);
   }
 
   _sanitizeAppearanceText(text) {

@@ -18,25 +18,15 @@ import { getHashOID, normalizeHashName, PSS_SALT_LENGTHS } from "./algorithms.js
 import { SIGNATURE_ALGORITHMS } from "./oids.js";
 import { CryptoError } from "../utils/Errors.js";
 
-const NORMALIZED_TO_CANONICAL_HASH = {
-  sha256: "SHA-256",
-  sha384: "SHA-384",
-  sha512: "SHA-512",
-};
-
-function resolveCanonicalHash(hashAlgorithm) {
-  if (typeof hashAlgorithm === "string" && PSS_SALT_LENGTHS[hashAlgorithm] !== undefined) {
-    return hashAlgorithm;
-  }
+function resolveNormalizedHash(hashAlgorithm) {
   try {
-    const canonical = NORMALIZED_TO_CANONICAL_HASH[normalizeHashName(hashAlgorithm)];
-    if (canonical) return canonical;
+    const normalized = normalizeHashName(hashAlgorithm);
+    if (PSS_SALT_LENGTHS[normalized] !== undefined) return normalized;
   } catch {
     // Fall through to throw descriptive CryptoError below
   }
   throw new CryptoError(
-    `PSS salt length unknown for hash algorithm "${hashAlgorithm}". ` +
-      `Supported: ${Object.keys(PSS_SALT_LENGTHS).join(", ")}`,
+    `PSS salt length unknown for hash algorithm "${hashAlgorithm}". Supported: sha256, sha384, sha512`,
     "pss_params",
   );
 }
@@ -48,8 +38,7 @@ function resolveCanonicalHash(hashAlgorithm) {
  * Throws with a descriptive message if the hash is unsupported.
  */
 export function getSaltLength(hashAlgorithm) {
-  const canonical = resolveCanonicalHash(hashAlgorithm);
-  return PSS_SALT_LENGTHS[canonical];
+  return PSS_SALT_LENGTHS[resolveNormalizedHash(hashAlgorithm)];
 }
 
 // ── Node.js crypto target (BaseLocalKeyProvider) ────────────────────────────
@@ -79,21 +68,21 @@ export function buildNodePSSOptions(hashAlgorithm, privateKey) {
  *   - 8 bytes on 64-bit Unix/macOS (LP64) (24-byte struct)
  */
 export function buildPKCS11PSSParams(hashAlgorithm, Pkcs11js) {
-  const canonical = resolveCanonicalHash(hashAlgorithm);
+  const normalized = resolveNormalizedHash(hashAlgorithm);
   const mgfMap = {
-    "SHA-256": Pkcs11js.CKG_MGF1_SHA256,
-    "SHA-384": Pkcs11js.CKG_MGF1_SHA384,
-    "SHA-512": Pkcs11js.CKG_MGF1_SHA512,
+    sha256: Pkcs11js.CKG_MGF1_SHA256,
+    sha384: Pkcs11js.CKG_MGF1_SHA384,
+    sha512: Pkcs11js.CKG_MGF1_SHA512,
   };
   const hashMap = {
-    "SHA-256": Pkcs11js.CKM_SHA256,
-    "SHA-384": Pkcs11js.CKM_SHA384,
-    "SHA-512": Pkcs11js.CKM_SHA512,
+    sha256: Pkcs11js.CKM_SHA256,
+    sha384: Pkcs11js.CKM_SHA384,
+    sha512: Pkcs11js.CKM_SHA512,
   };
 
-  const hashAlg = hashMap[canonical];
-  const mgf = mgfMap[canonical];
-  const sLen = getSaltLength(canonical);
+  const hashAlg = hashMap[normalized];
+  const mgf = mgfMap[normalized];
+  const sLen = PSS_SALT_LENGTHS[normalized];
 
   if (hashAlg === undefined || mgf === undefined) {
     throw new CryptoError(
@@ -129,8 +118,8 @@ export function buildPKCS11PSSParams(hashAlgorithm, Pkcs11js) {
  * signerInfo.signatureAlgorithm.algorithmParams.
  */
 export function buildCMSBuilderPSSParams(hashAlgorithm) {
-  const canonical = resolveCanonicalHash(hashAlgorithm);
-  const hashOID = getHashOID(canonical);
+  const normalized = resolveNormalizedHash(hashAlgorithm);
+  const hashOID = getHashOID(normalized);
 
   const mgf1Params = new pkijs.AlgorithmIdentifier({
     algorithmId: hashOID,
@@ -146,7 +135,7 @@ export function buildCMSBuilderPSSParams(hashAlgorithm) {
       algorithmId: SIGNATURE_ALGORITHMS.MGF1,
       algorithmParams: mgf1Params.toSchema(),
     }),
-    saltLength: getSaltLength(canonical),
+    saltLength: PSS_SALT_LENGTHS[normalized],
     trailerField: 1,
   });
 

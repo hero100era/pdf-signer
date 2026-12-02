@@ -112,21 +112,8 @@ export class ByteRangeManager {
    * Insert the DER-encoded CMS signature into the placeholder position.
    * Zero-pads if the signature is shorter than the placeholder.
    */
-  static insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength, precomputedHex) {
-    if (precomputedHex !== undefined && precomputedHex !== null) {
-      if (
-        typeof precomputedHex !== "string" ||
-        precomputedHex.length % 2 !== 0 ||
-        !/^[0-9a-fA-F]+$/.test(precomputedHex)
-      ) {
-        throw new CryptoError(
-          "precomputedHex must be a valid even-length hexadecimal string",
-          "signature-insert",
-        );
-      }
-    }
-
-    const signatureHex = precomputedHex || signatureDER.toString("hex");
+  static insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength) {
+    const signatureHex = signatureDER.toString("hex");
 
     if (signatureHex.length > signatureLength) {
       throw new CryptoError(

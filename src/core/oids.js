@@ -99,8 +99,6 @@ export const CERTIFICATE_EXTENSIONS = {
   CRL_DISTRIBUTION_POINTS: "2.5.29.31",
   /** Delta CRL Indicator */
   DELTA_CRL_INDICATOR: "2.5.29.27",
-  /** Issuing Distribution Point */
-  ISSUING_DISTRIBUTION_POINT: "2.5.29.28",
 };
 
 // ============================================================================
@@ -109,14 +107,6 @@ export const CERTIFICATE_EXTENSIONS = {
 export const CERTIFICATE_ATTRIBUTES = {
   /** Common Name (CN) */
   COMMON_NAME: "2.5.4.3",
-  /** Organization (O) */
-  ORGANIZATION: "2.5.4.10",
-  /** Organizational Unit (OU) */
-  ORGANIZATIONAL_UNIT: "2.5.4.11",
-  /** Country (C) */
-  COUNTRY: "2.5.4.6",
-  /** Email Address (legacy, in subject) */
-  EMAIL: "1.2.840.113549.1.9.1",
 };
 
 // ============================================================================
@@ -125,8 +115,6 @@ export const CERTIFICATE_ATTRIBUTES = {
 export const EXTENDED_KEY_USAGES = {
   /** id-kp-timeStamping - RFC 3161 TSA signing */
   TIME_STAMPING: "1.3.6.1.5.5.7.3.8",
-  /** id-kp-OCSPSigning - Delegated OCSP responder signing */
-  OCSP_SIGNING: "1.3.6.1.5.5.7.3.9",
   /** id-kp-documentSigning - Document signing (general) */
   DOCUMENT_SIGNING: "1.3.6.1.5.5.7.3.36",
   /** id-kp-pdfSigning - PDF signing (Adobe-specific) */
@@ -158,10 +146,6 @@ export const EIDAS_POLICY_OIDS = {
 export const QC_STATEMENT_OIDS = {
   /** id-etsi-qcs-QcCompliance - QC compliance statement */
   QC_COMPLIANCE: "0.4.0.1862.1.1",
-  /** id-etsi-qcs-QcLimitValue - QC limit value */
-  QC_LIMIT_VALUE: "0.4.0.1862.1.2",
-  /** id-etsi-qcs-QcRetentionPeriod - QC retention period */
-  QC_RETENTION_PERIOD: "0.4.0.1862.1.3",
   /** id-etsi-qcs-QcSSCD - QC SSCD (Secure Signature Creation Device) */
   QC_SSCD: "0.4.0.1862.1.4",
   /** id-etsi-qcs-QcPDS - QC PDS (Policy Document Statement) */
@@ -178,8 +162,6 @@ export const OCSP_OIDS = {
   ACCESS_METHOD: "1.3.6.1.5.5.7.48.1",
   /** id-pkix-ocsp-basic - Basic OCSP response format */
   BASIC_RESPONSE_FORMAT: "1.3.6.1.5.5.7.48.1.1",
-  /** id-pkix-ocsp-nonce - OCSP nonce extension */
-  NONCE: "1.3.6.1.5.5.7.48.1.2",
 };
 
 // ============================================================================
@@ -206,8 +188,6 @@ export const EC_CURVES = {
   P384: "1.3.132.0.34",
   /** P-521 (secp521r1) */
   P521: "1.3.132.0.35",
-  /** Ed25519 (legacy alias; prefer PUBLIC_KEY_ALGORITHMS.ED25519) */
-  ED25519: "1.3.101.112",
 };
 
 /** Curve OID → human-readable name and bit length */
@@ -215,7 +195,7 @@ export const EC_CURVE_INFO = {
   [EC_CURVES.P256]: { name: "P-256", length: 256 },
   [EC_CURVES.P384]: { name: "P-384", length: 384 },
   [EC_CURVES.P521]: { name: "P-521", length: 521 },
-  [EC_CURVES.ED25519]: { name: "Ed25519", length: 256 },
+  [PUBLIC_KEY_ALGORITHMS.ED25519]: { name: "Ed25519", length: 256 },
 };
 
 // ============================================================================

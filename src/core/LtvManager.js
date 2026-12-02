@@ -52,7 +52,7 @@ export class LtvManager {
         continue;
       }
 
-      const issuer = bySubject.get(issuerHex) || pkijsChain[i + 1] || null;
+      const issuer = bySubject.get(issuerHex) || null;
       if (!issuer || CertificateUtils.getSubjectHex(issuer) !== issuerHex) {
         const cn = CertificateUtils.getSubjectCN(cert);
         const msg = `cert ${i} (${cn}): Issuer certificate missing from chain; cannot verify revocation.`;
@@ -68,12 +68,14 @@ export class LtvManager {
       targets.map(({ cert, issuer, index }) => this._checkRevocation(cert, issuer, index)),
     );
 
-    const certResults = Array.from({ length: targets.length }, () => null);
+    const ocsps = [];
+    const crls = [];
     const failureMessages = [...missingIssuerMessages];
 
     settled.forEach((result, i) => {
       if (result.status === "fulfilled") {
-        certResults[i] = result.value;
+        if (result.value?.ocsps) ocsps.push(...result.value.ocsps);
+        if (result.value?.crls) crls.push(...result.value.crls);
         return;
       }
       const error =
@@ -85,14 +87,6 @@ export class LtvManager {
       failureMessages.push(msg);
       this.logger.warn(`[LtvManager] Revocation check failed for ${msg}`);
     });
-
-    const ocsps = [];
-    const crls = [];
-    for (const res of certResults) {
-      if (!res) continue;
-      if (res.ocsps) ocsps.push(...res.ocsps);
-      if (res.crls) crls.push(...res.crls);
-    }
 
     if (failureMessages.length > 0) {
       const summary = failureMessages.join("; ");
@@ -111,34 +105,31 @@ export class LtvManager {
     return { certs, ocsps, crls, incomplete: false, summary: "" };
   }
 
-  async _checkRevocation(cert, issuer, index) {
-    const res = await this.ocspChecker.check(cert, issuer);
-
-    if (res && res.status === "good" && res.responseBytes) {
-      return { ocsps: [res.responseBytes] };
+  _extractRevocationBytes(res, label, cert, index) {
+    if (res?.status === "good" && res.responseBytes) {
+      return res.responseBytes;
     }
-
-    if (res && res.status === "revoked") {
+    if (res?.status === "revoked") {
+      const suffix = label ? ` (${label})` : "";
       throw new ValidationError(
-        `Certificate ${index} (${CertificateUtils.getSubjectCN(cert)}) is REVOKED`,
+        `Certificate ${index} (${CertificateUtils.getSubjectCN(cert)}) is REVOKED${suffix}`,
       );
     }
+    return null;
+  }
+
+  async _checkRevocation(cert, issuer, index) {
+    const res = await this.ocspChecker.check(cert, issuer);
+    const ocspBytes = this._extractRevocationBytes(res, "", cert, index);
+    if (ocspBytes) return { ocsps: [ocspBytes] };
 
     const ocspReason = res ? res.reason : "no response";
     this.logger.info(
       `OCSP not available or failed for cert ${index} (${ocspReason}), trying CRL...`,
     );
     const crlRes = await this.crlChecker.check(cert, issuer);
-
-    if (crlRes && crlRes.status === "good" && crlRes.responseBytes) {
-      return { crls: [crlRes.responseBytes] };
-    }
-
-    if (crlRes && crlRes.status === "revoked") {
-      throw new ValidationError(
-        `Certificate ${index} (${CertificateUtils.getSubjectCN(cert)}) is REVOKED (CRL)`,
-      );
-    }
+    const crlBytes = this._extractRevocationBytes(crlRes, "CRL", cert, index);
+    if (crlBytes) return { crls: [crlBytes] };
 
     const crlReason = crlRes ? crlRes.reason : "no response";
     throw new ProviderError(

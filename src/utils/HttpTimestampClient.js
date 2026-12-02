@@ -38,7 +38,8 @@ export class HttpTimestampClient {
           "Refusing to send TSA Basic Auth credentials over unencrypted HTTP. Use an https:// TSA URL or set allowInsecureAuth: true.",
         );
       }
-      HttpTimestampClient._setAuthHeader(headers, options);
+      const credentials = Buffer.from(`${options.username}:${options.password}`).toString("base64");
+      headers["Authorization"] = `Basic ${credentials}`;
     }
 
     const { response, buffer } = await fetchBufferWithLimits(
@@ -67,17 +68,5 @@ export class HttpTimestampClient {
     }
 
     return buffer;
-  }
-
-  /**
-   * Set HTTP Basic Authentication header
-   * @param {Object} headers - Headers object to modify
-   * @param {Object} options - Options with username and password
-   */
-  static _setAuthHeader(headers, options) {
-    if (options.username && options.password) {
-      const credentials = Buffer.from(`${options.username}:${options.password}`).toString("base64");
-      headers["Authorization"] = `Basic ${credentials}`;
-    }
   }
 }

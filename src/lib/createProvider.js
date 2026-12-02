@@ -11,14 +11,17 @@ const KMS_DRIVERS = {
     ),
 };
 
+const loadKmsProvider = () =>
+  import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider);
+
 const PROVIDERS = {
   pem: () => import("../providers/PemProvider.js").then(({ PemProvider }) => PemProvider),
   p12: () => import("../providers/P12Provider.js").then(({ P12Provider }) => P12Provider),
   softhsm: () =>
     import("../providers/SoftHSMProvider.js").then(({ SoftHSMProvider }) => SoftHSMProvider),
-  "aws-kms": () => import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider),
-  "cloud-kms": () => import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider),
-  "azure-kv": () => import("../providers/KMSProvider.js").then(({ KMSProvider }) => KMSProvider),
+  "aws-kms": loadKmsProvider,
+  "cloud-kms": loadKmsProvider,
+  "azure-kv": loadKmsProvider,
 };
 
 /**

@@ -14,17 +14,6 @@ import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { resolveFileOrInline } from "../core/ProviderConfigSchema.js";
 
 export class PemProvider extends BaseLocalKeyProvider {
-  constructor(config) {
-    super(config);
-    this.privateKey = null;
-  }
-
-  async initialize() {
-    await this._runInit({
-      skipValidation: this.config.skipCertValidation === true,
-    });
-  }
-
   async loadKeyMaterial() {
     const certPem = await resolveFileOrInline(this.config, "certPath", "certPem", "utf-8");
     if (!certPem) {
@@ -53,23 +42,10 @@ export class PemProvider extends BaseLocalKeyProvider {
       return [cert];
     }
 
-    return this._buildSortedUniqueChain(cert, chainSource);
-  }
-
-  _buildSortedUniqueChain(cert, chainSource) {
-    const parsed = CertificateUtils.parsePemChain(chainSource);
-    const seenDer = new Set();
-    const uniqueCerts = [];
-
-    for (const candidate of [cert, ...parsed]) {
-      const derHex = CertificateUtils.toDer(candidate).toString("hex");
-      if (!seenDer.has(derHex)) {
-        seenDer.add(derHex);
-        uniqueCerts.push(candidate);
-      }
-    }
-
-    return CertificateUtils.sortChain(uniqueCerts);
+    return CertificateUtils.deduplicateAndSortChain([
+      cert,
+      ...CertificateUtils.parsePemChain(chainSource),
+    ]);
   }
 
   clearSensitiveData() {
@@ -78,10 +54,5 @@ export class PemProvider extends BaseLocalKeyProvider {
       this.config.keyPem = null;
       this.config.certPem = null;
     }
-  }
-
-  async cleanupKeyMaterial() {
-    this.privateKey = null;
-    this.clearSensitiveData();
   }
 }

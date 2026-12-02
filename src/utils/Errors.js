@@ -47,20 +47,3 @@ export class CryptoError extends PdfSignerError {
     this.originalError = originalError;
   }
 }
-
-// ============================================================================
-// Error Factory Functions
-// ============================================================================
-
-/**
- * Create a validation error for missing configuration.
- * @param {string} providerName - Name of the provider
- * @param {string} configKey - Missing configuration key
- * @returns {ValidationError}
- */
-export function createMissingConfigError(providerName, configKey) {
-  return new ValidationError(
-    `${providerName} requires ${configKey} configuration. ` +
-      "KMS providers manage private keys remotely, but you must provide the certificate.",
-  );
-}

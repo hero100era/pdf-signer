@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
-import { PDFDocument, PDFName, PDFDict, PDFArray } from "pdf-lib";
+import { PDFDocument, PDFName } from "pdf-lib";
 import { getHashOID, getSignatureAlgorithmOID } from "../src/core/algorithms.js";
 import { HASH_ALGORITHMS } from "../src/core/oids.js";
 import { buildESSCertIDv2, EIDAS_LEVELS } from "../src/core/eidas.js";
@@ -12,11 +12,21 @@ import { SignatureVerifier } from "../src/core/SignatureVerifier.js";
 import { ByteRangeManager } from "../src/core/ByteRangeManager.js";
 import { RegexExtractor } from "../src/core/RegexExtractor.js";
 import { AcroFormRepository } from "../src/core/AcroFormRepository.js";
+import { PdfRevisionService } from "../src/core/PdfRevisionService.js";
+import { SignatureContext } from "../src/core/SignatureContext.js";
+import { DssRepository } from "../src/core/DssRepository.js";
 import { SigningConfig } from "../src/core/SigningConfig.js";
 import { createProviderConfig } from "../src/core/ProviderConfigSchema.js";
 import { createProvider } from "../src/lib/createProvider.js";
 import { PemProvider } from "../src/providers/PemProvider.js";
-import { validateExternalUrl, sanitizeUrlForLog } from "../src/utils/HttpUtils.js";
+import { KMSProvider } from "../src/providers/KMSProvider.js";
+import { PdfSigner } from "../src/core/PdfSigner.js";
+import {
+  validateExternalUrl,
+  sanitizeUrlForLog,
+  isPrivateOrReservedIp,
+} from "../src/utils/HttpUtils.js";
+import { TimestampProvider } from "../src/utils/TimestampProvider.js";
 import { RFC3161Protocol } from "../src/utils/RFC3161Protocol.js";
 import { ValidationError, StructureError } from "../src/utils/Errors.js";
 import { setupPkijs } from "../src/utils/pkijs-setup.js";
@@ -255,6 +265,127 @@ describe("Code Review Fixes Regression Suite", () => {
       const minimal = SigningConfig.resolve({ logger: { info: () => {} } });
       expect(typeof minimal.logger.warn).toBe("function");
       expect(typeof minimal.logger.trace).toBe("function");
+    });
+  });
+
+  describe("Pass 1 bug fix regressions", () => {
+    it("creates DocTimeStamp fields without widget/annotation properties or page Annots", async () => {
+      const pdfDoc = await PDFDocument.create();
+      pdfDoc.addPage([400, 400]);
+      const baseBytes = Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
+
+      const revisionService = new PdfRevisionService();
+      const context = new SignatureContext(baseBytes);
+      const prepared = await revisionService.prepare(
+        context,
+        { algorithm: "SHA256withRSA" },
+        { invisible: true, isDocumentTimestamp: true },
+      );
+
+      const text = prepared.pdfBytes.toString("latin1");
+      expect(text).toContain("/Type /DocTimeStamp");
+      expect(text).not.toContain("/Subtype /Widget");
+      expect(text).not.toContain("/Annots");
+    });
+
+    it("blocks hex-canonicalized IPv4-mapped IPv6 and expanded loopback addresses", async () => {
+      expect(isPrivateOrReservedIp("::ffff:7f00:1")).toBe(true);
+      expect(isPrivateOrReservedIp("::ffff:a9fe:a9fe")).toBe(true);
+      expect(isPrivateOrReservedIp("0:0:0:0:0:0:0:1")).toBe(true);
+      expect(isPrivateOrReservedIp("::ffff:0808:0808")).toBe(false);
+
+      await expect(validateExternalUrl("http://[::ffff:127.0.0.1]/tsa")).rejects.toThrow(
+        ValidationError,
+      );
+      await expect(validateExternalUrl("http://[::ffff:169.254.169.254]/latest")).rejects.toThrow(
+        ValidationError,
+      );
+    });
+
+    it("preserves ValidationError from TimestampProvider.getTimestamp on SSRF blocks", async () => {
+      const tsa = new TimestampProvider({ url: "http://127.0.0.1:8080/tsa" });
+      await expect(tsa.getTimestamp(Buffer.from("hello"))).rejects.toThrow(ValidationError);
+    });
+
+    it("extracts /SubFilter and /Type after >4KB /Contents, nested dicts, and ignores malformed /ByteRange", () => {
+      const bigHex = "3003020101" + "00".repeat(3000);
+      const sample = Buffer.from(
+        `<< /Prop_Build << /App << /Name /Test >> >> /Contents <${bigHex}> /ByteRange [bad] /ByteRange [0 10 20 30] /Type /DocTimeStamp /SubFilter /ETSI.RFC3161 >>`,
+        "latin1",
+      );
+      const found = new RegexExtractor().extract(sample);
+      expect(found).toHaveLength(1);
+      expect(found[0].byteRange).toEqual([0, 10, 20, 30]);
+      expect(found[0].subFilter).toBe("/ETSI.RFC3161");
+      expect(found[0].type).toBe("DocTimeStamp");
+    });
+
+    it("does not fall back to unrelated certs when IssuerAndSerialNumber does not match", () => {
+      const analyzer = new SignatureComplianceAnalyzer();
+      const matched = analyzer._findSignerCertificate(
+        { certificates: [cert] },
+        {
+          sid: new pkijs.IssuerAndSerialNumber({
+            issuer: cert.issuer,
+            serialNumber: new asn1js.Integer({ value: 999999 }),
+          }),
+        },
+      );
+      expect(matched).toBeNull();
+    });
+
+    it("does not register orphaned objects in DssRepository.addVRI when sigHashHex is missing", async () => {
+      const pdfDoc = await PDFDocument.create();
+      pdfDoc.addPage([300, 300]);
+      const dss = new DssRepository();
+      dss.addDSS(pdfDoc, { certs: [Buffer.from("c")], ocsps: [], crls: [] });
+      const beforeObjCount = pdfDoc.context.largestObjectNumber;
+
+      dss.addVRI(pdfDoc, "", { certs: [Buffer.from("c")], ocsps: [], crls: [] });
+      expect(pdfDoc.context.largestObjectNumber).toBe(beforeObjCount);
+      expect(() => dss.addVRI(pdfDoc, "AABBCC", null)).toThrow(ValidationError);
+    });
+
+    it("populates failure reason on invalid CMS signature and normalizes single Certificate trustedRoots", async () => {
+      expect(CertificateUtils.normalizeCertificates(cert)).toEqual([cert]);
+
+      const pdfDoc = await PDFDocument.create();
+      pdfDoc.addPage([400, 400]);
+      const baseBytes = Buffer.from(await pdfDoc.save({ useObjectStreams: false }));
+
+      const pem = new PemProvider({ certPem, keyPem, verifyChain: false });
+      await pem.initialize();
+      const signer = new PdfSigner({ algorithm: "SHA256withRSA", verifyChain: false });
+      const signed = await signer.sign(baseBytes, pem, { invisible: true });
+
+      // Corrupt the signed byte content inside ByteRange[0]
+      const tampered = Buffer.from(signed);
+      tampered[10] ^= 0xff;
+      const res = await new SignatureVerifier({ verifyChain: false }).verify(tampered);
+      expect(res.valid).toBe(false);
+      expect(typeof res.reason).toBe("string");
+      expect(res.reason.length).toBeGreaterThan(0);
+    });
+
+    it("initializes and signs via KMSProvider directly without BaseKMSProvider", async () => {
+      let receivedDigest = null;
+      const kms = new KMSProvider({
+        certificatePem: certPem,
+        skipCertValidation: true,
+        driver: {
+          createClient: async () => ({ id: "mock-client" }),
+          signDigest: async (_client, digest) => {
+            receivedDigest = digest;
+            return Buffer.from("mock-sig");
+          },
+          destroyClient: async () => {},
+        },
+      });
+      await kms.initialize();
+      const sig = await kms.sign(Buffer.from("payload"), "SHA256withRSA");
+      expect(sig.equals(Buffer.from("mock-sig"))).toBe(true);
+      expect(receivedDigest).toHaveLength(32);
+      await kms.destroy();
     });
   });
 });

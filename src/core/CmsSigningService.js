@@ -1,5 +1,5 @@
 import { ValidationError } from "../utils/Errors.js";
-import { getHashAlgorithm, normalizeHashName } from "./algorithms.js";
+import { getHashAlgorithm } from "./algorithms.js";
 import { EIDAS_LEVELS, buildSigningCertificateV2Attribute } from "./eidas.js";
 
 const TIMESTAMP_RECOMMENDED_LEVELS = new Set([EIDAS_LEVELS.T, EIDAS_LEVELS.LT, EIDAS_LEVELS.LTA]);
@@ -15,11 +15,6 @@ export class CmsSigningService {
 
   async createSignature(context, provider, bytesToSign, { algorithm, eidasLevel, logger }) {
     const hashAlgorithm = getHashAlgorithm(algorithm);
-
-    if (normalizeHashName(hashAlgorithm) === "sha1" && eidasLevel !== EIDAS_LEVELS.LEGACY) {
-      throw new ValidationError(`SHA-1 is not permitted for eIDAS ${eidasLevel} signatures.`);
-    }
-
     const isPades = eidasLevel !== EIDAS_LEVELS.LEGACY;
 
     const extraAttributes = [];
@@ -47,7 +42,6 @@ export class CmsSigningService {
         contentBuffer: bytesToSign,
         hashAlgorithm,
         signingTime: cmsSigningTime,
-        signerCert: context.leafCert,
         extraAttributes,
       });
 
@@ -67,10 +61,8 @@ export class CmsSigningService {
       certChainPems: context.certChainPems,
       signatureAlgorithm: algorithm,
       hashAlgorithm,
-      signingTime: cmsSigningTime,
       tsaResponse: tsaToken,
       ltvData: context.ltvData,
-      extraAttributes,
       prebuiltAttributes: prebuiltAttrs,
     });
   }

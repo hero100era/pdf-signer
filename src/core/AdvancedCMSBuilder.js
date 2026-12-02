@@ -69,23 +69,6 @@ export class AdvancedCMSBuilder {
    * @param {pkijs.Attribute[]} [opts.extraAttributes] - caller-supplied attributes
    *   (e.g. signing-certificate-v2). Always included, never filtered.
    */
-  buildAuthenticatedAttributesBytes({
-    contentBuffer,
-    hashAlgorithm = "SHA-256",
-    signingTime = null,
-    signerCert = null,
-    extraAttributes = [],
-  }) {
-    const result = this.buildAuthenticatedAttributesWithBytes({
-      contentBuffer,
-      hashAlgorithm,
-      signingTime,
-      signerCert,
-      extraAttributes,
-    });
-    return result.bytes;
-  }
-
   /**
    * Build authenticated attributes and return both the DER-encoded bytes AND the attribute array.
    * This avoids a second attribute construction in the caller (e.g. CmsSigningService).
@@ -94,7 +77,6 @@ export class AdvancedCMSBuilder {
    * @param {Buffer} opts.contentBuffer
    * @param {string} [opts.hashAlgorithm="SHA-256"]
    * @param {Date|null} [opts.signingTime]
-   * @param {pkijs.Certificate} [opts.signerCert]
    * @param {pkijs.Attribute[]} [opts.extraAttributes]
    * @returns {{ bytes: Buffer, attributes: pkijs.Attribute[] }}
    */
@@ -102,14 +84,12 @@ export class AdvancedCMSBuilder {
     contentBuffer,
     hashAlgorithm = "SHA-256",
     signingTime = null,
-    signerCert = null,
     extraAttributes = [],
   }) {
     const attributes = this.buildAuthenticatedAttributes({
       contentBuffer,
       hashAlgorithm,
       signingTime,
-      signerCert,
       extraAttributes,
     });
 
@@ -127,7 +107,6 @@ export class AdvancedCMSBuilder {
     contentBuffer,
     hashAlgorithm = "SHA-256",
     signingTime = null,
-    signerCert: _signerCert = null,
     extraAttributes = [],
   }) {
     const contentDigest = crypto
@@ -186,7 +165,7 @@ export class AdvancedCMSBuilder {
     extraAttributes = [],
     prebuiltAttributes = null,
   }) {
-    if (!contentBuffer || !Buffer.isBuffer(contentBuffer)) {
+    if (!prebuiltAttributes && (!contentBuffer || !Buffer.isBuffer(contentBuffer))) {
       throw new ValidationError("contentBuffer must be a Buffer");
     }
     if (!signature || !Buffer.isBuffer(signature)) {
@@ -196,7 +175,8 @@ export class AdvancedCMSBuilder {
       throw new ValidationError("certChainPems must be a non-empty array of PEM strings");
     }
     assertSupportedSignatureAlgorithm(signatureAlgorithm);
-    const leafCert = CertificateUtils.fromPem(certChainPems[0]);
+    const certs = certChainPems.map((pem) => CertificateUtils.fromPem(pem));
+    const leafCert = certs[0];
 
     const attributes =
       prebuiltAttributes ||
@@ -204,7 +184,6 @@ export class AdvancedCMSBuilder {
         contentBuffer,
         hashAlgorithm,
         signingTime,
-        signerCert: leafCert,
         extraAttributes,
       });
 
@@ -245,7 +224,7 @@ export class AdvancedCMSBuilder {
         eContentType: CMS_CONTENT_TYPES.DATA,
       }),
       signerInfos: [signerInfo],
-      certificates: certChainPems.map((pem) => CertificateUtils.fromPem(pem)),
+      certificates: certs,
     });
 
     if (ltvData) {

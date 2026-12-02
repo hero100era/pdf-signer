@@ -1,5 +1,4 @@
 import { PDFName, PDFDict, PDFArray, PDFString, PDFRef } from "pdf-lib";
-import { defaultLogger } from "../utils/Logger.js";
 
 /**
  * Factory for creating signature fields in a PDF document.
@@ -11,10 +10,6 @@ import { defaultLogger } from "../utils/Logger.js";
  * lives in AcroFormRepository.
  */
 export class SignatureFieldFactory {
-  constructor(options = {}) {
-    this.logger = options.logger || defaultLogger;
-  }
-
   /**
    * Create a signature field with widget and add it to the document.
    *
@@ -23,25 +18,20 @@ export class SignatureFieldFactory {
    * @param {string}       params.fieldName     - Pre-resolved field name (e.g. "Sig1")
    * @param {object}       params.options       - Signing options (isDocumentTimestamp, invisible, etc.)
    * @param {PDFRef|void}  params.appearanceRef - Ref to the appearance stream (may be undefined)
-   * @param {function}     params.getPage       - (pdfDoc, options) => PDFPage
-   * @param {function}     params.resolveRect   - (page, options) => [number, number, number, number]
+   * @param {import("pdf-lib").PDFPage|null} params.page - Pre-resolved target page (null for DocTimeStamp)
+   * @param {number[]}     params.rect          - Pre-resolved annotation rect
    * @returns {Promise<{ fieldDict: PDFDict, fieldRef: PDFRef, modifiedPageRefs: PDFRef[] }>}
    */
-  async createSignatureField(pdfDoc, { fieldName, options, appearanceRef, getPage, resolveRect }) {
-    let page = null;
-    let rect = [0, 0, 0, 0];
-
-    if (!options.isDocumentTimestamp) {
-      page = getPage(pdfDoc, options);
-      rect = options.invisible ? [0, 0, 0, 0] : resolveRect(page, options);
-    }
-
+  async createSignatureField(
+    pdfDoc,
+    { fieldName, options, appearanceRef, page = null, rect = [0, 0, 0, 0] },
+  ) {
     const fieldProps = {
       FT: PDFName.of("Sig"),
       T: PDFString.of(fieldName),
     };
 
-    if (!options.isDocumentTimestamp) {
+    if (!options.isDocumentTimestamp && page) {
       fieldProps.Type = PDFName.of("Annot");
       fieldProps.Subtype = PDFName.of("Widget");
       fieldProps.Rect = pdfDoc.context.obj(rect);
@@ -54,7 +44,7 @@ export class SignatureFieldFactory {
     const fieldRef = pdfDoc.context.register(fieldDict);
 
     const modifiedPageRefs = [];
-    if (!options.isDocumentTimestamp) {
+    if (!options.isDocumentTimestamp && page) {
       const annotsRaw = page.node.dict.get(PDFName.of("Annots"));
       if (annotsRaw instanceof PDFRef) {
         const annotsArray = pdfDoc.context.lookup(annotsRaw);

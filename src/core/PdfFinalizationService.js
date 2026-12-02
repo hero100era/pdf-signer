@@ -26,17 +26,7 @@ export class PdfFinalizationService {
       }
 
       if (hasEntries) {
-        const pdfDoc = await context.getPdfDoc();
-        const originalLargestObjNum = pdfDoc.context.largestObjectNumber;
-
-        signedPdf = await this.revisionService.appendVriRevision(
-          pdfDoc,
-          signedPdf,
-          cmsSignature,
-          context.ltvData,
-          originalLargestObjNum,
-          context.signingTime,
-        );
+        signedPdf = await this.revisionService.appendVriRevision(context, signedPdf, cmsSignature);
         context.updatePdfBuffer(signedPdf);
       }
     }
