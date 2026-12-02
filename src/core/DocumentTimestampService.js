@@ -13,16 +13,16 @@ export class DocumentTimestampService {
   }
 
   async addDocumentTimestamp(pdfBuffer, opts = {}, cachedPdfDoc = null) {
-    const { algorithm } = opts;
+    const algorithm = opts?.algorithm || "SHA256withRSA";
     if (!this.timestampProvider) {
       throw new ValidationError("LTA level requires timestampProvider");
     }
 
     const context = new SignatureContext(pdfBuffer);
-    if (opts.signingTime) context.signingTime = opts.signingTime;
+    if (opts?.signingTime) context.signingTime = opts.signingTime;
     if (cachedPdfDoc) context.injectPdfDoc(cachedPdfDoc);
 
-    const preparedRevision = await this.revisionService.prepare(context, opts, {
+    const preparedRevision = await this.revisionService.prepare(context, opts || {}, {
       invisible: true,
       isDocumentTimestamp: true,
     });

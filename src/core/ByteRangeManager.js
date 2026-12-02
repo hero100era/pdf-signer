@@ -1,6 +1,6 @@
 // src/core/ByteRangeManager.js
 import { StructureError, CryptoError } from "../utils/Errors.js";
-import { BYTERANGE_PLACEHOLDER, MIN_SIGNATURE_HEX, MAX_SIGNATURE_HEX } from "./constants.js";
+import { BYTERANGE_PLACEHOLDER, MIN_SIGNATURE_HEX } from "./constants.js";
 
 // Pre-compiled regex for ByteRange placeholder pattern (module-level constant)
 const BYTERANGE_SEARCH_PATTERN = new RegExp(
@@ -31,7 +31,7 @@ export class ByteRangeManager {
 
       // Check if this match follows our placeholder pattern by converting only a small slice
       const slice = pdfBytes
-        .slice(byteRangeOffset, Math.min(pdfBytes.length, byteRangeOffset + 128))
+        .subarray(byteRangeOffset, Math.min(pdfBytes.length, byteRangeOffset + 128))
         .toString("latin1");
       const match = BYTERANGE_SEARCH_PATTERN.exec(slice);
       if (match) {
@@ -54,10 +54,15 @@ export class ByteRangeManager {
       );
     }
 
-    // Search for /Contents within a reasonable distance from the dictionary start
-    const searchEnd = Math.min(pdfBytes.length, dictStart + 2048);
-    const searchArea = pdfBytes.slice(dictStart, searchEnd).toString("latin1");
-    const contentsMatch = /\/Contents\s*</g.exec(searchArea);
+    // Search up to endobj (capped at 16 KB) so large /Reason or /Location entries don't truncate /Contents
+    const endObjPos = pdfBytes.indexOf(Buffer.from("endobj"), byteRangeOffset);
+    const searchEnd = Math.min(
+      pdfBytes.length,
+      endObjPos !== -1 ? endObjPos : dictStart + 16384,
+      dictStart + 16384,
+    );
+    const searchArea = pdfBytes.subarray(dictStart, searchEnd).toString("latin1");
+    const contentsMatch = /\/Contents\s*</.exec(searchArea);
 
     if (!contentsMatch) {
       throw new StructureError(
@@ -90,10 +95,14 @@ export class ByteRangeManager {
    * Write the actual ByteRange values into the placeholder.
    */
   static applyByteRange(pdfBytes, info) {
-    const replacement = `/ByteRange [${info.byteRange.join(" ")}]`.padEnd(
-      info.placeholderLength,
-      " ",
-    );
+    const formatted = `/ByteRange [${info.byteRange.join(" ")}]`;
+    if (formatted.length > info.placeholderLength) {
+      throw new StructureError(
+        `Formatted ByteRange (${formatted.length} bytes) exceeds placeholder length (${info.placeholderLength} bytes)`,
+        "byterange-overflow",
+      );
+    }
+    const replacement = formatted.padEnd(info.placeholderLength, " ");
     const result = Buffer.from(pdfBytes);
     result.write(replacement, info.placeholderOffset, "latin1");
     return result;
@@ -104,6 +113,19 @@ export class ByteRangeManager {
    * Zero-pads if the signature is shorter than the placeholder.
    */
   static insertSignature(pdfBytes, signatureDER, signatureOffset, signatureLength, precomputedHex) {
+    if (precomputedHex !== undefined && precomputedHex !== null) {
+      if (
+        typeof precomputedHex !== "string" ||
+        precomputedHex.length % 2 !== 0 ||
+        !/^[0-9a-fA-F]+$/.test(precomputedHex)
+      ) {
+        throw new CryptoError(
+          "precomputedHex must be a valid even-length hexadecimal string",
+          "signature-insert",
+        );
+      }
+    }
+
     const signatureHex = precomputedHex || signatureDER.toString("hex");
 
     if (signatureHex.length > signatureLength) {
@@ -113,7 +135,7 @@ export class ByteRangeManager {
       );
     }
 
-    if (signatureHex.length < MIN_SIGNATURE_HEX || signatureHex.length > MAX_SIGNATURE_HEX) {
+    if (signatureHex.length < MIN_SIGNATURE_HEX) {
       throw new CryptoError(
         `Signature size out of bounds: ${signatureHex.length}`,
         "signature-bounds",
@@ -122,7 +144,7 @@ export class ByteRangeManager {
 
     const paddedSignature = signatureHex.padEnd(signatureLength, "0");
     const result = Buffer.from(pdfBytes);
-    Buffer.from(paddedSignature).copy(result, signatureOffset);
+    Buffer.from(paddedSignature, "latin1").copy(result, signatureOffset);
     return result;
   }
 
@@ -132,8 +154,8 @@ export class ByteRangeManager {
   static extractBytesToSign(pdfBytes, byteRange) {
     const [offset1, length1, offset2, length2] = byteRange;
     return Buffer.concat([
-      pdfBytes.slice(offset1, offset1 + length1),
-      pdfBytes.slice(offset2, offset2 + length2),
+      pdfBytes.subarray(offset1, offset1 + length1),
+      pdfBytes.subarray(offset2, offset2 + length2),
     ]);
   }
 }

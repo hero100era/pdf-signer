@@ -18,8 +18,8 @@ import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import crypto from "crypto";
 import { BufferUtils } from "../utils/BufferUtils.js";
-import { HASH_ALGORITHMS, CMS_ATTRIBUTES } from "./oids.js";
-import { normalizeHashName } from "./algorithms.js";
+import { CMS_ATTRIBUTES } from "./oids.js";
+import { getHashOID, normalizeHashName } from "./algorithms.js";
 import { ValidationError } from "../utils/Errors.js";
 
 // PAdES SubFilter value per ETSI EN 319 142-1
@@ -48,40 +48,33 @@ export const EIDAS_LEVELS = {
 
 /**
  * Build ESSCertIDv2 structure for signing-certificate-v2 attribute
- * Required for CAdES-BES compliance per ETSI EN 319 122-1
+ * Required for CAdES-BES compliance per ETSI EN 319 122-1 / RFC 5035
  *
  * @param {pkijs.Certificate} cert - Signing certificate
  * @param {string} hashAlgorithm - Hash algorithm (default: SHA-256)
  * @returns {asn1js.Sequence} ESSCertIDv2 structure
- * @throws {Error} If SHA-1 is used (not allowed for eIDAS)
+ * @throws {ValidationError} If SHA-1 is used (not allowed for eIDAS)
  */
 export function buildESSCertIDv2(cert, hashAlgorithm = "SHA-256") {
-  if (hashAlgorithm.toUpperCase() === "SHA-1" || hashAlgorithm.toUpperCase() === "SHA1") {
+  const normalizedHash = normalizeHashName(hashAlgorithm);
+  if (normalizedHash === "sha1") {
     throw new ValidationError(
       "SHA-1 is not permitted for eIDAS compliant signatures per ETSI TS 119 312",
     );
   }
 
   const certDer = cert.toSchema().toBER(false);
-  const certHash = crypto
-    .createHash(normalizeHashName(hashAlgorithm))
-    .update(Buffer.from(certDer))
-    .digest();
-
-  // Algorithm identifier for SHA-256
-  const hashAlgOid = HASH_ALGORITHMS[hashAlgorithm] || HASH_ALGORITHMS["SHA-256"];
-  const algorithmIdentifier = new asn1js.Sequence({
-    value: [new asn1js.ObjectIdentifier({ value: hashAlgOid }), new asn1js.Null()],
-  });
+  const certHash = crypto.createHash(normalizedHash).update(Buffer.from(certDer)).digest();
 
   // IssuerSerial structure
+  // GeneralName.directoryName is [4] EXPLICIT Name (CONTEXT-SPECIFIC tagClass = 3)
   const issuerSerial = new asn1js.Sequence({
     value: [
       // GeneralNames containing the issuer name
       new asn1js.Sequence({
         value: [
           new asn1js.Constructed({
-            idBlock: { tagClass: 2, tagNumber: 4 },
+            idBlock: { tagClass: 3, tagNumber: 4 },
             value: [cert.issuer.toSchema()],
           }),
         ],
@@ -93,14 +86,27 @@ export function buildESSCertIDv2(cert, hashAlgorithm = "SHA-256") {
     ],
   });
 
-  return new asn1js.Sequence({
-    value: [
-      algorithmIdentifier,
-      new asn1js.OctetString({
-        valueHex: BufferUtils.toArrayBuffer(certHash),
+  const sequenceValues = [];
+
+  // Per RFC 5035 §4 / DER X.690 §11.5, hashAlgorithm defaults to id-sha256 and MUST be omitted when SHA-256
+  if (normalizedHash !== "sha256") {
+    const hashAlgOid = getHashOID(hashAlgorithm);
+    sequenceValues.push(
+      new asn1js.Sequence({
+        value: [new asn1js.ObjectIdentifier({ value: hashAlgOid }), new asn1js.Null()],
       }),
-      issuerSerial,
-    ],
+    );
+  }
+
+  sequenceValues.push(
+    new asn1js.OctetString({
+      valueHex: BufferUtils.toArrayBuffer(certHash),
+    }),
+    issuerSerial,
+  );
+
+  return new asn1js.Sequence({
+    value: sequenceValues,
   });
 }
 
@@ -140,16 +146,16 @@ export function buildSigningCertificateV2Attribute(cert, hashAlgorithm = "SHA-25
  *
  * PAdES-B-Baseline requires:
  * 1. CAdES-BES signature form
- * 2. signing-certificate-v2 attribute
+ * 2. signing-certificate-v2 attribute (matching signer cert digest)
  * 3. No unsigned attributes except timestamps
  * 4. Proper SubFilter (ETSI.CAdES.detached)
  *
  * @param {Object} options - Validation options
  * @param {string} options.subFilter - PDF SubFilter value
- * @param {boolean} options.hasSigningCertificateV2 - Has signing-certificate-v2 attr
+ * @param {boolean} options.hasSigningCertificateV2 - Has valid signing-certificate-v2 attr
  * @param {boolean} options.hasContentType - Has content-type attribute
  * @param {boolean} options.hasMessageDigest - Has message-digest attribute
- * @param {boolean} options.hasSigningTime - Has signing-time attribute
+ * @param {boolean} [options.hasDisallowedUnsignedAttrs=false] - Has non-timestamp unsigned attributes
  * @returns {boolean} True if PAdES-B-Baseline compliant
  */
 export function isPAdESBaselineCompliant(options) {
@@ -157,7 +163,8 @@ export function isPAdESBaselineCompliant(options) {
     options.subFilter === PADES_SUBFILTERS.BASIC &&
     options.hasSigningCertificateV2 === true &&
     options.hasContentType === true &&
-    options.hasMessageDigest === true
+    options.hasMessageDigest === true &&
+    options.hasDisallowedUnsignedAttrs !== true
   );
 }
 

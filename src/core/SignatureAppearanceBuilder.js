@@ -3,6 +3,8 @@ import { defaultLogger } from "../utils/Logger.js";
 import { StructureError } from "../utils/Errors.js";
 import { MAX_IMAGE_SIZE } from "./constants.js";
 
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 /**
  * Builds signature appearance for visual representation
  * Handles text, image, and custom appearance streams
@@ -18,7 +20,7 @@ export class SignatureAppearanceBuilder {
    *
    * @param {PDFDocument} pdfDoc - The PDF document
    * @param {Object} options - Options with appearanceImage (Buffer or file path)
-   * @returns {Promise<PDFRef>} - Reference to the appearance XObject
+   * @returns {Promise<{ appearanceRef: PDFRef, imageRef?: PDFRef }>}
    */
   async createImageAppearance(pdfDoc, options, getPage, resolveRect) {
     let imageBuffer = options.appearanceImage;
@@ -30,6 +32,19 @@ export class SignatureAppearanceBuilder {
 
     if (typeof imageBuffer === "string") {
       const fs = await import("fs").then((m) => m.promises);
+      const stat = await fs.stat(imageBuffer);
+      if (!stat.isFile()) {
+        throw new StructureError("appearanceImage path is not a regular file", "invalid-image-type");
+      }
+      if (stat.size === 0) {
+        throw new StructureError("appearanceImage buffer is empty", "empty-image");
+      }
+      if (stat.size > MAX_IMAGE_SIZE) {
+        throw new StructureError(
+          `Image exceeds size limit: ${stat.size} bytes > ${MAX_IMAGE_SIZE} bytes`,
+          "image-size-exceeded",
+        );
+      }
       imageBuffer = await fs.readFile(imageBuffer);
     }
 
@@ -59,19 +74,19 @@ export class SignatureAppearanceBuilder {
     const height = Math.max(1, rect[3] - rect[1]);
 
     // Determine image type from buffer
-    let imageRef;
-    if (imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8) {
+    let embeddedImage;
+    if (imageBuffer.length >= 2 && imageBuffer[0] === 0xff && imageBuffer[1] === 0xd8) {
       // JPEG
       try {
-        imageRef = await pdfDoc.embedJpg(imageBuffer);
+        embeddedImage = await pdfDoc.embedJpg(imageBuffer);
       } catch (embedError) {
         this.logger.warn(`JPEG embedding failed, falling back to text: ${embedError.message}`);
         return await this.createDefaultTextAppearance(pdfDoc, options, getPage, resolveRect);
       }
-    } else if (imageBuffer[0] === 0x89 && imageBuffer[1] === 0x50) {
+    } else if (imageBuffer.length >= 8 && imageBuffer.subarray(0, 8).equals(PNG_MAGIC)) {
       // PNG
       try {
-        imageRef = await pdfDoc.embedPng(imageBuffer);
+        embeddedImage = await pdfDoc.embedPng(imageBuffer);
       } catch (embedError) {
         this.logger.warn(`PNG embedding failed, falling back to text: ${embedError.message}`);
         return await this.createDefaultTextAppearance(pdfDoc, options, getPage, resolveRect);
@@ -83,8 +98,13 @@ export class SignatureAppearanceBuilder {
       );
     }
 
+    // Serialize the image into pdfDoc.context immediately so incremental saves include it
+    await embeddedImage.embed();
+    const imageRef = embeddedImage.ref;
+
     // Create form XObject with the image
-    const appearance = pdfDoc.context.flateStream("", {
+    const content = `q ${width} 0 0 ${height} 0 0 cm /Image Do Q`;
+    const appearance = pdfDoc.context.flateStream(content, {
       Type: PDFName.of("XObject"),
       Subtype: PDFName.of("Form"),
       BBox: [0, 0, width, height],
@@ -92,10 +112,6 @@ export class SignatureAppearanceBuilder {
         XObject: { Image: imageRef },
       },
     });
-
-    // Add content to draw the image scaled to the box
-    const content = `q ${width} 0 0 ${height} 0 0 cm /Image Do Q`;
-    appearance.contents = pdfDoc.context.flateStream(content).contents;
 
     const appearanceRef = pdfDoc.context.register(appearance);
     return { appearanceRef, imageRef };
@@ -113,6 +129,8 @@ export class SignatureAppearanceBuilder {
     const height = Math.max(1, rect[3] - rect[1]);
 
     const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    // Serialize the font object into pdfDoc.context immediately for incremental saves
+    await helvetica.embed();
     const fontRes = "F1";
     const signer = this._sanitizeAppearanceText(options.signerName || "Unknown");
     const dateText = this._formatAppearanceDate(options.signingTime || new Date());
@@ -147,7 +165,6 @@ export class SignatureAppearanceBuilder {
     // Mode 1: Use pre-built custom appearance stream
     if (options.appearanceStream) {
       this.logger.trace("Using custom appearance stream");
-      // Normalise to the uniform shape — if it's a bare ref, wrap it
       const stream = options.appearanceStream;
       return stream?.appearanceRef ? stream : { appearanceRef: stream, imageRef: undefined };
     }

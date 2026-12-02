@@ -21,10 +21,11 @@ export class BaseProvider {
         "ABSTRACT_CLASS_ERROR",
       );
     }
-    this.config = config;
-    this.logger = config.logger || defaultLogger;
+    // Shallow-copy caller config so clearSensitiveData() never mutates the caller's object
+    this.config = config && typeof config === "object" ? { ...config } : {};
+    this.logger = this.config.logger || defaultLogger;
     this.initialized = false;
-    this.isQSCD = config.isQSCD || false;
+    this.isQSCD = this.config.isQSCD || false;
 
     this.certificatePem = null;
     this.certificateChainPems = [];
@@ -92,7 +93,16 @@ export class BaseProvider {
    */
   async _validateCertificateChain(pkijsChain) {
     const verifySignatures = this.config.verifyChain !== false;
-    const trustedRoots = CertificateUtils.parsePemChain(this.config.trustedRoots || "");
+    const rawTrustedRoots = this.config.trustedRoots;
+    let trustedRoots = [];
+    if (Array.isArray(rawTrustedRoots)) {
+      trustedRoots = rawTrustedRoots.flatMap((entry) =>
+        typeof entry === "string" ? CertificateUtils.parsePemChain(entry) : [entry],
+      );
+    } else if (typeof rawTrustedRoots === "string") {
+      trustedRoots = CertificateUtils.parsePemChain(rawTrustedRoots);
+    }
+
     const result = await CertificateUtils.validateChain(pkijsChain, {
       verifySignatures,
       trustedRoots,
@@ -140,8 +150,6 @@ export class BaseProvider {
    * Clear sensitive configuration data after initialization.
    *
    * Override in subclasses to clear provider-specific sensitive fields.
-   * The base implementation is intentionally a no-op — knowing about
-   * every subclass's internals would create a fragile coupling.
    */
   clearSensitiveData() {
     // Subclasses should override this with provider-specific fields.

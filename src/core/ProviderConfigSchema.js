@@ -35,8 +35,21 @@ export const ProviderType = {
   AZURE_KV: "azure-kv",
 };
 
+function pickCommonOptions(options) {
+  const common = {};
+  if (options.logger !== undefined) common.logger = options.logger;
+  if (options.isQSCD !== undefined) common.isQSCD = options.isQSCD;
+  if (options.verifyChain !== undefined) common.verifyChain = options.verifyChain;
+  if (options.trustedRoots !== undefined) common.trustedRoots = options.trustedRoots;
+  if (options.skipCertValidation !== undefined) {
+    common.skipCertValidation = options.skipCertValidation;
+  }
+  return common;
+}
+
 function createKmsConfig(options = {}, fields = {}) {
   return {
+    ...pickCommonOptions(options),
     ...fields,
     credentials: options.credentials,
     certificatePem: options.certificatePem,
@@ -59,12 +72,17 @@ function validateExclusivePairs(config, pairs) {
 
 /**
  * Normalize provider config options to a consistent format.
- * Validates incompatible option combinations early.
+ * Validates incompatible option combinations early while preserving common BaseProvider options.
  */
 export function createProviderConfig(type, options = {}) {
+  if (!options || typeof options !== "object") {
+    throw new ValidationError("Provider config must be an object");
+  }
+
   const configs = {
     [ProviderType.PEM]: () => {
       const config = {
+        ...pickCommonOptions(options),
         certPath: options.certPath || options.cert?.path,
         certPem: options.certPem || options.cert?.pem,
         keyPath: options.keyPath || options.key?.path,
@@ -88,6 +106,7 @@ export function createProviderConfig(type, options = {}) {
     },
     [ProviderType.P12]: () => {
       const config = {
+        ...pickCommonOptions(options),
         p12Path: options.p12Path || options.p12?.path,
         p12Buffer: options.p12Buffer || options.p12?.buffer,
         password: options.password,
@@ -99,12 +118,15 @@ export function createProviderConfig(type, options = {}) {
       return config;
     },
     [ProviderType.SOFTHSM]: () => ({
+      ...pickCommonOptions(options),
       libraryPath: options.libraryPath,
       slot: options.slot,
       pin: options.pin,
       keyLabel: options.keyLabel,
       certLabel: options.certLabel,
       certPath: options.certPath,
+      chainPath: options.chainPath,
+      maxSignatureBytes: options.maxSignatureBytes,
     }),
     [ProviderType.AWS_KMS]: () => {
       const config = createKmsConfig(options, {
@@ -124,8 +146,13 @@ export function createProviderConfig(type, options = {}) {
         keyId: options.keyId,
         keyVersionId: options.keyVersionId,
       });
-      if (!config.projectId || !config.keyId) {
-        throw new ValidationError("Cloud KMS provider requires 'projectId' and 'keyId'");
+      const missing = ["projectId", "locationId", "keyRingId", "keyId", "keyVersionId"].filter(
+        (field) => !config[field],
+      );
+      if (missing.length > 0) {
+        throw new ValidationError(
+          `Cloud KMS provider requires: ${missing.map((f) => `'${f}'`).join(", ")}`,
+        );
       }
       return config;
     },
@@ -142,12 +169,11 @@ export function createProviderConfig(type, options = {}) {
     },
   };
 
-  const factory = configs[type];
-  if (!factory) {
+  if (!Object.hasOwn(configs, type)) {
     throw new ValidationError(
       `Unknown provider type: "${type}". Valid types: ${Object.values(ProviderType).join(", ")}`,
     );
   }
 
-  return factory();
+  return configs[type]();
 }

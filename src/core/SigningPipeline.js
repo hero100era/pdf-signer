@@ -38,8 +38,13 @@ export class SigningPipeline {
    */
   async sign(pdfBuffer, provider, opts, metadata = {}) {
     const context = new SignatureContext(pdfBuffer);
-    if (opts.signingTime || metadata.signingTime)
-      context.signingTime = opts.signingTime || metadata.signingTime;
+    const resolvedTime = metadata?.signingTime ?? opts.signingTime;
+    if (resolvedTime !== undefined && resolvedTime !== null) {
+      if (!(resolvedTime instanceof Date) || Number.isNaN(resolvedTime.getTime())) {
+        throw new ValidationError("signingTime must be a valid Date instance.");
+      }
+      context.signingTime = resolvedTime;
+    }
 
     const { logger, includeLTV, eidasLevel } = opts;
     const signOpts = { algorithm: opts.algorithm, eidasLevel, logger };
@@ -93,6 +98,9 @@ export class SigningPipeline {
   async _prepareContext(context, provider) {
     provider.ensureInitialized();
     const certChainPems = await provider.getCertificateChain();
+    if (!Array.isArray(certChainPems) || certChainPems.length === 0) {
+      throw new ValidationError("Provider returned an empty certificate chain.");
+    }
     const leafCert = CertificateUtils.fromPem(certChainPems[0]);
 
     if (

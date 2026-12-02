@@ -71,6 +71,8 @@ export class PdfSigner {
       deps.verifier ||
       new SignatureVerifier({
         verifyChain: this.options.verifyChain,
+        trustedCerts: this.options.trustedCerts,
+        trustedTsaCerts: this.options.trustedTsaCerts,
         logger: this.logger,
         deps: {
           extractor: this.extractor,
@@ -120,15 +122,14 @@ export class PdfSigner {
   // ── Private ────────────────────────────────────────────────────────────────
 
   _createTimestampProvider(deps) {
-    if (!this.options.includeTimestamp || !this.options.tsaUrl) return null;
-    return (
-      deps.timestampProvider ||
-      new TimestampProvider({
-        url: this.options.tsaUrl,
-        username: this.options.tsaUsername,
-        password: this.options.tsaPassword,
-        logger: this.logger,
-      })
-    );
+    if (!this.options.includeTimestamp) return null;
+    if (deps.timestampProvider) return deps.timestampProvider;
+    if (!this.options.tsaUrl) return null;
+    return new TimestampProvider({
+      url: this.options.tsaUrl,
+      username: this.options.tsaUsername,
+      password: this.options.tsaPassword,
+      logger: this.logger,
+    });
   }
 }

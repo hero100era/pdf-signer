@@ -3,6 +3,27 @@ import { defaultLogger } from "../utils/Logger.js";
 import { StructureError } from "../utils/Errors.js";
 
 /**
+ * Resolve the PDF Catalog root PDFRef from a pdf-lib PDFDocument.
+ * In pdf-lib, PDFCatalog does not expose `.ref`; the root reference lives
+ * on `pdfDoc.context.trailerInfo.Root`.
+ */
+export function resolveCatalogRef(pdfDoc) {
+  if (pdfDoc?.context?.trailerInfo?.Root) {
+    return pdfDoc.context.trailerInfo.Root;
+  }
+  if (pdfDoc?.catalog?.ref) {
+    return pdfDoc.catalog.ref;
+  }
+  let rootRef = null;
+  pdfDoc?.context?.enumerateIndirectObjects().forEach(([ref, obj]) => {
+    if (obj instanceof PDFDict && obj.get(PDFName.of("Type")) === PDFName.of("Catalog")) {
+      rootRef = ref;
+    }
+  });
+  return rootRef;
+}
+
+/**
  * Handles incremental PDF updates for multi-signature support.
  * Consolidates the logic for appending new and modified objects,
  * constructing XRef tables, and building the incremental trailer.
@@ -39,18 +60,23 @@ export class PdfIncrementalUpdater {
       }
     });
 
-    const uniqueRefs = [...new Set(allRefs)]
-      .filter((ref) => ref && typeof ref.objectNumber === "number")
-      .sort((a, b) => a.objectNumber - b.objectNumber);
+    const seenObjNums = new Set();
+    const uniqueRefs = [];
+    for (const ref of allRefs) {
+      if (ref && typeof ref.objectNumber === "number" && !seenObjNums.has(ref.objectNumber)) {
+        seenObjNums.add(ref.objectNumber);
+        uniqueRefs.push(ref);
+      }
+    }
+    uniqueRefs.sort((a, b) => a.objectNumber - b.objectNumber);
 
     this.logger.trace(`[PdfIncrementalUpdater] Serializing ${uniqueRefs.length} unique objects`);
 
     // 2. Serialize modified objects
     const incrementalPart = [];
-    const objectOffsets = {};
+    const objectEntries = {};
 
     // Ensure there is a newline after the original buffer if it doesn't have one
-    // This is critical for PDF integrity when appending data.
     let currentOffset = originalBuffer.length;
     const lastChar = originalBuffer[originalBuffer.length - 1];
     if (lastChar !== 10 && lastChar !== 13) {
@@ -63,13 +89,14 @@ export class PdfIncrementalUpdater {
       const obj = pdfDoc.context.lookup(ref);
       if (!obj) continue;
 
-      const objHeader = Buffer.from(`${ref.objectNumber} ${ref.generationNumber} obj\n`);
+      const genNum = typeof ref.generationNumber === "number" ? ref.generationNumber : 0;
+      const objHeader = Buffer.from(`${ref.objectNumber} ${genNum} obj\n`);
       const objFooter = Buffer.from("\nendobj\n");
 
       const objBytes = new Uint8Array(obj.sizeInBytes());
       obj.copyBytesInto(objBytes, 0);
 
-      objectOffsets[ref.objectNumber] = currentOffset;
+      objectEntries[ref.objectNumber] = { offset: currentOffset, generation: genNum };
       incrementalPart.push(objHeader);
       incrementalPart.push(Buffer.from(objBytes));
       incrementalPart.push(objFooter);
@@ -78,7 +105,7 @@ export class PdfIncrementalUpdater {
     }
 
     // 3. Create incremental XRef table
-    const sortedObjectNumbers = Object.keys(objectOffsets)
+    const sortedObjectNumbers = Object.keys(objectEntries)
       .map(Number)
       .sort((a, b) => a - b);
 
@@ -96,12 +123,12 @@ export class PdfIncrementalUpdater {
         if (sortedObjectNumbers[i] === start + count) {
           count++;
         } else {
-          this._appendXrefSubsection(xrefLines, start, count, objectOffsets);
+          this._appendXrefSubsection(xrefLines, start, count, objectEntries);
           start = sortedObjectNumbers[i];
           count = 1;
         }
       }
-      this._appendXrefSubsection(xrefLines, start, count, objectOffsets);
+      this._appendXrefSubsection(xrefLines, start, count, objectEntries);
     }
 
     const xrefBuffer = Buffer.from(xrefLines.join(""), "latin1");
@@ -110,17 +137,7 @@ export class PdfIncrementalUpdater {
     // 4. Create new trailer
     const prevXrefOffset = this._findLastXrefOffset(originalBuffer);
 
-    // Get Root reference from the catalog
-    let rootRef = pdfDoc.catalog ? pdfDoc.catalog.ref : null;
-    if (!rootRef) {
-      // Fallback: search for Root in context if catalog is not available
-      pdfDoc.context.enumerateIndirectObjects().forEach(([ref, obj]) => {
-        if (obj instanceof PDFDict && obj.get(PDFName.of("Type")) === PDFName.of("Catalog")) {
-          rootRef = ref;
-        }
-      });
-    }
-
+    const rootRef = resolveCatalogRef(pdfDoc);
     if (!rootRef) {
       throw new StructureError("Could not find PDF Root catalog for incremental update");
     }
@@ -132,21 +149,27 @@ export class PdfIncrementalUpdater {
       maxObjNum = Math.max(maxObjNum, sortedObjectNumbers[sortedObjectNumbers.length - 1]);
     }
 
-    // Construct trailer manually to ensure all required fields are present and properly formatted
-    // Prev points to the previous XRef table for backward chaining.
-    // We use the pdfDoc.context.trailer to get ID and Info if they exist.
+    // Construct trailer preserving /ID, /Info, and /Encrypt from pdfDoc.context.trailerInfo
     let trailerString = `<< /Size ${maxObjNum + 1} /Root ${rootStr} /Prev ${prevXrefOffset}`;
 
-    const originalTrailer = pdfDoc.context.trailer;
-    if (originalTrailer) {
-      const id = originalTrailer.get(PDFName.of("ID"));
-      if (id) {
-        trailerString += ` /ID ${id.toString()}`;
+    const trailerInfo = pdfDoc.context.trailerInfo;
+    if (trailerInfo) {
+      if (trailerInfo.ID) {
+        trailerString += ` /ID ${trailerInfo.ID.toString()}`;
       }
-      const info = originalTrailer.get(PDFName.of("Info"));
-      if (info) {
-        trailerString += ` /Info ${info.toString()}`;
+      if (trailerInfo.Info) {
+        trailerString += ` /Info ${trailerInfo.Info.toString()}`;
       }
+      if (trailerInfo.Encrypt) {
+        trailerString += ` /Encrypt ${trailerInfo.Encrypt.toString()}`;
+      }
+    } else if (pdfDoc.context.trailer) {
+      const id = pdfDoc.context.trailer.get(PDFName.of("ID"));
+      if (id) trailerString += ` /ID ${id.toString()}`;
+      const info = pdfDoc.context.trailer.get(PDFName.of("Info"));
+      if (info) trailerString += ` /Info ${info.toString()}`;
+      const encrypt = pdfDoc.context.trailer.get(PDFName.of("Encrypt"));
+      if (encrypt) trailerString += ` /Encrypt ${encrypt.toString()}`;
     }
 
     trailerString += " >>";
@@ -166,14 +189,17 @@ export class PdfIncrementalUpdater {
    * Each entry must be exactly 20 bytes long.
    * @private
    */
-  _appendXrefSubsection(lines, start, count, offsets) {
+  _appendXrefSubsection(lines, start, count, entries) {
     lines.push(`${start} ${count}\r\n`);
     for (let i = 0; i < count; i++) {
-      const offset = offsets[start + i];
+      const entry = entries[start + i];
+      const offset = typeof entry === "number" ? entry : entry.offset;
+      const generation = typeof entry === "number" ? 0 : entry.generation || 0;
       // PDF 32000-1:2008, 7.5.4 Cross-Reference Table:
-      // "Each entry shall be 20 bytes long, including EOL."
-      // Format: 10-digit offset (10) + space (1) + 5-digit gen (5) + space (1) + 'n' (1) + CRLF (2) = 20
-      lines.push(offset.toString().padStart(10, "0") + " 00000 n\r\n");
+      // 10-digit offset (10) + space (1) + 5-digit gen (5) + space (1) + 'n' (1) + CRLF (2) = 20
+      lines.push(
+        `${offset.toString().padStart(10, "0")} ${generation.toString().padStart(5, "0")} n\r\n`,
+      );
     }
   }
 
@@ -189,9 +215,13 @@ export class PdfIncrementalUpdater {
     if (beforeEOF === -1) throw new StructureError("Invalid PDF: startxref not found");
 
     const offsetLine = buffer
-      .slice(beforeEOF + 9, lastEOF)
-      .toString()
+      .subarray(beforeEOF + 9, lastEOF)
+      .toString("latin1")
       .trim();
-    return parseInt(offsetLine, 10);
+    const offset = Number.parseInt(offsetLine, 10);
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw new StructureError(`Invalid PDF: malformed startxref offset "${offsetLine}"`);
+    }
+    return offset;
   }
 }

@@ -1,6 +1,6 @@
 // src/providers/KMSProvider.js
 import { CertificateUtils } from "../utils/CertificateUtils.js";
-import { ValidationError } from "../utils/Errors.js";
+import { ValidationError, createMissingConfigError } from "../utils/Errors.js";
 import { BaseKMSProvider } from "./BaseKMSProvider.js";
 
 /**
@@ -15,7 +15,7 @@ import { BaseKMSProvider } from "./BaseKMSProvider.js";
 export class KMSProvider extends BaseKMSProvider {
   constructor(config) {
     super(config);
-    if (!config.driver) {
+    if (!config?.driver) {
       throw new ValidationError("KMSProvider requires a 'driver' in config");
     }
     this.driver = config.driver;
@@ -24,21 +24,48 @@ export class KMSProvider extends BaseKMSProvider {
 
   async initialize() {
     try {
-      this._client = await this.driver.createClient(this.config);
-      this.initializeCertificates();
-
-      if (this.config.skipCertValidation !== true) {
-        const cert = CertificateUtils.fromPem(this.config.certificatePem);
-        this.validateSigningCertificate(cert);
-
-        const chainPems = this.certificateChainPems;
-        const certsInChain = chainPems.map((pem) => CertificateUtils.fromPem(pem));
-        await this._validateCertificateChain(certsInChain);
+      if (!this.config.certificatePem) {
+        throw createMissingConfigError(this.constructor.name, "certificatePem");
       }
 
-      this.clearSensitiveData();
-      this.markInitialized(this.certificatePem);
+      this._client = await this.driver.createClient(this.config);
+
+      if (this.config.skipCertValidation === true) {
+        // Preserve raw PEMs (supports synthetic/mock PEM strings in unit tests)
+        const chainPems = this.config.certificateChainPems?.length
+          ? this.config.certificateChainPems.includes(this.config.certificatePem)
+            ? [...this.config.certificateChainPems]
+            : [this.config.certificatePem, ...this.config.certificateChainPems]
+          : [this.config.certificatePem];
+        this.setCertificates(this.config.certificatePem, chainPems);
+        this.clearSensitiveData();
+        this.markInitialized(this.certificatePem);
+        return;
+      }
+
+      // Always include leaf certificatePem, deduplicate by DER bytes, and sort leaf-first
+      const rawPems = [
+        this.config.certificatePem,
+        ...(Array.isArray(this.config.certificateChainPems) ? this.config.certificateChainPems : []),
+      ];
+      const seenDer = new Set();
+      const uniqueCerts = [];
+      for (const pem of rawPems) {
+        for (const cert of CertificateUtils.parsePemChain(pem)) {
+          const derHex = CertificateUtils.toDer(cert).toString("hex");
+          if (!seenDer.has(derHex)) {
+            seenDer.add(derHex);
+            uniqueCerts.push(cert);
+          }
+        }
+      }
+      const sortedChain = CertificateUtils.sortChain(uniqueCerts);
+      await this.finalizeCertificates(sortedChain, { skipValidation: false });
+      this.markInitialized(sortedChain[0]);
     } catch (error) {
+      this.clearSensitiveData();
+      this.certificatePem = null;
+      this.certificateChainPems = [];
       if (this._client) {
         try {
           await this.driver.destroyClient?.(this._client);

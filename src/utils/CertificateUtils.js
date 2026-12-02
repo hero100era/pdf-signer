@@ -3,6 +3,7 @@ import * as pkijs from "pkijs";
 import * as asn1js from "asn1js";
 import { BufferUtils } from "./BufferUtils.js";
 import { defaultLogger } from "./Logger.js";
+import { ValidationError } from "./Errors.js";
 import {
   CERTIFICATE_ATTRIBUTES,
   CERTIFICATE_EXTENSIONS,
@@ -21,7 +22,12 @@ export class CertificateUtils {
   // ─────────────────────────────────────────────────────────────────────────
 
   static fromPem(pem) {
-    const b64 = pem.replace(/(-----(BEGIN|END) CERTIFICATE-----|[\s\r\n])/g, "");
+    if (typeof pem !== "string" || !pem.trim()) {
+      throw new ValidationError("Certificate PEM must be a non-empty string");
+    }
+    const firstMatch = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/);
+    const block = firstMatch ? firstMatch[0] : pem;
+    const b64 = block.replace(/(-----(BEGIN|END) CERTIFICATE-----|[\s\r\n])/g, "");
     const der = Buffer.from(b64, "base64");
     return pkijs.Certificate.fromBER(BufferUtils.toArrayBuffer(der));
   }
@@ -42,6 +48,7 @@ export class CertificateUtils {
   }
 
   static parsePemChain(pemChain) {
+    if (typeof pemChain !== "string" || !pemChain.trim()) return [];
     const pemRegex = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g;
     const matches = pemChain.match(pemRegex) || [];
     return matches.map((pem) => this.fromPem(pem));
@@ -85,9 +92,12 @@ export class CertificateUtils {
     }
   }
 
-  static isExpired(cert) {
-    const now = new Date();
-    return now > cert.notAfter.value;
+  static isExpired(cert, referenceDate = new Date()) {
+    return referenceDate > cert.notAfter.value;
+  }
+
+  static isNotYetValid(cert, referenceDate = new Date()) {
+    return referenceDate < cert.notBefore.value;
   }
 
   static getQCStatements(cert) {
@@ -159,24 +169,21 @@ export class CertificateUtils {
     let bitLength = 0;
     let curve = null;
 
-    if (algOid === PUBLIC_KEY_ALGORITHMS.RSA) {
-      // rsaEncryption
+    if (algOid === PUBLIC_KEY_ALGORITHMS.RSA || algOid === PUBLIC_KEY_ALGORITHMS.RSASSA_PSS) {
       algorithm = "RSA";
       try {
         const rsaKey = asn1js.fromBER(spki.subjectPublicKey.valueBlock.valueHex);
         // RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent INTEGER }
         const modulus = rsaKey.result.valueBlock.value[0];
         const rawBytes = new Uint8Array(modulus.valueBlock.valueHex);
-        // Strip ASN.1 DER padding: leading 0x00 only counts when next byte has high bit set
-        let leadingZeros = 0;
-        for (
-          let i = 0;
-          i < rawBytes.length - 1 && rawBytes[i] === 0 && rawBytes[i + 1] & 0x80;
-          i++
-        ) {
-          leadingZeros++;
+        let firstNonZero = 0;
+        while (firstNonZero < rawBytes.length && rawBytes[firstNonZero] === 0) {
+          firstNonZero++;
         }
-        bitLength = (rawBytes.length - leadingZeros) * 8;
+        if (firstNonZero < rawBytes.length) {
+          const remaining = rawBytes.length - firstNonZero;
+          bitLength = (remaining - 1) * 8 + (32 - Math.clz32(rawBytes[firstNonZero]));
+        }
       } catch (e) {
         defaultLogger.trace(`[CertificateUtils] Failed to parse RSA public key: ${e.message}`);
         bitLength = 0;
@@ -193,6 +200,10 @@ export class CertificateUtils {
           curve = curveOid;
         }
       }
+    } else if (algOid === PUBLIC_KEY_ALGORITHMS.ED25519) {
+      algorithm = "ECDSA";
+      bitLength = 256;
+      curve = "Ed25519";
     }
 
     return { algorithm, bitLength, curve };
@@ -205,16 +216,15 @@ export class CertificateUtils {
   /**
    * Initialize provider certificates from a sorted chain.
    *
-   * Shared template used by BaseLocalKeyProvider._runInit() and
-   * SoftHSMProvider._loadCertificate() to avoid duplicating the
-   * validate → set → clear flow across provider types.
-   *
    * @param {import("../providers/BaseProvider.js").BaseProvider} provider
    * @param {pkijs.Certificate[]} sortedChain - Certificate chain with leaf first
    * @param {object} [opts]
    * @param {boolean} [opts.skipValidation] - Skip cert/chain validation
    */
   static async initProviderCertificates(provider, sortedChain, opts = {}) {
+    if (!Array.isArray(sortedChain) || sortedChain.length === 0) {
+      throw new ValidationError("Certificate chain must contain at least one certificate");
+    }
     if (!opts.skipValidation) {
       provider.validateSigningCertificate(sortedChain[0]);
       await provider._validateCertificateChain(sortedChain);
@@ -268,22 +278,32 @@ export class CertificateUtils {
   /**
    * Validate a certificate chain
    * @param {pkijs.Certificate[]} chain
-   * @param {Object} options
+   * @param {Object} [options]
    * @param {boolean} [options.verifySignatures=true] - Perform cryptographic signature checks
    * @param {pkijs.Certificate[]} [options.trustedRoots=[]] - Trusted root certificates
+   * @param {Date} [options.checkDate] - Reference date for validity checks
    * @returns {Promise<Object>} { valid, reason }
    */
-  static async validateChain(chain, options = { verifySignatures: true, trustedRoots: [] }) {
+  static async validateChain(
+    chain,
+    { verifySignatures = true, trustedRoots = [], checkDate = new Date() } = {},
+  ) {
     if (!chain || chain.length === 0) {
       return { valid: false, reason: "Empty certificate chain" };
     }
 
     // Basic sanity checks
     for (const cert of chain) {
-      if (this.isExpired(cert)) {
+      if (this.isExpired(cert, checkDate)) {
         return {
           valid: false,
           reason: `Certificate expired: ${this.getSubjectCN(cert)}`,
+        };
+      }
+      if (this.isNotYetValid(cert, checkDate)) {
+        return {
+          valid: false,
+          reason: `Certificate not yet valid: ${this.getSubjectCN(cert)}`,
         };
       }
     }
@@ -298,12 +318,12 @@ export class CertificateUtils {
     }
 
     // Cryptographic verification
-    if (options.verifySignatures) {
+    if (verifySignatures) {
       try {
         const engine = new pkijs.CertificateChainValidationEngine({
-          checkDate: new Date(),
+          checkDate,
           certs: chain,
-          trustedCerts: options.trustedRoots || [],
+          trustedCerts: trustedRoots,
         });
 
         const result = await engine.verify();
@@ -321,25 +341,27 @@ export class CertificateUtils {
             (e) => e.extnID === CERTIFICATE_EXTENSIONS.BASIC_CONSTRAINTS,
           );
           if (bcExt) {
-            try {
-              const bc = asn1js.fromBER(bcExt.extnValue.valueBlock.valueHex).result;
-              // pathLenConstraint INTEGER OPTIONAL
-              if (bc.valueBlock.value.length > 1) {
-                const pathLen = bc.valueBlock.value[1].valueBlock.valueDec;
-                const distanceToLeaf = i - 1;
-                if (distanceToLeaf > pathLen) {
-                  return {
-                    valid: false,
-                    reason:
-                      `Path length constraint exceeded at ${this.getSubjectCN(cert)}. ` +
-                      `Limit: ${pathLen}, Current: ${distanceToLeaf}`,
-                  };
-                }
+            const parsed = asn1js.fromBER(bcExt.extnValue.valueBlock.valueHex);
+            if (parsed.offset === -1) {
+              return {
+                valid: false,
+                reason: `Malformed BasicConstraints extension on ${this.getSubjectCN(cert)}`,
+              };
+            }
+            const bc = parsed.result;
+            // pathLenConstraint INTEGER OPTIONAL
+            const pathLenNode = bc.valueBlock?.value?.find((v) => v instanceof asn1js.Integer);
+            if (pathLenNode) {
+              const pathLen = pathLenNode.valueBlock.valueDec;
+              const distanceToLeaf = i - 1;
+              if (distanceToLeaf > pathLen) {
+                return {
+                  valid: false,
+                  reason:
+                    `Path length constraint exceeded at ${this.getSubjectCN(cert)}. ` +
+                    `Limit: ${pathLen}, Current: ${distanceToLeaf}`,
+                };
               }
-            } catch (e) {
-              defaultLogger.trace(
-                `[CertificateUtils] Failed to parse pathLenConstraint for ${this.getSubjectCN(cert)}: ${e.message}`,
-              );
             }
           }
         }

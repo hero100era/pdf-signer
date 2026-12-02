@@ -4,7 +4,20 @@ import { SignatureComplianceAnalyzer } from "./SignatureComplianceAnalyzer.js";
 import { ByteRangeManager } from "./ByteRangeManager.js";
 import { defaultLogger } from "../utils/Logger.js";
 import { BufferUtils } from "../utils/BufferUtils.js";
+import { CertificateUtils } from "../utils/CertificateUtils.js";
 import { EIDAS_LEVELS } from "./eidas.js";
+import { CMS_CONTENT_TYPES } from "./oids.js";
+
+function normalizeTrustedCerts(certs) {
+  if (!certs) return [];
+  if (typeof certs === "string") return CertificateUtils.parsePemChain(certs);
+  if (Array.isArray(certs)) {
+    return certs.flatMap((c) =>
+      typeof c === "string" ? CertificateUtils.parsePemChain(c) : [c],
+    );
+  }
+  return [certs];
+}
 
 /**
  * Verifies digital signatures in PDF documents.
@@ -13,16 +26,26 @@ export class SignatureVerifier {
   /**
    * @param {Object} [options]
    * @param {boolean} [options.verifyChain=true] - Verify certificate chain
+   * @param {string|string[]|pkijs.Certificate[]} [options.trustedCerts] - Trusted root/CA certificates
+   * @param {string|string[]|pkijs.Certificate[]} [options.trustedTsaCerts] - Trusted TSA root/CA certificates
+   * @param {Date} [options.checkDate] - Reference date for certificate validity checks
    * @param {import("../utils/Logger.js").Logger} [options.logger] - Custom logger
    * @param {Object} [options.deps] - Dependency injection for testing
    * @param {SignatureExtractor} [options.deps.extractor] - Custom signature extractor
    */
   constructor(options = {}) {
     this.verifyChain = options.verifyChain ?? true;
+    this.trustedCerts = normalizeTrustedCerts(options.trustedCerts);
+    this.trustedTsaCerts = normalizeTrustedCerts(options.trustedTsaCerts);
+    this.checkDate = options.checkDate || null;
     this.logger = options.logger || defaultLogger;
     this.extractor = options.deps?.extractor || new SignatureExtractor({ logger: this.logger });
     this.complianceAnalyzer =
-      options.deps?.complianceAnalyzer || new SignatureComplianceAnalyzer({ logger: this.logger });
+      options.deps?.complianceAnalyzer ||
+      new SignatureComplianceAnalyzer({
+        logger: this.logger,
+        trustedTsaCerts: this.trustedTsaCerts,
+      });
   }
 
   /**
@@ -43,7 +66,7 @@ export class SignatureVerifier {
   /**
    * Verify all signatures in a PDF document.
    * @param {Buffer} pdfBuffer - The signed PDF document to verify
-   * @returns {Promise<Array<{valid: boolean, reason?: string, signerInfo?: Object, fieldName?: string}>>}
+   * @returns {Promise<Array<{valid: boolean, reason?: string, signerInfo?: Object, fieldName?: string, coversWholeDocument?: boolean}>>}
    */
   async verifyAll(pdfBuffer) {
     try {
@@ -79,22 +102,86 @@ export class SignatureVerifier {
   }
 
   /**
+   * Validate ByteRange bounds against the PDF buffer.
+   * @private
+   */
+  _validateByteRange(byteRange, pdfBuffer) {
+    if (!Array.isArray(byteRange) || byteRange.length !== 4) {
+      return { valid: false, reason: "Invalid ByteRange: expected 4 integers" };
+    }
+    const [offset1, length1, offset2, length2] = byteRange;
+    if (!byteRange.every((n) => Number.isSafeInteger(n) && n >= 0)) {
+      return { valid: false, reason: "Invalid ByteRange: offsets and lengths must be non-negative integers" };
+    }
+    if (offset1 !== 0) {
+      return { valid: false, reason: `Invalid ByteRange: first offset must be 0, got ${offset1}` };
+    }
+    const gapStart = offset1 + length1;
+    const endOffset = offset2 + length2;
+    if (gapStart >= offset2) {
+      return { valid: false, reason: "Invalid ByteRange: overlapping or empty signature gap" };
+    }
+    if (endOffset > pdfBuffer.length) {
+      return { valid: false, reason: "Invalid ByteRange: range exceeds PDF length" };
+    }
+    return {
+      valid: true,
+      coversWholeDocument: endOffset === pdfBuffer.length,
+    };
+  }
+
+  /**
    * Verify a single signature.
    * @private
    */
   async _verifySignature(sigInfo, pdfBuffer, pdfDoc) {
+    const rangeCheck = this._validateByteRange(sigInfo.byteRange, pdfBuffer);
+    if (!rangeCheck.valid) {
+      return {
+        valid: false,
+        reason: rangeCheck.reason,
+        fieldName: sigInfo.fieldName,
+        coversWholeDocument: false,
+      };
+    }
+
     const bytesToVerify = ByteRangeManager.extractBytesToSign(pdfBuffer, sigInfo.byteRange);
     const cms = pkijs.ContentInfo.fromBER(BufferUtils.toArrayBuffer(sigInfo.signature));
+    if (cms.contentType !== CMS_CONTENT_TYPES.SIGNED_DATA) {
+      return {
+        valid: false,
+        reason: `Unsupported CMS content type: ${cms.contentType}`,
+        fieldName: sigInfo.fieldName,
+        coversWholeDocument: rangeCheck.coversWholeDocument,
+      };
+    }
+
     const signedData = new pkijs.SignedData({
       schema: cms.content,
     });
 
-    const checkChain = this.verifyChain;
-    const result = await signedData.verify({
+    if (!signedData.signerInfos || signedData.signerInfos.length === 0) {
+      return {
+        valid: false,
+        reason: "CMS SignedData contains no SignerInfo",
+        fieldName: sigInfo.fieldName,
+        coversWholeDocument: rangeCheck.coversWholeDocument,
+      };
+    }
+
+    const verifyParams = {
       signer: 0,
       data: BufferUtils.toArrayBuffer(bytesToVerify),
-      checkChain,
-    });
+      checkChain: this.verifyChain,
+    };
+    if (this.trustedCerts.length > 0) {
+      verifyParams.trustedCerts = this.trustedCerts;
+    }
+    if (this.checkDate) {
+      verifyParams.checkDate = this.checkDate;
+    }
+
+    const result = await signedData.verify(verifyParams);
 
     const isValid =
       result === true || (result != null && typeof result === "object" && result.result === true);
@@ -118,6 +205,7 @@ export class SignatureVerifier {
           reason:
             eidasCompliance.timestampError || "Timestamp validation failed for T-level or above",
           fieldName: sigInfo.fieldName,
+          coversWholeDocument: rangeCheck.coversWholeDocument,
           eidasCompliance,
         };
       }
@@ -127,6 +215,7 @@ export class SignatureVerifier {
       valid: isValid,
       signerInfo: sigInfo,
       fieldName: sigInfo.fieldName,
+      coversWholeDocument: rangeCheck.coversWholeDocument,
       eidasCompliance,
     };
   }

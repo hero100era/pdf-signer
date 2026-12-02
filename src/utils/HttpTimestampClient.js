@@ -1,5 +1,7 @@
-import { fetchWithTimeout } from "./HttpUtils.js";
-import { CryptoError } from "./Errors.js";
+import { fetchBufferWithLimits } from "./HttpUtils.js";
+import { CryptoError, ValidationError } from "./Errors.js";
+
+const DEFAULT_MAX_TSA_RESPONSE_BYTES = 1024 * 1024; // 1 MB
 
 /**
  * HTTP Transport client for RFC 3161 Timestamp Authority
@@ -12,7 +14,10 @@ export class HttpTimestampClient {
    * @param {Object} options - Configuration options
    * @param {string} [options.username] - HTTP Basic Auth username
    * @param {string} [options.password] - HTTP Basic Auth password
+   * @param {boolean} [options.allowInsecureAuth=false] - Permit Basic Auth over plain HTTP
    * @param {number} [options.timeout] - Request timeout in milliseconds
+   * @param {number} [options.maxBytes] - Maximum response size in bytes
+   * @param {boolean} [options.allowPrivateNetwork=false] - Allow local/private TSA URLs
    * @returns {Promise<Buffer>} - Response buffer
    */
   static async fetch(url, requestBuffer, options = {}) {
@@ -22,17 +27,32 @@ export class HttpTimestampClient {
     };
 
     if (options.username && options.password) {
+      let parsed;
+      try {
+        parsed = new URL(url);
+      } catch {
+        throw new ValidationError("Invalid TSA URL");
+      }
+      if (parsed.protocol !== "https:" && !options.allowInsecureAuth) {
+        throw new ValidationError(
+          "Refusing to send TSA Basic Auth credentials over unencrypted HTTP. Use an https:// TSA URL or set allowInsecureAuth: true.",
+        );
+      }
       HttpTimestampClient._setAuthHeader(headers, options);
     }
 
-    const response = await fetchWithTimeout(
+    const { response, buffer } = await fetchBufferWithLimits(
       url,
       {
         method: "POST",
         headers,
         body: requestBuffer,
       },
-      options.timeout || 15000,
+      {
+        timeout: Number.isFinite(options.timeout) && options.timeout > 0 ? options.timeout : 15000,
+        maxBytes: options.maxBytes || DEFAULT_MAX_TSA_RESPONSE_BYTES,
+        allowPrivateNetwork: options.allowPrivateNetwork === true,
+      },
     );
 
     if (!response) {
@@ -46,8 +66,7 @@ export class HttpTimestampClient {
       );
     }
 
-    const arrayBuffer = await response.arrayBuffer();
-    return Buffer.from(arrayBuffer);
+    return buffer;
   }
 
   /**

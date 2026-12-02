@@ -27,14 +27,14 @@ const PROVIDERS = {
  * @param {object} config
  */
 export async function createProvider(type, config = {}) {
-  const Provider = await PROVIDERS[type]?.();
-  if (!Provider) {
+  if (!Object.hasOwn(PROVIDERS, type)) {
     throw new ValidationError(
       `Unknown provider: "${type}". Valid options: ${Object.keys(PROVIDERS).join(", ")}`,
     );
   }
 
+  const Provider = await PROVIDERS[type]();
   const normalizedConfig = createProviderConfig(type, config);
-  const driver = KMS_DRIVERS[type] ? await KMS_DRIVERS[type]() : null;
+  const driver = Object.hasOwn(KMS_DRIVERS, type) ? await KMS_DRIVERS[type]() : null;
   return new Provider(driver ? { ...normalizedConfig, driver } : normalizedConfig);
 }

@@ -46,25 +46,30 @@ export class PemProvider extends BaseLocalKeyProvider {
       throw new CryptoError(`Failed to load private key: ${error.message}`, "key_load", error);
     }
 
-    // Build full chain (leaf + intermediates), deduplicating
+    // Build full chain (leaf + intermediates), deduplicating by DER bytes and sorting
     const cert = CertificateUtils.fromPem(certPem);
     const chainSource = await resolveFileOrInline(this.config, "chainPath", "chainPem", "utf-8");
-    const chainPems = chainSource
-      ? this._buildChainWithDedup(certPem, cert, chainSource)
-      : [certPem];
+    if (!chainSource) {
+      return [cert];
+    }
 
-    return chainPems.map((pem) => CertificateUtils.fromPem(pem));
+    return this._buildSortedUniqueChain(cert, chainSource);
   }
 
-  _buildChainWithDedup(certPem, cert, chainSource) {
+  _buildSortedUniqueChain(cert, chainSource) {
     const parsed = CertificateUtils.parsePemChain(chainSource);
-    const leafSubjectHex = CertificateUtils.getSubjectHex(cert);
-    const chainPems = parsed.map((c) => CertificateUtils.toPem(c));
+    const seenDer = new Set();
+    const uniqueCerts = [];
 
-    if (parsed.length > 0 && CertificateUtils.getSubjectHex(parsed[0]) === leafSubjectHex) {
-      return chainPems;
+    for (const candidate of [cert, ...parsed]) {
+      const derHex = CertificateUtils.toDer(candidate).toString("hex");
+      if (!seenDer.has(derHex)) {
+        seenDer.add(derHex);
+        uniqueCerts.push(candidate);
+      }
     }
-    return [certPem, ...chainPems];
+
+    return CertificateUtils.sortChain(uniqueCerts);
   }
 
   clearSensitiveData() {

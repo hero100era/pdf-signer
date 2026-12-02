@@ -97,6 +97,10 @@ export const CERTIFICATE_EXTENSIONS = {
   CERTIFICATE_POLICIES: "2.5.29.32",
   /** CRL Distribution Points */
   CRL_DISTRIBUTION_POINTS: "2.5.29.31",
+  /** Delta CRL Indicator */
+  DELTA_CRL_INDICATOR: "2.5.29.27",
+  /** Issuing Distribution Point */
+  ISSUING_DISTRIBUTION_POINT: "2.5.29.28",
 };
 
 // ============================================================================
@@ -119,6 +123,10 @@ export const CERTIFICATE_ATTRIBUTES = {
 // Extended Key Usage OIDs
 // ============================================================================
 export const EXTENDED_KEY_USAGES = {
+  /** id-kp-timeStamping - RFC 3161 TSA signing */
+  TIME_STAMPING: "1.3.6.1.5.5.7.3.8",
+  /** id-kp-OCSPSigning - Delegated OCSP responder signing */
+  OCSP_SIGNING: "1.3.6.1.5.5.7.3.9",
   /** id-kp-documentSigning - Document signing (general) */
   DOCUMENT_SIGNING: "1.3.6.1.5.5.7.3.36",
   /** id-kp-pdfSigning - PDF signing (Adobe-specific) */
@@ -170,6 +178,8 @@ export const OCSP_OIDS = {
   ACCESS_METHOD: "1.3.6.1.5.5.7.48.1",
   /** id-pkix-ocsp-basic - Basic OCSP response format */
   BASIC_RESPONSE_FORMAT: "1.3.6.1.5.5.7.48.1.1",
+  /** id-pkix-ocsp-nonce - OCSP nonce extension */
+  NONCE: "1.3.6.1.5.5.7.48.1.2",
 };
 
 // ============================================================================
@@ -178,8 +188,12 @@ export const OCSP_OIDS = {
 export const PUBLIC_KEY_ALGORITHMS = {
   /** rsaEncryption */
   RSA: "1.2.840.113549.1.1.1",
+  /** id-RSASSA-PSS */
+  RSASSA_PSS: "1.2.840.113549.1.1.10",
   /** id-ecPublicKey - ECDSA */
   ECDSA: "1.2.840.10045.2.1",
+  /** id-Ed25519 (RFC 8410 SPKI algorithm OID) */
+  ED25519: "1.3.101.112",
 };
 
 // ============================================================================
@@ -192,7 +206,7 @@ export const EC_CURVES = {
   P384: "1.3.132.0.34",
   /** P-521 (secp521r1) */
   P521: "1.3.132.0.35",
-  /** Ed25519 */
+  /** Ed25519 (legacy alias; prefer PUBLIC_KEY_ALGORITHMS.ED25519) */
   ED25519: "1.3.101.112",
 };
 
@@ -212,6 +226,12 @@ export const DEPRECATED_ALGORITHMS = {
   MD5_WITH_RSA: "1.2.840.113549.1.1.4",
   /** md2WithRSAEncryption */
   MD2_WITH_RSA: "1.2.840.113549.1.1.2",
-  /** sha1WithRSAEncryption (deprecated but still accepted by some) */
+  /** sha1WithRSAEncryption (PKCS#1 standard OID) */
+  SHA1_WITH_RSA_PKCS1: "1.2.840.113549.1.1.5",
+  /** sha1WithRSASignature (legacy OIW OID) */
   SHA1_WITH_RSA: "1.3.14.3.2.29",
+  /** ecdsa-with-SHA1 */
+  SHA1_WITH_ECDSA: "1.2.840.10045.4.1",
+  /** dsa-with-sha1 */
+  SHA1_WITH_DSA: "1.2.840.10040.4.3",
 };

@@ -7,15 +7,15 @@
  * `_getUrl` MUST return a string URL or null — never an asn1js/Buffer value.
  */
 import { defaultLogger } from "./Logger.js";
-import { fetchWithTimeout } from "./HttpUtils.js";
+import { fetchBufferWithLimits, sanitizeUrlForLog } from "./HttpUtils.js";
 import { ProviderError } from "./Errors.js";
 
 /**
  * @param {string|number|undefined} value
- * @param {number} fallback
- * @returns {number}
+ * @param {number|undefined} fallback
+ * @returns {number|undefined}
  */
-function readEnvInt(value, fallback) {
+function readPositiveInt(value, fallback) {
   if (value === undefined || value === null || value === "") return fallback;
   const parsed = Number.parseInt(String(value), 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -27,11 +27,18 @@ export class RevocationChecker {
    * @param {number} [options.timeout] - Per-instance timeout override
    * @param {string} [options.envTimeoutVar] - Name of env var to read at construction time
    * @param {number} [options.defaultTimeout] - Fallback timeout when neither override nor env var is set
+   * @param {number} [options.maxBytes] - Maximum HTTP response size in bytes
+   * @param {boolean} [options.allowPrivateNetwork=false] - Allow private/loopback URLs
    * @param {object} [options.logger]
    */
   constructor(options = {}) {
-    const envTimeout = readEnvInt(process.env[options.envTimeoutVar], undefined);
-    this.timeout = options.timeout || envTimeout || options.defaultTimeout || 10000;
+    const envRaw = options.envTimeoutVar ? process.env[options.envTimeoutVar] : undefined;
+    const envTimeout = readPositiveInt(envRaw, undefined);
+    const optionTimeout = readPositiveInt(options.timeout, undefined);
+    const defaultTimeout = readPositiveInt(options.defaultTimeout, 10000);
+    this.timeout = optionTimeout ?? envTimeout ?? defaultTimeout;
+    this.maxBytes = readPositiveInt(options.maxBytes, 10 * 1024 * 1024);
+    this.allowPrivateNetwork = options.allowPrivateNetwork === true;
     this.logger = options.logger || defaultLogger;
   }
 
@@ -40,14 +47,21 @@ export class RevocationChecker {
    * Implements the try/catch/status-mapping shell used by both OCSP and CRL.
    */
   async check(cert, issuerCert) {
+    // Validate abstract subclass contract outside the network catch block
+    const protocolName = this._name;
+    const noUrlReason = this._noUrlReason;
+
     try {
       const url = this._getUrl(cert);
-      if (!url) return { status: "unknown", reason: this._noUrlReason };
+      if (!url) return { status: "unknown", reason: noUrlReason };
 
-      this.logger.info(`Checking ${this._name}: ${url}`);
+      this.logger.info(`Checking ${protocolName}: ${sanitizeUrlForLog(url)}`);
       return await this._checkWithUrl(url, cert, issuerCert);
     } catch (error) {
-      this.logger.error(`${this._name} failed: ${error.message}`);
+      if (error instanceof ProviderError && error.provider === "RevocationChecker") {
+        throw error;
+      }
+      this.logger.error(`${protocolName} failed: ${error.message}`);
       return { status: "unknown", reason: error.message };
     }
   }
@@ -94,18 +108,21 @@ export class RevocationChecker {
 
   /**
    * Fetch a URL and return the response as a Buffer.
-   * Handles HTTP error status and timeout via fetchWithTimeout.
+   * Enforces SSRF protection, body-read timeout, and maxBytes cap.
    */
   async _fetchBuffer(url, fetchOptions, timeout) {
-    const response = await fetchWithTimeout(url, fetchOptions, timeout);
+    const { response, buffer } = await fetchBufferWithLimits(url, fetchOptions, {
+      timeout: timeout ?? this.timeout,
+      maxBytes: this.maxBytes,
+      allowPrivateNetwork: this.allowPrivateNetwork,
+    });
     if (!response.ok) {
       throw new ProviderError(
         `HTTP ${response.status}: ${response.statusText || "(no status text)"}`,
         this._name,
       );
     }
-    const arrayBuffer = await response.arrayBuffer();
-    return { buffer: Buffer.from(arrayBuffer), response };
+    return { buffer, response };
   }
 
   static STATUS = {

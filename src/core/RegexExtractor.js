@@ -6,9 +6,9 @@ import { BYTE_RANGE_PATTERN } from "./constants.js";
  * Pattern matches ByteRange and Contents in raw PDF bytes.
  * Used when structure-based extraction fails (unusual/malformed PDFs).
  *
- * Scans the buffer in small string slices instead of converting the entire
- * buffer to a string, keeping memory usage proportional to the number of
- * signature placeholders rather than the size of the PDF.
+ * Scopes matching to the enclosing signature dictionary (`<< ... >>`) so
+ * `/Contents` before `/ByteRange` works properly and page `/Contents` refs
+ * cannot be mis-paired with unrelated hex strings.
  */
 export class RegexExtractor {
   /**
@@ -28,24 +28,31 @@ export class RegexExtractor {
     const byteRangeMatches = this._findByteRanges(pdfBuffer);
     if (byteRangeMatches.length === 0) return [];
 
-    const contentsMatches = this._findContents(pdfBuffer);
-
     const results = [];
-    let cmIdx = 0;
     for (const br of byteRangeMatches) {
-      while (cmIdx < contentsMatches.length && contentsMatches[cmIdx].index < br.index) {
-        cmIdx++;
-      }
-      if (cmIdx < contentsMatches.length) {
-        const sigBuffer = Buffer.from(contentsMatches[cmIdx].hex, "hex");
-        const signature = BufferUtils.trimAsn1Padding(sigBuffer);
-        results.push({
-          byteRange: br.byteRange,
-          signature,
-          fieldName: `SigFallback${results.length}`,
-        });
-        cmIdx++;
-      }
+      const dictBounds = this._findEnclosingDict(pdfBuffer, br.index);
+      if (!dictBounds) continue;
+
+      const contentsHex = this._findContentsInRange(pdfBuffer, dictBounds.start, dictBounds.end);
+      if (!contentsHex) continue;
+
+      const sigBuffer = Buffer.from(contentsHex, "hex");
+      const signature = BufferUtils.trimAsn1Padding(sigBuffer);
+
+      // Extract /SubFilter and /Type from the same dictionary slice (bounded around non-hex regions)
+      const headerSlice = pdfBuffer
+        .subarray(dictBounds.start, Math.min(dictBounds.end, dictBounds.start + 4096))
+        .toString("latin1");
+      const subFilterMatch = /\/SubFilter\s*(\/[^\s/<>\[\]()]+)/.exec(headerSlice);
+      const typeMatch = /\/Type\s*\/([^\s/<>\[\]()]+)/.exec(headerSlice);
+
+      results.push({
+        byteRange: br.byteRange,
+        signature,
+        subFilter: subFilterMatch ? subFilterMatch[1] : undefined,
+        type: typeMatch ? typeMatch[1] : null,
+        fieldName: `SigFallback${results.length}`,
+      });
     }
 
     return results;
@@ -53,27 +60,34 @@ export class RegexExtractor {
 
   // ── Private helpers ──────────────────────────────────────────────────────
 
-  /**
-   * Scan the buffer for `/ByteRange [...]` placeholders using Buffer.indexOf.
-   * Only converts small slices around each match position to string.
-   *
-   * @param {Buffer} pdfBuffer
-   * @returns {Array<{ index: number, byteRange: number[] }>}
-   */
+  _findEnclosingDict(pdfBuffer, pos) {
+    const dictStart = pdfBuffer.lastIndexOf(Buffer.from("<<"), pos);
+    if (dictStart === -1) return null;
+
+    const endObj = pdfBuffer.indexOf(Buffer.from("endobj"), pos);
+    const dictEnd = pdfBuffer.indexOf(Buffer.from(">>"), pos);
+    const end =
+      dictEnd !== -1 && (endObj === -1 || dictEnd < endObj)
+        ? dictEnd + 2
+        : endObj !== -1
+          ? endObj
+          : Math.min(pdfBuffer.length, dictStart + 256 * 1024);
+
+    return { start: dictStart, end };
+  }
+
   _findByteRanges(pdfBuffer) {
     const needle = Buffer.from("/ByteRange");
     const results = [];
     let searchStart = 0;
-    const maxSlice = 256; // generous upper bound for a ByteRange line
+    const maxSlice = 256;
 
     while (searchStart < pdfBuffer.length) {
       const pos = pdfBuffer.indexOf(needle, searchStart);
       if (pos === -1) break;
 
-      // Extract a small slice (±maxSlice/2) around the match
-      const sliceStart = Math.max(0, pos);
       const sliceEnd = Math.min(pdfBuffer.length, pos + maxSlice);
-      const slice = pdfBuffer.slice(sliceStart, sliceEnd).toString("latin1");
+      const slice = pdfBuffer.subarray(pos, sliceEnd).toString("latin1");
 
       const match = BYTE_RANGE_PATTERN.exec(slice);
       if (match) {
@@ -89,52 +103,42 @@ export class RegexExtractor {
     return results;
   }
 
-  /**
-   * Scan the buffer for `/Contents <hex>` using Buffer.indexOf.
-   *
-   * Avoids converting large slices — finds the closing `>` via
-   * Buffer.indexOf directly on the raw bytes.
-   *
-   * @param {Buffer} pdfBuffer
-   * @returns {Array<{ index: number, hex: string }>}
-   */
-  _findContents(pdfBuffer) {
+  _findContentsInRange(pdfBuffer, rangeStart, rangeEnd) {
     const marker = Buffer.from("/Contents");
-    const results = [];
-    let searchStart = 0;
+    let searchStart = rangeStart;
 
-    while (searchStart < pdfBuffer.length) {
+    while (searchStart < rangeEnd) {
       const pos = pdfBuffer.indexOf(marker, searchStart);
-      if (pos === -1) break;
+      if (pos === -1 || pos >= rangeEnd) break;
 
-      // Find the opening '<' after /Contents
-      const hexStart = pdfBuffer.indexOf(Buffer.from("<"), pos + marker.length);
-      if (hexStart === -1) {
-        searchStart = pos + 1;
-        continue;
+      // Advance past whitespace only; reject `/Contents 12 0 R`
+      let cursor = pos + marker.length;
+      while (
+        cursor < rangeEnd &&
+        (pdfBuffer[cursor] === 0x20 ||
+          pdfBuffer[cursor] === 0x09 ||
+          pdfBuffer[cursor] === 0x0a ||
+          pdfBuffer[cursor] === 0x0d)
+      ) {
+        cursor++;
       }
 
-      // Find the closing '>' after the hex content
-      const hexEnd = pdfBuffer.indexOf(Buffer.from(">"), hexStart + 1);
-      if (hexEnd === -1) {
-        searchStart = pos + 1;
-        continue;
+      if (cursor < rangeEnd && pdfBuffer[cursor] === 0x3c) {
+        // '<'
+        const hexStart = cursor + 1;
+        const hexEnd = pdfBuffer.indexOf(Buffer.from(">"), hexStart);
+        if (hexEnd !== -1 && hexEnd <= rangeEnd) {
+          const rawHex = pdfBuffer.subarray(hexStart, hexEnd).toString("latin1");
+          const cleaned = rawHex.replace(/\s+/g, "");
+          if (cleaned.length > 0 && /^[0-9a-fA-F]+$/.test(cleaned)) {
+            return cleaned;
+          }
+        }
       }
 
-      // Extract hex string between '<' and '>'
-      const hexHex = pdfBuffer.slice(hexStart + 1, hexEnd).toString("latin1");
-
-      // Validate it's hex content (not something else between < >)
-      if (/^[0-9a-fA-F]+$/.test(hexHex)) {
-        results.push({
-          index: pos,
-          hex: hexHex,
-        });
-      }
-
-      searchStart = pos + 1;
+      searchStart = pos + marker.length;
     }
 
-    return results;
+    return null;
   }
 }

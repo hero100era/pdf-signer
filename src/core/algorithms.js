@@ -3,7 +3,7 @@
 import crypto from "crypto";
 
 import { ValidationError } from "../utils/Errors.js";
-import { HASH_ALGORITHMS } from "./oids.js";
+import { HASH_ALGORITHMS, SIGNATURE_ALGORITHMS } from "./oids.js";
 
 /**
  * Unified algorithm configuration.
@@ -13,7 +13,7 @@ export const ALGORITHMS = {
   SHA256withRSA: {
     hash: "SHA-256",
     scheme: "rsa",
-    oid: "1.2.840.113549.1.1.11",
+    oid: SIGNATURE_ALGORITHMS.SHA256_WITH_RSA,
     aws: "RSASSA_PKCS1_V1_5_SHA_256",
     pkcs11: "CKM_SHA256_RSA_PKCS",
     azure: "RS256",
@@ -21,7 +21,7 @@ export const ALGORITHMS = {
   SHA384withRSA: {
     hash: "SHA-384",
     scheme: "rsa",
-    oid: "1.2.840.113549.1.1.12",
+    oid: SIGNATURE_ALGORITHMS.SHA384_WITH_RSA,
     aws: "RSASSA_PKCS1_V1_5_SHA_384",
     pkcs11: "CKM_SHA384_RSA_PKCS",
     azure: "RS384",
@@ -29,7 +29,7 @@ export const ALGORITHMS = {
   SHA512withRSA: {
     hash: "SHA-512",
     scheme: "rsa",
-    oid: "1.2.840.113549.1.1.13",
+    oid: SIGNATURE_ALGORITHMS.SHA512_WITH_RSA,
     aws: "RSASSA_PKCS1_V1_5_SHA_512",
     pkcs11: "CKM_SHA512_RSA_PKCS",
     azure: "RS512",
@@ -37,7 +37,7 @@ export const ALGORITHMS = {
   SHA256withRSAandMGF1: {
     hash: "SHA-256",
     scheme: "pss",
-    oid: "1.2.840.113549.1.1.10",
+    oid: SIGNATURE_ALGORITHMS.RSASSA_PSS,
     aws: "RSASSA_PSS_SHA_256",
     pkcs11: "CKM_SHA256_RSA_PKCS_PSS",
     azure: "PS256",
@@ -45,7 +45,7 @@ export const ALGORITHMS = {
   SHA384withRSAandMGF1: {
     hash: "SHA-384",
     scheme: "pss",
-    oid: "1.2.840.113549.1.1.10",
+    oid: SIGNATURE_ALGORITHMS.RSASSA_PSS,
     aws: "RSASSA_PSS_SHA_384",
     pkcs11: "CKM_SHA384_RSA_PKCS_PSS",
     azure: "PS384",
@@ -53,7 +53,7 @@ export const ALGORITHMS = {
   SHA512withRSAandMGF1: {
     hash: "SHA-512",
     scheme: "pss",
-    oid: "1.2.840.113549.1.1.10",
+    oid: SIGNATURE_ALGORITHMS.RSASSA_PSS,
     aws: "RSASSA_PSS_SHA_512",
     pkcs11: "CKM_SHA512_RSA_PKCS_PSS",
     azure: "PS512",
@@ -61,7 +61,7 @@ export const ALGORITHMS = {
   SHA256withECDSA: {
     hash: "SHA-256",
     scheme: "ecdsa",
-    oid: "1.2.840.10045.4.3.2",
+    oid: SIGNATURE_ALGORITHMS.SHA256_WITH_ECDSA,
     aws: "ECDSA_SHA_256",
     pkcs11: "CKM_ECDSA_SHA256",
     azure: "ES256",
@@ -69,7 +69,7 @@ export const ALGORITHMS = {
   SHA384withECDSA: {
     hash: "SHA-384",
     scheme: "ecdsa",
-    oid: "1.2.840.10045.4.3.3",
+    oid: SIGNATURE_ALGORITHMS.SHA384_WITH_ECDSA,
     aws: "ECDSA_SHA_384",
     pkcs11: "CKM_ECDSA_SHA384",
     azure: "ES384",
@@ -77,7 +77,7 @@ export const ALGORITHMS = {
   SHA512withECDSA: {
     hash: "SHA-512",
     scheme: "ecdsa",
-    oid: "1.2.840.10045.4.3.4",
+    oid: SIGNATURE_ALGORITHMS.SHA512_WITH_ECDSA,
     aws: "ECDSA_SHA_512",
     pkcs11: "CKM_ECDSA_SHA512",
     azure: "ES512",
@@ -107,7 +107,10 @@ export function getNodeHashName(algorithm) {
  * Normalize a hash algorithm name (e.g. "SHA-256") to Node.js crypto name ("sha256").
  */
 export function normalizeHashName(hashAlgorithm) {
-  return hashAlgorithm.toLowerCase().replaceAll("-", "");
+  if (typeof hashAlgorithm !== "string" || !hashAlgorithm.trim()) {
+    throw new ValidationError(`Invalid hash algorithm "${hashAlgorithm}"`);
+  }
+  return hashAlgorithm.trim().toLowerCase().replaceAll("-", "");
 }
 
 export function getSignatureScheme(algorithm) {
@@ -117,11 +120,22 @@ export function getSignatureScheme(algorithm) {
 
 export function getHashOID(algorithmOrHash) {
   const hash = ALGORITHMS[algorithmOrHash]?.hash || algorithmOrHash;
-  return HASH_ALGORITHMS[hash] || HASH_ALGORITHMS.SHA256;
+  if (typeof hash !== "string" || !hash.trim()) {
+    throw new ValidationError(`Unsupported hash algorithm "${algorithmOrHash}"`);
+  }
+  const normalizedKey = hash.trim().toUpperCase().replaceAll("-", "");
+  const oid = HASH_ALGORITHMS[normalizedKey];
+  if (!oid) {
+    throw new ValidationError(
+      `Unsupported hash algorithm "${algorithmOrHash}". Supported: ${Object.keys(HASH_ALGORITHMS).join(", ")}`,
+    );
+  }
+  return oid;
 }
 
 export function getSignatureAlgorithmOID(algorithm) {
-  return ALGORITHMS[algorithm]?.oid;
+  assertSupportedSignatureAlgorithm(algorithm);
+  return ALGORITHMS[algorithm].oid;
 }
 
 // Provider-specific getters

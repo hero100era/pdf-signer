@@ -29,18 +29,47 @@ export class LtvManager {
    * @returns {Promise<{certs: Buffer[], ocsps: Buffer[], crls: Buffer[], incomplete: boolean, summary: string}>}
    */
   async fetchLtvData(certChainPems, options = {}) {
-    const pkijsChain = certChainPems.map((pem) => CertificateUtils.fromPem(pem));
+    if (!Array.isArray(certChainPems) || certChainPems.length === 0) {
+      throw new ValidationError("certChainPems must be a non-empty array of PEM strings");
+    }
+
+    const parsedChain = certChainPems.map((pem) => CertificateUtils.fromPem(pem));
+    const pkijsChain = CertificateUtils.sortChain(parsedChain);
     const certs = pkijsChain.map((cert) => CertificateUtils.toDer(cert));
 
-    // No revocation checking needed for the root cert (nothing to revoke against).
-    const targets = pkijsChain.slice(0, -1);
+    // Build subjectHex → cert lookup so each non-self-signed certificate is matched to its actual issuer.
+    const bySubject = new Map(pkijsChain.map((c) => [CertificateUtils.getSubjectHex(c), c]));
+
+    const targets = [];
+    const missingIssuerMessages = [];
+
+    for (let i = 0; i < pkijsChain.length; i++) {
+      const cert = pkijsChain[i];
+      const subjectHex = CertificateUtils.getSubjectHex(cert);
+      const issuerHex = CertificateUtils.getIssuerHex(cert);
+      // Skip self-signed roots (nothing to revoke against)
+      if (subjectHex === issuerHex) {
+        continue;
+      }
+
+      const issuer = bySubject.get(issuerHex) || pkijsChain[i + 1] || null;
+      if (!issuer || CertificateUtils.getSubjectHex(issuer) !== issuerHex) {
+        const cn = CertificateUtils.getSubjectCN(cert);
+        const msg = `cert ${i} (${cn}): Issuer certificate missing from chain; cannot verify revocation.`;
+        missingIssuerMessages.push(msg);
+        this.logger.warn(`[LtvManager] ${msg}`);
+        continue;
+      }
+
+      targets.push({ cert, issuer, index: i });
+    }
 
     const settled = await Promise.allSettled(
-      targets.map((cert, i) => this._checkRevocation(cert, pkijsChain[i + 1], i)),
+      targets.map(({ cert, issuer, index }) => this._checkRevocation(cert, issuer, index)),
     );
 
     const certResults = Array.from({ length: targets.length }, () => null);
-    const failureMessages = [];
+    const failureMessages = [...missingIssuerMessages];
 
     settled.forEach((result, i) => {
       if (result.status === "fulfilled") {
@@ -51,8 +80,8 @@ export class LtvManager {
         result.reason instanceof Error ? result.reason : new Error(String(result.reason));
       // A REVOKED cert or other ValidationError must propagate immediately.
       if (error instanceof ValidationError) throw error;
-      const cn = CertificateUtils.getSubjectCN(targets[i]);
-      const msg = `cert ${i} (${cn}): ${error.message}`;
+      const cn = CertificateUtils.getSubjectCN(targets[i].cert);
+      const msg = `cert ${targets[i].index} (${cn}): ${error.message}`;
       failureMessages.push(msg);
       this.logger.warn(`[LtvManager] Revocation check failed for ${msg}`);
     });

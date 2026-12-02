@@ -2,6 +2,8 @@ import { ValidationError } from "../utils/Errors.js";
 import { getHashAlgorithm, normalizeHashName } from "./algorithms.js";
 import { EIDAS_LEVELS, buildSigningCertificateV2Attribute } from "./eidas.js";
 
+const TIMESTAMP_RECOMMENDED_LEVELS = new Set([EIDAS_LEVELS.T, EIDAS_LEVELS.LT, EIDAS_LEVELS.LTA]);
+
 /**
  * Builds the CMS/PAdES signature structure for prepared PDF bytes.
  */
@@ -18,16 +20,33 @@ export class CmsSigningService {
       throw new ValidationError(`SHA-1 is not permitted for eIDAS ${eidasLevel} signatures.`);
     }
 
+    const isPades = eidasLevel !== EIDAS_LEVELS.LEGACY;
+
     const extraAttributes = [];
-    if (context.leafCert && eidasLevel !== EIDAS_LEVELS.LEGACY) {
+    if (isPades) {
+      if (!context.leafCert) {
+        throw new ValidationError(
+          `Signing certificate is required to build signing-certificate-v2 for eIDAS ${eidasLevel} signatures.`,
+        );
+      }
       extraAttributes.push(buildSigningCertificateV2Attribute(context.leafCert, hashAlgorithm));
     }
+
+    if (TIMESTAMP_RECOMMENDED_LEVELS.has(eidasLevel) && !this.timestampProvider) {
+      logger.warn(
+        `[CmsSigningService] No timestampProvider configured for eIDAS ${eidasLevel}; signature will lack an RFC 3161 timestamp.`,
+      );
+    }
+
+    // Per ETSI EN 319 142-1 §6.3, CMS signing-time shall NOT be present in PAdES-B-Baseline
+    // (the claimed signing time is stored in the PDF /M dictionary entry instead).
+    const cmsSigningTime = isPades ? null : context.signingTime;
 
     const { bytes: authAttrBytes, attributes: prebuiltAttrs } =
       this.cmsBuilder.buildAuthenticatedAttributesWithBytes({
         contentBuffer: bytesToSign,
         hashAlgorithm,
-        signingTime: context.signingTime,
+        signingTime: cmsSigningTime,
         signerCert: context.leafCert,
         extraAttributes,
       });
@@ -48,7 +67,7 @@ export class CmsSigningService {
       certChainPems: context.certChainPems,
       signatureAlgorithm: algorithm,
       hashAlgorithm,
-      signingTime: context.signingTime,
+      signingTime: cmsSigningTime,
       tsaResponse: tsaToken,
       ltvData: context.ltvData,
       extraAttributes,

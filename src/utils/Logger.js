@@ -10,31 +10,36 @@ export class Logger {
     this.debug = options.debug || false;
     this.externalLogger = options.logger || console;
     this.maxMetricsPerName = options.maxMetricsPerName || 100;
+    this.maxMetricNames = options.maxMetricNames || 200;
+    this.maxTimers = options.maxTimers || 200;
     this.timers = new Map();
     this.metrics = new Map();
   }
 
   info(message, ...args) {
-    if (this.enabled) {
+    if (this.enabled && typeof this.externalLogger.info === "function") {
       this.externalLogger.info(message, ...args);
     }
   }
 
   error(message, ...args) {
-    if (this.enabled) {
+    if (this.enabled && typeof this.externalLogger.error === "function") {
       this.externalLogger.error(message, ...args);
     }
   }
 
   warn(message, ...args) {
     if (this.enabled) {
-      this.externalLogger.warn(message, ...args);
+      const fn = this.externalLogger.warn || this.externalLogger.info;
+      if (typeof fn === "function") fn.call(this.externalLogger, message, ...args);
     }
   }
 
   trace(message, ...args) {
     if (this.enabled && this.debug) {
-      this.externalLogger.debug(message, ...args);
+      const fn =
+        this.externalLogger.debug || this.externalLogger.info || this.externalLogger.log;
+      if (typeof fn === "function") fn.call(this.externalLogger, message, ...args);
     }
   }
 
@@ -43,6 +48,10 @@ export class Logger {
    * @param {string} label - Timer label
    */
   time(label) {
+    if (!this.timers.has(label) && this.timers.size >= this.maxTimers) {
+      const oldestKey = this.timers.keys().next().value;
+      this.timers.delete(oldestKey);
+    }
     this.timers.set(label, performance.now());
   }
 
@@ -71,6 +80,10 @@ export class Logger {
    */
   metric(name, value, unit = "") {
     if (!this.metrics.has(name)) {
+      if (this.metrics.size >= this.maxMetricNames) {
+        const oldestKey = this.metrics.keys().next().value;
+        this.metrics.delete(oldestKey);
+      }
       this.metrics.set(name, []);
     }
     const entries = this.metrics.get(name);
@@ -81,11 +94,18 @@ export class Logger {
   }
 
   /**
-   * Get all metrics
+   * Get all metrics (defensive copy)
    * @returns {Map} Metrics map
    */
   getMetrics() {
-    return new Map(this.metrics);
+    const copy = new Map();
+    for (const [k, v] of this.metrics.entries()) {
+      copy.set(
+        k,
+        v.map((entry) => ({ ...entry })),
+      );
+    }
+    return copy;
   }
 
   /**

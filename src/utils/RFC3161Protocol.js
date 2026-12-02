@@ -4,7 +4,12 @@ import * as asn1js from "asn1js";
 import * as pkijs from "pkijs";
 import { CryptoError, PdfSignerError } from "./Errors.js";
 import { BufferUtils } from "./BufferUtils.js";
-import { CMS_CONTENT_TYPES, TST_CONTENT_TYPES } from "../core/oids.js";
+import {
+  CERTIFICATE_EXTENSIONS,
+  CMS_CONTENT_TYPES,
+  EXTENDED_KEY_USAGES,
+  TST_CONTENT_TYPES,
+} from "../core/oids.js";
 
 /**
  * RFC 3161 Timestamp Authority protocol handler
@@ -77,6 +82,9 @@ export class RFC3161Protocol {
 
       // Parse PKIStatus INTEGER
       const statusInt = RFC3161Protocol._parseTag(responseBuffer, statusInfo.contentStart);
+      if (statusInt.tag !== 0x02 || statusInt.length === 0) {
+        throw new CryptoError("Expected non-empty PKIStatus INTEGER", "tsa_parse");
+      }
       const statusValue = RFC3161Protocol._readInteger(
         responseBuffer,
         statusInt.contentStart,
@@ -107,8 +115,11 @@ export class RFC3161Protocol {
       if (tokenTag.tag !== 0x30) {
         throw new CryptoError("Expected ContentInfo SEQUENCE for TimeStampToken", "tsa_parse");
       }
+      if (tokenOffset + tokenTag.totalLength > responseBuffer.length) {
+        throw new CryptoError("Truncated TimeStampToken in TSA response", "tsa_parse");
+      }
 
-      return responseBuffer.slice(tokenOffset, tokenOffset + tokenTag.totalLength);
+      return responseBuffer.subarray(tokenOffset, tokenOffset + tokenTag.totalLength);
     } catch (error) {
       if (error instanceof PdfSignerError) throw error;
       throw new CryptoError(`Failed to parse TSA response: ${error.message}`, "tsa_parse", error);
@@ -125,7 +136,7 @@ export class RFC3161Protocol {
    * @param {Object} [options] - Validation options
    * @param {boolean} [options.verifySignature=false] - Verify TSA signature
    * @param {pkijs.Certificate[]} [options.trustedCerts=[]] - Trusted TSA certificates
-   * @param {Buffer} [options.signedContent] - Original content that was timestamped
+   * @param {string} [options.expectedHashAlgorithm] - Expected MessageImprint hash algorithm
    * @param {string} [options.expectedPolicy] - Expected TSA policy OID
    * @param {number} [options.maxAccuracySeconds] - Maximum allowed accuracy in seconds
    */
@@ -155,22 +166,37 @@ export class RFC3161Protocol {
         throw new CryptoError("Encapsulated content is not TSTInfo", "tsa_validation");
       }
 
-      // 0. Cryptographic Signature Verification (Opt-in for eIDAS compliance)
+      if (!encap.eContent) throw new CryptoError("Missing TSTInfo content", "tsa_validation");
+
+      const tstInfoAsn1 = asn1js.fromBER(encap.eContent.valueBlock.valueHex);
+      if (tstInfoAsn1.offset === -1) {
+        throw new CryptoError("Failed to parse encapsulated TSTInfo ASN.1", "tsa_validation");
+      }
+      const tstInfo = new pkijs.TSTInfo({ schema: tstInfoAsn1.result });
+
+      // 0. Cryptographic Signature Verification
+      // Note: RFC 3161 TimeStampToken is an ENCAPSULATED SignedData (signing TSTInfo eContent).
+      // Do NOT pass external signedContent as `data`, otherwise pkijs hashes the wrong payload.
       if (options.verifySignature) {
         try {
+          const trustedCerts = options.trustedCerts || [];
           if (!options.signedContent) {
             throw new CryptoError(
               "Missing original timestamped content for verification",
               "tsa_validation",
             );
           }
-
-          const verificationResult = await signedData.verify({
+          const verifyParams = {
             signer: 0,
             data: BufferUtils.toArrayBuffer(options.signedContent),
-            trustedCerts: options.trustedCerts || [],
-            checkChain: !!(options.trustedCerts && options.trustedCerts.length > 0),
-          });
+            trustedCerts,
+            checkChain: trustedCerts.length > 0,
+          };
+          if (tstInfo.genTime) {
+            verifyParams.checkDate = tstInfo.genTime;
+          }
+
+          const verificationResult = await signedData.verify(verifyParams);
 
           const isValid =
             verificationResult === true ||
@@ -180,6 +206,19 @@ export class RFC3161Protocol {
 
           if (!isValid) {
             throw new CryptoError("TSA signature verification failed", "tsa_signature");
+          }
+
+          // RFC 3161 §2.3: If TSA certificates are embedded, ensure the TSA signer cert has id-kp-timeStamping EKU
+          if (signedData.certificates?.length > 0) {
+            const hasTsaEku = signedData.certificates.some((cert) =>
+              RFC3161Protocol._hasTimeStampingEku(cert),
+            );
+            if (!hasTsaEku) {
+              throw new CryptoError(
+                "TSA certificate lacks required id-kp-timeStamping Extended Key Usage",
+                "tsa_signature",
+              );
+            }
           }
         } catch (e) {
           if (e instanceof PdfSignerError) throw e;
@@ -191,12 +230,18 @@ export class RFC3161Protocol {
         }
       }
 
-      if (!encap.eContent) throw new CryptoError("Missing TSTInfo content", "tsa_validation");
+      // 1. Verify MessageImprint (Hash Algorithm + Digest)
+      if (options.expectedHashAlgorithm) {
+        const expectedOid = getHashOID(options.expectedHashAlgorithm);
+        const actualOid = tstInfo.messageImprint.hashAlgorithm.algorithmId;
+        if (actualOid !== expectedOid) {
+          throw new CryptoError(
+            `MessageImprint hash algorithm mismatch: expected ${expectedOid}, got ${actualOid}`,
+            "tsa_hash_mismatch",
+          );
+        }
+      }
 
-      const tstInfoAsn1 = asn1js.fromBER(encap.eContent.valueBlock.valueHex);
-      const tstInfo = new pkijs.TSTInfo({ schema: tstInfoAsn1.result });
-
-      // 1. Verify MessageImprint (Hash)
       const actualHash = Buffer.from(tstInfo.messageImprint.hashedMessage.valueBlock.valueHex);
       if (!expectedHash.equals(actualHash)) {
         throw new CryptoError(
@@ -232,9 +277,12 @@ export class RFC3161Protocol {
         );
       }
 
-      // 4. Verify Accuracy
+      // 4. Verify Accuracy (including millis and micros)
       if (options.maxAccuracySeconds !== undefined && tstInfo.accuracy) {
-        const accuracySeconds = tstInfo.accuracy.seconds || 0;
+        const accuracySeconds =
+          (tstInfo.accuracy.seconds || 0) +
+          (tstInfo.accuracy.millis || 0) / 1e3 +
+          (tstInfo.accuracy.micros || 0) / 1e6;
         if (accuracySeconds > options.maxAccuracySeconds) {
           throw new CryptoError(
             `TSA accuracy (${accuracySeconds}s) exceeds maximum allowed (${options.maxAccuracySeconds}s)`,
@@ -254,11 +302,31 @@ export class RFC3161Protocol {
     }
   }
 
+  static _hasTimeStampingEku(cert) {
+    const ekuExt = cert?.extensions?.find(
+      (e) => e.extnID === CERTIFICATE_EXTENSIONS.EXTENDED_KEY_USAGE,
+    );
+    if (!ekuExt) return false;
+    try {
+      const parsed = asn1js.fromBER(ekuExt.extnValue.valueBlock.valueHex);
+      if (parsed.offset === -1) return false;
+      const ekus = parsed.result.valueBlock.value.map((v) => v.valueBlock.toString());
+      return ekus.includes(EXTENDED_KEY_USAGES.TIME_STAMPING);
+    } catch {
+      return false;
+    }
+  }
+
   static _encodeLength(length) {
     if (length < 0x80) return Buffer.from([length]);
     if (length < 0x100) return Buffer.from([0x81, length]);
-    if (length < 0x10000) return Buffer.from([0x82, (length >> 8) & 0xff, length & 0xff]);
-    return Buffer.from([0x83, (length >> 16) & 0xff, (length >> 8) & 0xff, length & 0xff]);
+    if (length < 0x10000) return Buffer.from([0x82, (length >>> 8) & 0xff, length & 0xff]);
+    return Buffer.from([
+      0x83,
+      (length >>> 16) & 0xff,
+      (length >>> 8) & 0xff,
+      length & 0xff,
+    ]);
   }
 
   static _encodeTLV(tag, value) {
@@ -278,7 +346,8 @@ export class RFC3161Protocol {
   }
 
   static _encodeIntegerBytes(bytes) {
-    let value = bytes;
+    // Strip redundant leading 0x00 bytes for canonical DER encoding
+    let value = BufferUtils.stripAsn1LeadingZeros(Buffer.from(bytes));
     if (value[0] & 0x80) value = Buffer.concat([Buffer.from([0x00]), value]);
     return RFC3161Protocol._encodeTLV(0x02, value);
   }
@@ -294,9 +363,9 @@ export class RFC3161Protocol {
     const parts = oidStr.split(".").map(Number);
     const bytes = [40 * parts[0] + parts[1]];
     for (let i = 2; i < parts.length; i++) {
-      let val = parts[i];
+      let val = parts[i] >>> 0;
       const p = [val & 0x7f];
-      while ((val >>= 7) > 0) p.push((val & 0x7f) | 0x80);
+      while ((val >>>= 7) > 0) p.push((val & 0x7f) | 0x80);
       bytes.push(...p.reverse());
     }
     return RFC3161Protocol._encodeTLV(0x06, Buffer.from(bytes));
@@ -313,12 +382,16 @@ export class RFC3161Protocol {
     if (offset + 1 >= buffer.length) {
       throw new CryptoError("ASN.1 parse error: truncated tag at end of buffer", "tsa_parse");
     }
-    let lengthByte = buffer[offset + 1];
+    const lengthByte = buffer[offset + 1];
     let contentStart = offset + 2;
     let length = 0;
-    if (lengthByte < 0x80) length = lengthByte;
-    else {
+    if (lengthByte < 0x80) {
+      length = lengthByte;
+    } else {
       const num = lengthByte & 0x7f;
+      if (num === 0) {
+        throw new CryptoError("ASN.1 parse error: indefinite length is not supported", "tsa_parse");
+      }
       if (num > 4) {
         throw new CryptoError(
           `ASN.1 parse error: length field too long (${num} bytes)`,
@@ -328,7 +401,7 @@ export class RFC3161Protocol {
       if (contentStart + num > buffer.length) {
         throw new CryptoError("ASN.1 parse error: length field exceeds buffer", "tsa_parse");
       }
-      for (let i = 0; i < num; i++) length = (length << 8) | buffer[contentStart++];
+      for (let i = 0; i < num; i++) length = length * 256 + buffer[contentStart++];
     }
     return {
       tag,
@@ -339,11 +412,11 @@ export class RFC3161Protocol {
   }
 
   static _readInteger(buffer, offset, length) {
-    if (offset < 0 || offset + length > buffer.length) {
+    if (length <= 0 || offset < 0 || offset + length > buffer.length) {
       throw new CryptoError("ASN.1 parse error: integer exceeds buffer bounds", "tsa_parse");
     }
     let val = 0;
-    for (let i = 0; i < length; i++) val = (val << 8) | buffer[offset + i];
+    for (let i = 0; i < length; i++) val = val * 256 + buffer[offset + i];
     return val;
   }
 }

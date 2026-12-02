@@ -1,4 +1,4 @@
-import { PDFName, PDFDict, PDFArray, PDFNumber, PDFBool } from "pdf-lib";
+import { PDFName, PDFDict, PDFArray, PDFNumber, PDFBool, PDFString, PDFHexString } from "pdf-lib";
 import { defaultLogger } from "../utils/Logger.js";
 
 /**
@@ -12,23 +12,26 @@ export class AcroFormRepository {
 
   /**
    * Get or create AcroForm in the PDF.
-   * Sets SigFlags=3, NeedAppearances=false, and ensures Fields array exists.
+   * Ensures SigFlags includes bits 1 & 2 (SignaturesExist | AppendOnly) and Fields array exists.
    */
   getOrCreateAcroForm(pdfDoc) {
-    // Use high-level API to ensure everything is properly registered
     const catalog = pdfDoc.catalog;
 
-    // Ensure standard signature flags are set
     let acroForm = catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
+    const createdNew = !acroForm;
     if (!acroForm) {
-      // This shouldn't happen after getForm(), but for safety:
       acroForm = pdfDoc.context.obj({});
       const acroFormRef = pdfDoc.context.register(acroForm);
       catalog.set(PDFName.of("AcroForm"), acroFormRef);
     }
 
-    acroForm.set(PDFName.of("SigFlags"), PDFNumber.of(3));
-    acroForm.set(PDFName.of("NeedAppearances"), PDFBool.False);
+    const existingSigFlags = acroForm.lookupMaybe(PDFName.of("SigFlags"), PDFNumber);
+    const mergedFlags = (existingSigFlags ? existingSigFlags.asNumber() : 0) | 3;
+    acroForm.set(PDFName.of("SigFlags"), PDFNumber.of(mergedFlags));
+
+    if (createdNew) {
+      acroForm.set(PDFName.of("NeedAppearances"), PDFBool.False);
+    }
 
     if (!acroForm.has(PDFName.of("Fields"))) {
       acroForm.set(PDFName.of("Fields"), pdfDoc.context.obj([]));
@@ -38,12 +41,15 @@ export class AcroFormRepository {
   }
 
   /**
-   * Get all AcroForm fields as resolved PDF objects.
-   * Recursively traverses nested fields (Kids).
+   * Get all AcroForm fields as resolved PDF objects (read-only; does not mutate PDF).
+   * Recursively traverses nested fields (Kids) and resolves inherited /FT attributes.
    */
   getFields(pdfDoc) {
-    const acroForm = this.getOrCreateAcroForm(pdfDoc);
-    const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
+    const acroForm = pdfDoc.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
+    if (!acroForm) {
+      return [];
+    }
+    const fields = acroForm.lookupMaybe(PDFName.of("Fields"), PDFArray);
     if (!(fields instanceof PDFArray)) {
       return [];
     }
@@ -55,23 +61,46 @@ export class AcroFormRepository {
 
   /**
    * Recursively collect terminal fields from a fields array.
-   * Walks Kids arrays and collects fields that have an /FT entry.
+   * Walks direct and indirect Kids arrays with cycle protection and propagates inherited /FT.
    */
-  static collectTerminalFields(pdfDoc, fieldsArray, result) {
+  static collectTerminalFields(
+    pdfDoc,
+    fieldsArray,
+    result,
+    inheritedFT = null,
+    visited = new Set(),
+  ) {
     for (let index = 0; index < fieldsArray.size(); index++) {
       const fieldRef = fieldsArray.get(index);
       const field = pdfDoc.context.lookup(fieldRef);
-      if (!field) continue;
+      if (!(field instanceof PDFDict)) continue;
+      if (visited.has(field)) continue;
+      visited.add(field);
 
-      const kids = field.get(PDFName.of("Kids"));
-      if (kids instanceof PDFArray) {
-        AcroFormRepository.collectTerminalFields(pdfDoc, kids, result);
+      const ownFT = field.lookupMaybe(PDFName.of("FT"), PDFName) || field.get(PDFName.of("FT"));
+      const effectiveFT = ownFT || inheritedFT;
+
+      const kids = field.lookupMaybe(PDFName.of("Kids"), PDFArray);
+      if (kids instanceof PDFArray && kids.size() > 0) {
+        AcroFormRepository.collectTerminalFields(pdfDoc, kids, result, effectiveFT, visited);
       }
 
-      if (field.has(PDFName.of("FT"))) {
+      if (effectiveFT && (!kids || kids.size() === 0 || field.has(PDFName.of("V")))) {
+        if (!ownFT && effectiveFT) {
+          // Track effective inherited /FT without mutating the PDF dictionary
+          field.__inheritedFT = effectiveFT;
+        }
         result.push(field);
       }
     }
+  }
+
+  /**
+   * Return the effective /FT PDFName string for a collected field.
+   */
+  static getEffectiveFieldType(field) {
+    const ft = field.get(PDFName.of("FT")) || field.__inheritedFT;
+    return ft?.toString();
   }
 
   /**
@@ -80,7 +109,7 @@ export class AcroFormRepository {
    */
   hasSignedField(pdfDoc) {
     return this.getFields(pdfDoc).some((field) => {
-      const fieldTypeName = field.get(PDFName.of("FT"))?.toString();
+      const fieldTypeName = AcroFormRepository.getEffectiveFieldType(field);
       return fieldTypeName === "/Sig" && !!field.get(PDFName.of("V"));
     });
   }
@@ -95,8 +124,14 @@ export class AcroFormRepository {
 
     const existingNames = new Set(
       this.getFields(pdfDoc)
-        .filter((field) => field.get(PDFName.of("FT"))?.toString() === "/Sig")
-        .map((field) => field.get(PDFName.of("T"))?.value)
+        .filter((field) => AcroFormRepository.getEffectiveFieldType(field) === "/Sig")
+        .map((field) => {
+          const tObj = pdfDoc.context.lookup(field.get(PDFName.of("T")));
+          if (tObj instanceof PDFString || tObj instanceof PDFHexString) {
+            return tObj.decodeText();
+          }
+          return tObj?.value;
+        })
         .filter(Boolean),
     );
 

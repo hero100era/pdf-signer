@@ -6,25 +6,19 @@
  * - Google Cloud KMS
  * - Azure Key Vault
  *
- * Eliminates code duplication across KMS providers by centralizing:
- * - Hash computation
- * - Certificate management
- * - Error handling
- * - Initialization patterns
- *
  * @abstract
  * @extends {BaseProvider}
  */
 import { BaseProvider } from "./BaseProvider.js";
 import crypto from "crypto";
-import { createMissingConfigError, ProviderError, CryptoError } from "../utils/Errors.js";
+import { createMissingConfigError, PdfSignerError, CryptoError } from "../utils/Errors.js";
 import { assertSupportedSignatureAlgorithm, getNodeHashName } from "../core/algorithms.js";
 
 export class BaseKMSProvider extends BaseProvider {
   constructor(config) {
     super(config);
     if (new.target === BaseKMSProvider) {
-      throw new ProviderError(
+      throw new PdfSignerError(
         "BaseKMSProvider is abstract and cannot be instantiated directly",
         "ABSTRACT_CLASS_ERROR",
       );
@@ -71,7 +65,7 @@ export class BaseKMSProvider extends BaseProvider {
    * @returns {Promise<Buffer>} Signature
    */
   async performSign(_dataToSign, _algorithm) {
-    throw new ProviderError("performSign() must be implemented by subclass", "NOT_IMPLEMENTED");
+    throw new PdfSignerError("performSign() must be implemented by subclass", "NOT_IMPLEMENTED");
   }
 
   /**
@@ -89,7 +83,7 @@ export class BaseKMSProvider extends BaseProvider {
     try {
       return await this.performSign(dataToSign, algorithm);
     } catch (error) {
-      if (error instanceof CryptoError || error instanceof ProviderError) throw error;
+      if (error instanceof PdfSignerError) throw error;
       throw new CryptoError(`KMS signing failed: ${error.message}`, "sign", error);
     }
   }

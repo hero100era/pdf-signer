@@ -41,6 +41,12 @@ export class CertificateValidator {
       );
     }
 
+    if (CertificateUtils.isNotYetValid(cert)) {
+      log.warn(
+        "The certificate is not yet valid (notBefore is in the future). Ensure signingTime falls within its validity period.",
+      );
+    }
+
     CertificateValidator._validateKeyUsage(cert, log);
     CertificateValidator._validateExtendedKeyUsage(cert, log);
     CertificateValidator._validatePolicies(cert, log);
@@ -152,10 +158,18 @@ export class CertificateValidator {
 
   static _validateSigningAlgorithm(cert, log) {
     const certSigAlg = cert.signatureAlgorithm?.algorithmId;
+    const hardBroken = [DEPRECATED_ALGORITHMS.MD5_WITH_RSA, DEPRECATED_ALGORITHMS.MD2_WITH_RSA];
+    if (hardBroken.includes(certSigAlg)) {
+      throw new ValidationError(
+        `Certificate is signed with cryptographically broken algorithm (${certSigAlg}).`,
+      );
+    }
+
     const deprecated = [
-      DEPRECATED_ALGORITHMS.MD5_WITH_RSA,
-      DEPRECATED_ALGORITHMS.MD2_WITH_RSA,
+      DEPRECATED_ALGORITHMS.SHA1_WITH_RSA_PKCS1,
       DEPRECATED_ALGORITHMS.SHA1_WITH_RSA,
+      DEPRECATED_ALGORITHMS.SHA1_WITH_ECDSA,
+      DEPRECATED_ALGORITHMS.SHA1_WITH_DSA,
     ];
 
     if (deprecated.includes(certSigAlg)) {

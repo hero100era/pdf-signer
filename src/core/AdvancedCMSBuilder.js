@@ -11,8 +11,44 @@ import {
   normalizeHashName,
 } from "./algorithms.js";
 import { CMS_CONTENT_TYPES, CMS_ATTRIBUTES, OCSP_OIDS } from "./oids.js";
-import { ValidationError } from "../utils/Errors.js";
+import { CryptoError, ValidationError } from "../utils/Errors.js";
 import { buildCMSBuilderPSSParams } from "./PSSParams.js";
+
+/**
+ * Encode a CMS SigningTime value per RFC 5652 §11.3.1:
+ * UTCTime for years 1950–2049, GeneralizedTime for years >= 2050.
+ */
+function encodeSigningTime(date) {
+  const year = date.getUTCFullYear();
+  if (year >= 1950 && year <= 2049) {
+    return new asn1js.UTCTime({ valueDate: date });
+  }
+  return new asn1js.GeneralizedTime({ valueDate: date });
+}
+
+/**
+ * Unwrap a BasicOCSPResponse ASN.1 schema from either a full OCSPResponse
+ * or an already-unwrapped BasicOCSPResponse buffer.
+ */
+function parseBasicOcspSchema(ocspBuffer) {
+  const parsed = asn1js.fromBER(BufferUtils.toArrayBuffer(ocspBuffer));
+  if (parsed.offset === -1) {
+    throw new CryptoError("Failed to parse OCSP response ASN.1", "cms_ltv");
+  }
+  try {
+    const ocspRes = new pkijs.OCSPResponse({ schema: parsed.result });
+    if (ocspRes.responseBytes?.response?.valueBlock?.valueHex) {
+      const inner = asn1js.fromBER(ocspRes.responseBytes.response.valueBlock.valueHex);
+      if (inner.offset !== -1) {
+        return inner.result;
+      }
+    }
+  } catch {
+    // Already a BasicOCSPResponse or raw ASN.1 schema
+  }
+  return parsed.result;
+}
+
 /**
  * Builds CMS SignedData using pkijs.
  *
@@ -28,7 +64,7 @@ export class AdvancedCMSBuilder {
    * @param {object} opts
    * @param {Buffer} opts.contentBuffer
    * @param {string} [opts.hashAlgorithm="SHA-256"]
-   * @param {Date} [opts.signingTime]
+   * @param {Date|null} [opts.signingTime]
    * @param {pkijs.Certificate} [opts.signerCert]
    * @param {pkijs.Attribute[]} [opts.extraAttributes] - caller-supplied attributes
    *   (e.g. signing-certificate-v2). Always included, never filtered.
@@ -36,7 +72,7 @@ export class AdvancedCMSBuilder {
   buildAuthenticatedAttributesBytes({
     contentBuffer,
     hashAlgorithm = "SHA-256",
-    signingTime = new Date(),
+    signingTime = null,
     signerCert = null,
     extraAttributes = [],
   }) {
@@ -57,7 +93,7 @@ export class AdvancedCMSBuilder {
    * @param {object} opts
    * @param {Buffer} opts.contentBuffer
    * @param {string} [opts.hashAlgorithm="SHA-256"]
-   * @param {Date} [opts.signingTime]
+   * @param {Date|null} [opts.signingTime]
    * @param {pkijs.Certificate} [opts.signerCert]
    * @param {pkijs.Attribute[]} [opts.extraAttributes]
    * @returns {{ bytes: Buffer, attributes: pkijs.Attribute[] }}
@@ -65,7 +101,7 @@ export class AdvancedCMSBuilder {
   buildAuthenticatedAttributesWithBytes({
     contentBuffer,
     hashAlgorithm = "SHA-256",
-    signingTime = new Date(),
+    signingTime = null,
     signerCert = null,
     extraAttributes = [],
   }) {
@@ -90,7 +126,7 @@ export class AdvancedCMSBuilder {
   buildAuthenticatedAttributes({
     contentBuffer,
     hashAlgorithm = "SHA-256",
-    signingTime,
+    signingTime = null,
     signerCert: _signerCert = null,
     extraAttributes = [],
   }) {
@@ -122,7 +158,7 @@ export class AdvancedCMSBuilder {
       attributes.push(
         new pkijs.Attribute({
           type: CMS_ATTRIBUTES.SIGNING_TIME,
-          values: [new asn1js.UTCTime({ valueDate: signingTime })],
+          values: [encodeSigningTime(signingTime)],
         }),
       );
     }
@@ -130,11 +166,12 @@ export class AdvancedCMSBuilder {
     attributes.push(...extraAttributes);
 
     // DER requirement: members of a SET must be sorted by their encoded octets
-    return attributes.sort((a, b) => {
-      const aEncoded = Buffer.from(a.toSchema().toBER(false));
-      const bEncoded = Buffer.from(b.toSchema().toBER(false));
-      return aEncoded.compare(bEncoded);
-    });
+    const encoded = attributes.map((attr) => ({
+      attr,
+      der: Buffer.from(attr.toSchema().toBER(false)),
+    }));
+    encoded.sort((a, b) => a.der.compare(b.der));
+    return encoded.map((entry) => entry.attr);
   }
 
   async buildSignedData({
@@ -143,7 +180,7 @@ export class AdvancedCMSBuilder {
     certChainPems,
     signatureAlgorithm = "SHA256withRSA",
     hashAlgorithm = "SHA-256",
-    signingTime = new Date(),
+    signingTime = null,
     tsaResponse = null,
     ltvData = null,
     extraAttributes = [],
@@ -174,15 +211,17 @@ export class AdvancedCMSBuilder {
     const sigAlgOid = getSignatureAlgorithmOID(signatureAlgorithm);
     const scheme = getSignatureScheme(signatureAlgorithm);
 
+    const digestAlgorithm = new pkijs.AlgorithmIdentifier({
+      algorithmId: getHashOID(hashAlgorithm),
+    });
+
     const signerInfo = new pkijs.SignerInfo({
       version: 1,
       sid: new pkijs.IssuerAndSerialNumber({
         issuer: leafCert.issuer,
         serialNumber: leafCert.serialNumber,
       }),
-      digestAlgorithm: new pkijs.AlgorithmIdentifier({
-        algorithmId: getHashOID(hashAlgorithm),
-      }),
+      digestAlgorithm,
       signatureAlgorithm: new pkijs.AlgorithmIdentifier({
         algorithmId: sigAlgOid,
       }),
@@ -201,6 +240,7 @@ export class AdvancedCMSBuilder {
 
     const cmsSignedData = new pkijs.SignedData({
       version: 1,
+      digestAlgorithms: [digestAlgorithm],
       encapContentInfo: new pkijs.EncapsulatedContentInfo({
         eContentType: CMS_CONTENT_TYPES.DATA,
       }),
@@ -210,11 +250,15 @@ export class AdvancedCMSBuilder {
 
     if (ltvData) {
       const crls = [];
+      let hasOtherRevInfo = false;
 
       // Add CRLs
       if (ltvData.crls) {
         for (const crlBuffer of ltvData.crls) {
           const crlAsn1 = asn1js.fromBER(BufferUtils.toArrayBuffer(crlBuffer));
+          if (crlAsn1.offset === -1) {
+            throw new CryptoError("Failed to parse CRL ASN.1 for CMS embedding", "cms_ltv");
+          }
           crls.push(
             new pkijs.CertificateRevocationList({
               schema: crlAsn1.result,
@@ -228,24 +272,33 @@ export class AdvancedCMSBuilder {
         for (const ocspBuffer of ltvData.ocsps) {
           const otherRevInfo = new pkijs.OtherRevocationInfoFormat({
             otherRevInfoFormat: OCSP_OIDS.BASIC_RESPONSE_FORMAT, // id-pkix-ocsp-basic
-            otherRevInfo: asn1js.fromBER(BufferUtils.toArrayBuffer(ocspBuffer)).result,
+            otherRevInfo: parseBasicOcspSchema(ocspBuffer),
           });
           crls.push(otherRevInfo);
+          hasOtherRevInfo = true;
         }
       }
 
       if (crls.length > 0) {
         cmsSignedData.crls = crls;
+        // RFC 5652 §5.1: SignedData.version MUST be 5 when crls contains OtherRevocationInfoFormat
+        if (hasOtherRevInfo) {
+          cmsSignedData.version = 5;
+        }
       }
     }
 
     if (tsaResponse) {
+      const tsaAsn1 = asn1js.fromBER(BufferUtils.toArrayBuffer(tsaResponse));
+      if (tsaAsn1.offset === -1) {
+        throw new CryptoError("Failed to parse TSA response ASN.1 for CMS embedding", "cms_tsa");
+      }
       signerInfo.unsignedAttrs = new pkijs.SignedAndUnsignedAttributes({
         type: 1,
         attributes: [
           new pkijs.Attribute({
             type: CMS_ATTRIBUTES.TIMESTAMP_TOKEN,
-            values: [asn1js.fromBER(BufferUtils.toArrayBuffer(tsaResponse)).result],
+            values: [tsaAsn1.result],
           }),
         ],
       });

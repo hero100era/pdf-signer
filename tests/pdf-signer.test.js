@@ -101,10 +101,9 @@ describe("PdfSigner", () => {
       xrefOffsets[xrefOffsets.length - 1],
     );
 
-    // The LT append writes the DSS dict, VRI dict, plus one flate-compressed
-    // cert stream per cert in the chain (leaf + intermediate + root).
-    const chainLength = (await provider.getCertificateChain()).length;
-    expect(lastRevisionEntryCount).toBe(chainLength + 2);
+    // The LT append writes the updated Catalog, DSS dict, and VRI entry
+    // (reusing the deduplicated cert streams already embedded in DSS).
+    expect(lastRevisionEntryCount).toBe(3);
   });
 
   it("preserves legacy subfilter selection during signing", async () => {

@@ -4,19 +4,16 @@
  *
  * Provides shared initialization flow:
  * 1. Load key material from config
- * 2. Parse and sort certificate chain
+ * 2. Verify private key matches leaf certificate public key
  * 3. Validate signing certificate and chain
  * 4. Set certificates and clear sensitive data
  * 5. Mark initialized
- *
- * Subclasses must implement `loadKeyMaterial()` and may override
- * `cleanupKeyMaterial()`.
  *
  * @abstract
  * @extends {BaseProvider}
  */
 import { BaseProvider } from "./BaseProvider.js";
-import { PdfSignerError, CryptoError } from "../utils/Errors.js";
+import { PdfSignerError, CryptoError, ValidationError } from "../utils/Errors.js";
 import crypto from "crypto";
 import {
   assertSupportedSignatureAlgorithm,
@@ -38,13 +35,7 @@ export class BaseLocalKeyProvider extends BaseProvider {
 
   /**
    * Load key material and return the sorted certificate chain.
-   * Subclasses must implement this. After loadKeyMaterial() resolves,
-   * the base class will validate the leaf, validate the chain, set
-   * certificates, clear sensitive data, and mark the provider initialized.
-   *
-   * Wraps the full init flow (load → validate → finalize) in a try/catch
-   * so subclass initializers can simply call `this._runInit()` after
-   * loading key material.
+   * Clears privateKey and sensitive config data on initialization failure.
    *
    * @param {object} [opts]
    * @param {boolean} [opts.skipValidation] - Skip cert/chain validation
@@ -54,12 +45,48 @@ export class BaseLocalKeyProvider extends BaseProvider {
   async _runInit(opts = {}) {
     try {
       const sortedChain = await this.loadKeyMaterial();
+      if (!opts.skipValidation && this.privateKey && sortedChain?.length > 0) {
+        this._verifyKeyMatchesCertificate(sortedChain[0]);
+      }
       await this.finalizeCertificates(sortedChain, {
         skipValidation: opts.skipValidation,
       });
       this.markInitialized(sortedChain[0]);
     } catch (error) {
+      await this.cleanupKeyMaterial();
       throw this._wrapError(error, "initialization");
+    }
+  }
+
+  _verifyKeyMatchesCertificate(leafCert) {
+    const keySpki = crypto
+      .createPublicKey(this.privateKey)
+      .export({ type: "spki", format: "der" });
+    const certSpki = Buffer.from(leafCert.subjectPublicKeyInfo.toSchema().toBER(false));
+    if (!keySpki.equals(certSpki)) {
+      throw new ValidationError(
+        "Private key does not match the leaf certificate's public key.",
+      );
+    }
+  }
+
+  _assertKeyCompatibleWithScheme(scheme, algorithm) {
+    const keyType = this.privateKey?.asymmetricKeyType;
+    if (!keyType) return;
+    if (scheme === "ecdsa" && keyType !== "ec") {
+      throw new ValidationError(
+        `Algorithm "${algorithm}" requires an EC private key, but loaded key is "${keyType}"`,
+      );
+    }
+    if (scheme === "rsa" && keyType !== "rsa") {
+      throw new ValidationError(
+        `Algorithm "${algorithm}" requires an RSA private key, but loaded key is "${keyType}"`,
+      );
+    }
+    if (scheme === "pss" && keyType !== "rsa" && keyType !== "rsa-pss") {
+      throw new ValidationError(
+        `Algorithm "${algorithm}" requires an RSA or RSA-PSS private key, but loaded key is "${keyType}"`,
+      );
     }
   }
 
@@ -84,6 +111,7 @@ export class BaseLocalKeyProvider extends BaseProvider {
     try {
       const hashAlgorithm = getHashAlgorithm(algorithm);
       const scheme = getSignatureScheme(algorithm);
+      this._assertKeyCompatibleWithScheme(scheme, algorithm);
 
       const sign = crypto.createSign(hashAlgorithm);
       sign.update(dataToSign);

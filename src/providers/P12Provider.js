@@ -2,11 +2,6 @@
 
 /**
  * P12/PKCS#12 Provider using node-forge for key material extraction.
- *
- * NOTE: We use node-forge for PKCS#12 parsing because:
- * 1. WebCrypto doesn't support PKCS#12 format natively
- * 2. node-forge provides robust PKCS#12 handling
- * 3. P12 parsing is isolated to initialization - not performance-critical
  */
 
 import crypto from "crypto";
@@ -29,19 +24,30 @@ export class P12Provider extends BaseLocalKeyProvider {
   }
 
   async loadKeyMaterial() {
-    const p12Buffer = await resolveFileOrInline(this.config, "p12Path", "p12Buffer");
+    const rawBuffer = await resolveFileOrInline(this.config, "p12Path", "p12Buffer");
 
-    if (!p12Buffer) {
+    if (!rawBuffer) {
       throw new ValidationError("P12Provider requires either p12Path or p12Buffer");
     }
+
+    if (!Buffer.isBuffer(rawBuffer) && !(rawBuffer instanceof Uint8Array)) {
+      throw new ValidationError("p12Buffer must be a Buffer or Uint8Array");
+    }
+
+    const p12Buffer = Buffer.isBuffer(rawBuffer) ? rawBuffer : Buffer.from(rawBuffer);
 
     const p12Der = forge.util.createBuffer(p12Buffer.toString("binary"));
     const p12Asn1 = forge.asn1.fromDer(p12Der);
     const p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, this.config.password || "");
 
-    const keyBag = p12.getBags({
-      bagType: forge.pki.oids.pkcs8ShroudedKeyBag,
-    })[forge.pki.oids.pkcs8ShroudedKeyBag]?.[0];
+    const shroudedKeyBags =
+      p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[
+        forge.pki.oids.pkcs8ShroudedKeyBag
+      ] || [];
+    const plainKeyBags =
+      p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] || [];
+    const keyBag = shroudedKeyBags[0] || plainKeyBags[0];
+
     if (!keyBag) throw new ProviderError("No private key found in P12 file", "P12Provider");
 
     // node-forge only supports RSA. EC keys lack the RSA modulus property (n).
@@ -68,10 +74,12 @@ export class P12Provider extends BaseLocalKeyProvider {
 
     const certs = (
       p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || []
-    ).map((b) => {
-      const der = forge.asn1.toDer(forge.pki.certificateToAsn1(b.cert)).getBytes();
-      return CertificateUtils.fromDer(Buffer.from(der, "binary"));
-    });
+    )
+      .filter((b) => b && b.cert)
+      .map((b) => {
+        const der = forge.asn1.toDer(forge.pki.certificateToAsn1(b.cert)).getBytes();
+        return CertificateUtils.fromDer(Buffer.from(der, "binary"));
+      });
 
     if (certs.length === 0)
       throw new ProviderError("No certificates found in P12 file", "P12Provider");
