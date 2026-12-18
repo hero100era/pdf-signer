@@ -1,10 +1,17 @@
 {
   "name": "pdf-signer",
   "version": "1.0.0",
+  "files": [
+    "src/"
+  ],
   "type": "module",
   "main": "./src/index.js",
+  "types": "./src/index.d.ts",
   "exports": {
-    ".": "./src/index.js"
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    }
   },
   "scripts": {
     "test": "vitest run",
